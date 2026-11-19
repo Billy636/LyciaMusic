@@ -17,6 +17,7 @@ import PlayerDetailBackground from './PlayerDetailBackground.vue';
 import PlayerDetailLeft from './PlayerDetailLeft.vue';
 import ImmersiveTransitionOverlay from './ImmersiveTransitionOverlay.vue';
 import QueueList from './QueueList.vue';
+import SongArtistLinks from '../common/SongArtistLinks.vue';
 import { resolvePlayerDetailEscapeAction } from './playerDetailKeyboard';
 import { hideMainWindowToTray } from '../../composables/renderingPower';
 import { useUiStore } from '../../shared/stores/ui';
@@ -523,10 +524,13 @@ const metaInfo = computed(() => {
           </div>
 
           <transition name="song-switch-text" mode="out-in">
-            <div :key="currentSong?.path" class="pointer-events-none flex-1 truncate px-4 text-center text-sm font-medium text-white/80 drop-shadow-md">
-              {{ currentSong?.title || currentSong?.name }}
-              <span v-if="currentSong?.artist" class="mx-1 opacity-60">-</span>
-              <span class="opacity-60">{{ currentSong?.artist }}</span>
+            <div :key="currentSong?.path" class="pointer-events-none relative z-10 flex min-w-0 flex-1 items-baseline justify-center px-4 text-sm font-medium text-white/80 drop-shadow-md">
+              <span class="min-w-0 truncate">{{ currentSong?.title || currentSong?.name }}</span>
+              <template v-if="currentSong && (currentSong.artist || currentSong.artist_names?.length)">
+                <span class="mx-1 shrink-0 opacity-60" aria-hidden="true">-</span>
+                <SongArtistLinks :song="currentSong" :disabled="!isTopChromeVisible || !showPlayerDetail"
+                  class="min-w-0 text-white/60" @navigate="closePlayerDetail" />
+              </template>
             </div>
           </transition>
 

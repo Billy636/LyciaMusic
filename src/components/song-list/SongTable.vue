@@ -6,11 +6,11 @@ import type { Song } from '../../types';
 import { songTableViewportCoverSnapshotCache } from '../../caches/imageCaches';
 import { useLibraryCollections } from '../../features/collections/useLibraryCollections';
 import { useSettings } from '../../features/settings/useSettings';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
 import QualityBadge from '../common/QualityBadge.vue';
+import SongArtistLinks from '../common/SongArtistLinks.vue';
 import { INDEX_KEYS } from '../../utils/alphabetIndex';
 import { useCoverCache } from '../../composables/useCoverCache';
-import { useHomeNavigation } from '../../composables/useHomeNavigation';
 import { useLibraryRuntimeActions } from '../../features/library/useLibraryRuntimeActions';
 import { usePlaybackController } from '../../features/playback/usePlaybackController';
 import { usePlayerLibraryView } from '../../features/library/usePlayerLibraryView';
@@ -76,9 +76,7 @@ const {
   expandFolderPath,
 } = useLibraryRuntimeActions();
 const { isFavorite, toggleFavorite } = useLibraryCollections();
-const router = useRouter();
 const route = useRoute();
-const { openHomeArtist } = useHomeNavigation(router);
 const { coverCache, coverCacheResetVersion, loadCover, touchCoverPaths, preloadPriorityCovers, primeCoverPath } = useCoverCache();
 const { loadSongDetail } = useSongDetailCache();
 const {
@@ -695,13 +693,6 @@ const emptyLibraryResultDescription = computed(() =>
     ? '\u4f60\u53ef\u4ee5\u524d\u5f80\u8bbe\u7f6e\u4e2d\u7684\u97f3\u4e50\u5e93\u9875\u91cd\u65b0\u626b\u63cf\uff0c\u6216\u68c0\u67e5\u76ee\u5f55\u662f\u5426\u4ecd\u7136\u53ef\u8bbf\u95ee\u3002'
     : '\u53ef\u4ee5\u5c1d\u8bd5\u91cd\u65b0\u9009\u62e9\u6587\u4ef6\u5939\uff0c\u6216\u786e\u8ba4\u76ee\u5f55\u4e2d\u5305\u542b\u53d7\u652f\u6301\u7684\u97f3\u9891\u6587\u4ef6\u3002',
 );
-const getClickableArtistNames = (song: Song) =>
-  (Array.isArray(song.artist_names) && song.artist_names.length > 0 ? song.artist_names : [song.artist]).filter(Boolean);
-
-const handleArtistClick = (artistName: string) => {
-  void openHomeArtist(artistName);
-};
-
 onMounted(() => {
   window.addEventListener('resize', updateContainerHeight);
   updateContainerHeight();
@@ -876,15 +867,7 @@ const getRowStyle = (songIndex: number, songPath: string) => {
                 v-if="isRemoteSong(song)"
                 class="shrink-0 rounded-full border border-[#EC4141]/20 bg-[#EC4141]/10 px-1.5 py-[1px] text-[10px] font-bold text-[#EC4141]"
               >远程</span>
-              <span v-if="currentViewMode === 'album'" class="truncate flex items-center gap-1 flex-wrap" :title="song.artist">
-                <template v-for="(artistName, artistIndex) in getClickableArtistNames(song)" :key="`${song.path}-${artistName}`">
-                  <button type="button" class="truncate hover:text-[#EC4141] transition-colors" @click.stop="handleArtistClick(artistName)">
-                    {{ artistName }}
-                  </button>
-                  <span v-if="artistIndex < getClickableArtistNames(song).length - 1" class="opacity-60">/</span>
-                </template>
-              </span>
-              <span v-else class="truncate">{{ song.artist }}</span>
+              <SongArtistLinks :song="song" :disabled="isBatchMode" />
             </div>
           </div>
 

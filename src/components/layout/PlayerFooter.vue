@@ -26,7 +26,7 @@ import EqualizerPanel from '../player/EqualizerPanel.vue';
 const {
   currentSong, currentCover, isPlaying, volume, currentTime, playMode, showPlaylist, showPlayerDetail,
   togglePlay, nextSong, prevSong, handleVolume, handleVolumeWheel, toggleMute, toggleMode, togglePlaylist,
-  togglePlayerDetail, seekTo, formatDuration,
+  togglePlayerDetail, closePlayerDetail, seekTo, formatDuration,
 } = usePlaybackController();
 const { isFavorite, toggleFavorite } = useLibraryCollections();
 const { showDesktopLyrics, showLyricsPlayerSettingsPanel } = useLyrics();
@@ -441,7 +441,7 @@ onUnmounted(() => {
         <FooterSongInfo :mode="behavior.info" :width="groups.infoWidth" :song="currentSong" :cover="currentCover" :cover-shape="footer.coverShape[scene]"
           :current-time="currentTimeStr" :total-time="totalTimeStr" :expanded="showPlayerDetail"
           :download-label="isCurrentRemoteDownloadActive ? remoteDownloadText : ''"
-          @toggle="handleOpenDetail" />
+          @toggle="handleOpenDetail" @artist-navigate="closePlayerDetail" />
       </div>
       <FooterActionButton v-for="item in groups.bar" :id="item.id" :key="item.id" class="footer-free-button"
         :style="{ left: `${item.x}px`, width: `${item.width}px`, height: `${item.width}px` }"
