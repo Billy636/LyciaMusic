@@ -27,6 +27,7 @@ import {
   TRAY_MENU_READY_EVENT,
   TRAY_MENU_STATE_EVENT,
   TRAY_MENU_SUBMENU_GAP,
+  TRAY_MENU_SUBMENU_WIDTH,
   TRAY_MENU_WINDOW_HEIGHT,
   TRAY_MENU_WINDOW_WIDTH,
   type TrayMenuAction,
@@ -57,6 +58,17 @@ const shellStyleVars: Record<string, string> = {
   '--tray-shell-height': `${TRAY_MENU_WINDOW_HEIGHT}px`,
   '--tray-panel-width': `${TRAY_MENU_PANEL_WIDTH}px`,
   '--tray-submenu-gap': `${TRAY_MENU_SUBMENU_GAP}px`,
+  '--tray-submenu-width': `${TRAY_MENU_SUBMENU_WIDTH}px`,
+};
+
+const menuScale = ref(1);
+const fitMenuToViewport = () => {
+  // WebView 的 CSS 视口可能因显示缩放或页面缩放而小于原生窗口的逻辑尺寸。
+  menuScale.value = Math.min(
+    1,
+    window.innerWidth / TRAY_MENU_WINDOW_WIDTH,
+    window.innerHeight / TRAY_MENU_WINDOW_HEIGHT,
+  );
 };
 
 // 托盘右键后系统可能拒绝本窗口抢占前台，导致收不到失焦事件；
@@ -202,6 +214,9 @@ const handleKeydown = (event: KeyboardEvent) => {
 };
 
 onMounted(async () => {
+  fitMenuToViewport();
+  window.addEventListener('resize', fitMenuToViewport);
+
   try {
     await appWindow.setBackgroundColor([0, 0, 0, 0]);
   } catch (error) {
@@ -247,6 +262,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  window.removeEventListener('resize', fitMenuToViewport);
   window.removeEventListener('keydown', handleKeydown);
   clearFocusFallbackTimer();
   unlistenState?.();
@@ -263,7 +279,7 @@ onUnmounted(() => {
       { 'tray-menu-shell--light': !isDarkTheme },
       `tray-menu-shell--submenu-${submenuPlacement}`,
     ]"
-    :style="shellStyleVars"
+    :style="[shellStyleVars, { zoom: menuScale }]"
     @pointerenter="markShellPointerInside(true)"
     @pointerleave="markShellPointerInside(false)"
     @pointerdown.self="hideWindow"
@@ -569,7 +585,7 @@ onUnmounted(() => {
     + var(--transport-height) + var(--divider-span)
   );
   z-index: 5;
-  width: 132px;
+  width: var(--tray-submenu-width);
   overflow: hidden;
   border-radius: 8px;
   background: var(--panel-bg);
