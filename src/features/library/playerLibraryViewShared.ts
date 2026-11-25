@@ -50,7 +50,8 @@ export const getSongArtistNames = (song: Song) => {
 export const getSongArtistNavigationNames = (song: Song) => {
   // The library indexes the original credits, including for compilation albums.
   const credits = song.artist_names?.length ? song.artist_names : getSongArtistNames(song);
-  const names = credits.map(name => name.trim()).filter(name => name && name.toLowerCase() !== 'unknown');
+  const names = credits.map(name => name.trim())
+    .filter(name => name && !['unknown', 'unknown artist', '未知歌手'].includes(name.toLowerCase()));
   return [...new Set(names)];
 };
 

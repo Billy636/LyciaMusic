@@ -52,10 +52,11 @@ use music::{
     get_search_index_batch, get_search_index_status, get_sidebar_folders, get_sidebar_hierarchy,
     get_song_cover, get_song_cover_thumbnail, get_song_detail, get_song_lyrics,
     get_song_lyrics_for_edit, get_song_lyrics_source, get_song_runtime_metadata,
-    is_directory, move_file_to_folder, move_folder_to_folder, move_music_file, parse_audio_files, remove_library_folder,
-    refresh_song_metadata, remove_sidebar_folder, save_artist_avatar, save_song_info, save_song_lyrics,
-    scan_folder_as_playlists, scan_library, scan_music_folder, scan_music_folder_paths, show_in_folder,
-    upsert_search_index_batch,
+    has_pending_artist_credit_reindex, is_directory, move_file_to_folder, move_folder_to_folder,
+    move_music_file, parse_audio_files, refresh_song_metadata, remove_library_folder,
+    remove_sidebar_folder, save_artist_avatar, save_song_info, save_song_lyrics,
+    scan_folder_as_playlists, scan_library, scan_music_folder, scan_music_folder_paths,
+    set_song_artist_credits, show_in_folder, upsert_search_index_batch,
 };
 use player::{
     get_audio_visualizer_samples, get_current_output_device, get_output_devices,
@@ -168,6 +169,7 @@ pub fn run() {
             get_song_lyrics_for_edit,
             save_song_lyrics,
             save_song_info,
+            set_song_artist_credits,
             refresh_song_metadata,
             get_song_detail,
             get_song_runtime_metadata,
@@ -242,6 +244,7 @@ pub fn run() {
             clear_remote_cache,
             list_remote_directory,
             scan_library,
+            has_pending_artist_credit_reindex,
             get_library_hierarchy,
             get_folder_children,
             // Deprecated compatibility commands for legacy sidebar_folders.

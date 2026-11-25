@@ -246,6 +246,9 @@ export const createPlayerLibraryRuntime = ({
         } else {
           scanEntries = await invoke<Array<string | { path: string }>>('scan_library', {
             minimumDurationSeconds: settingsStore.settings.libraryMinDurationSeconds,
+            ...(resolvedOptions.trigger === 'bootstrap' && !settingsStore.settings.autoScanLibraryOnStartup
+              ? { artistCreditsOnly: true }
+              : {}),
           });
         }
         const paths = scanEntries
@@ -297,20 +300,22 @@ export const createPlayerLibraryRuntime = ({
       return;
     }
 
-    if (!settingsStore.settings.autoScanLibraryOnStartup) {
-      if (isProfilingEnabled()) {
-        console.log('[Profiling] skipped bootstrap library refresh because autoScanLibraryOnStartup is disabled');
-      }
+    if (libraryStore.libraryFolders.length === 0 || (!settingsStore.settings.autoScanLibraryOnStartup
+      && libraryStore.canonicalSongPaths.length === 0)) {
       return;
     }
 
-    if (libraryStore.libraryFolders.length === 0) {
-      return;
-    }
-
-    const runRefresh = () => {
+    const runRefresh = async () => {
       libraryRefreshIdleId = null;
       libraryRefreshTimer = null;
+      if (!settingsStore.settings.autoScanLibraryOnStartup) {
+        try {
+          if (!await invoke<boolean>('has_pending_artist_credit_reindex')) return;
+        } catch (error) {
+          console.warn('Failed to check artist credit reindex:', error);
+          return;
+        }
+      }
       if (isProfilingEnabled()) {
         console.log('[Profiling] scheduled bootstrap library refresh fired');
       }
@@ -326,7 +331,7 @@ export const createPlayerLibraryRuntime = ({
         return;
       }
 
-      runRefresh();
+      void runRefresh();
     }, BOOTSTRAP_SILENT_SCAN_DELAY_MS);
   };
 

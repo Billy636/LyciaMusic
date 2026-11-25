@@ -35,6 +35,16 @@ fn migrate_library_folders(conn: &Connection) -> Result<(), String> {
 
 fn migrate_song_columns(conn: &Connection) -> Result<(), String> {
     let columns = get_table_columns(conn, "songs")?;
+    for column in [
+        "tagged_artist_names",
+        "tagged_album_artist",
+        "artist_credit_override",
+    ] {
+        if !columns.iter().any(|existing| existing == column) {
+            conn.execute(&format!("ALTER TABLE songs ADD COLUMN {column} TEXT"), [])
+                .map_err(|error| error.to_string())?;
+        }
+    }
 
     if !columns.iter().any(|column| column == "bitrate") {
         conn.execute("ALTER TABLE songs ADD COLUMN bitrate INTEGER", [])

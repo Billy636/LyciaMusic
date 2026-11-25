@@ -4,7 +4,7 @@ use super::tags::extract_text_metadata;
 use super::types::Song;
 use regex::Regex;
 use std::collections::HashSet;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 #[path = "scanner/diff.rs"]
 mod diff;
@@ -17,14 +17,16 @@ mod progress;
 #[path = "scanner/repository.rs"]
 mod repository;
 
-pub(crate) use orchestrator::scan_single_directory_summary_internal;
 pub use orchestrator::{
     get_folder_first_song, parse_audio_files, scan_folder_as_playlists, scan_folder_recursive,
-    scan_music_folder, scan_music_folder_paths, scan_single_directory_internal,
+    scan_music_folder, scan_music_folder_paths, scan_single_directory_internal, set_song_artist_credits,
 };
+pub(crate) use orchestrator::{persist_local_song_edit, scan_single_directory_summary_internal};
 pub(crate) use parser::parse_song_from_file;
 pub(crate) use parser::parse_audio_files_internal;
 pub(crate) use repository::apply_scan_changes;
+
+pub(super) static LOCAL_METADATA_WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 pub(super) const VARIOUS_ARTISTS: &str = "Various Artists";
 pub(super) const VARIOUS_ARTISTS_THRESHOLD: usize = 5;
@@ -40,6 +42,7 @@ pub(super) const UNKNOWN_ALBUM: &str = "未知专辑";
 pub(crate) struct ScanOptions {
     pub(crate) minimum_duration_seconds: u32,
     pub(crate) force_metadata_refresh: bool,
+    pub(crate) artist_credits_only: bool,
 }
 
 impl ScanOptions {
@@ -124,30 +127,48 @@ fn pick_optional_tag_value(current: &str, candidate: Option<&str>) -> Option<Str
 
 fn artist_split_regex() -> &'static Regex {
     static REGEX: OnceLock<Regex> = OnceLock::new();
-    REGEX.get_or_init(|| Regex::new(r"(?i)[;,&/、]|feat\.|\s+with\s+").expect("artist split regex"))
+    REGEX.get_or_init(|| {
+        Regex::new(r"(?i)[;；、]|\s+/\s+|\s+(?:feat|ft)\.?\s+").expect("artist split regex")
+    })
 }
 
 pub(super) fn split_artist_names(artist: &str) -> Vec<String> {
+    split_artist_credit(artist, false)
+}
+
+fn split_artist_credit(artist: &str, split_unspaced_slash: bool) -> Vec<String> {
+    let parts = artist_split_regex().split(artist);
+    let mut names = if split_unspaced_slash {
+        normalize_artist_names(parts.flat_map(|part| part.split('/')))
+    } else {
+        normalize_artist_names(parts)
+    };
+    if names.is_empty() && !artist.trim().is_empty() {
+        names.push(artist.trim().to_owned());
+    }
+    names
+}
+
+pub(super) fn normalize_artist_names<'a>(parts: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let mut seen = HashSet::new();
-    let mut result = Vec::new();
+    parts
+        .into_iter()
+        .map(str::trim)
+        .filter(|name| !name.is_empty() && seen.insert(name.to_lowercase()))
+        .map(ToOwned::to_owned)
+        .collect()
+}
 
-    for part in artist_split_regex().split(artist) {
-        let trimmed = part.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-
-        let dedupe_key = trimmed.to_lowercase();
-        if seen.insert(dedupe_key) {
-            result.push(trimmed.to_string());
-        }
-    }
-
-    if result.is_empty() && !artist.trim().is_empty() {
-        result.push(artist.trim().to_string());
-    }
-
-    result
+pub(super) fn resolve_song_artist_names(song: &Song, split_unspaced_slash: bool) -> Vec<String> {
+    song.artist_credit_override
+        .as_ref()
+        .or_else(|| {
+            song.tagged_artist_names
+                .as_ref()
+                .filter(|names| !names.is_empty())
+        })
+        .cloned()
+        .unwrap_or_else(|| split_artist_credit(&song.artist, split_unspaced_slash))
 }
 
 pub(super) fn primary_artist_name(song: &Song) -> String {
@@ -204,7 +225,7 @@ pub(super) fn fill_text_fields_from_tags(
     album: &mut String,
     title: &mut String,
     album_artist: &mut String,
-) {
+) -> Vec<String> {
     let metadata = extract_text_metadata(tagged_file);
 
     if let Some(value) = pick_tag_value(artist, metadata.artist.as_deref(), UNKNOWN_ARTIST) {
@@ -222,6 +243,7 @@ pub(super) fn fill_text_fields_from_tags(
     if let Some(value) = pick_optional_tag_value(album_artist, metadata.album_artist.as_deref()) {
         *album_artist = value;
     }
+    normalize_artist_names(metadata.artist_names.iter().map(String::as_str))
 }
 
 #[cfg(test)]
@@ -255,6 +277,9 @@ mod tests {
             artist: "Artist".to_string(),
             artist_names: vec!["Artist".to_string()],
             effective_artist_names: vec!["Artist".to_string()],
+            tagged_artist_names: Some(Vec::new()),
+            tagged_album_artist: None,
+            artist_credit_override: None,
             album: "Album".to_string(),
             album_artist: "Artist".to_string(),
             album_key: "album::artist".to_string(),
@@ -295,6 +320,9 @@ mod tests {
                 artist TEXT,
                 artist_names TEXT,
                 effective_artist_names TEXT,
+                tagged_artist_names TEXT,
+                tagged_album_artist TEXT,
+                artist_credit_override TEXT,
                 album TEXT,
                 album_artist TEXT,
                 album_key TEXT,
@@ -620,7 +648,7 @@ mod tests {
     #[test]
     fn split_artist_names_mixed_separators_with_chinese_comma() {
         let names = super::split_artist_names("歌手A、歌手B & 歌手C");
-        assert_eq!(names, vec!["歌手A", "歌手B", "歌手C"]);
+        assert_eq!(names, vec!["歌手A", "歌手B & 歌手C"]);
     }
 
     #[test]
@@ -630,9 +658,9 @@ mod tests {
     }
 
     #[test]
-    fn split_artist_names_preserves_existing_separators() {
+    fn split_artist_names_only_uses_unambiguous_separators() {
         let names = super::split_artist_names("Artist A, Artist B & Artist C");
-        assert_eq!(names, vec!["Artist A", "Artist B", "Artist C"]);
+        assert_eq!(names, vec!["Artist A, Artist B & Artist C"]);
 
         let names = super::split_artist_names("Artist A; Artist B");
         assert_eq!(names, vec!["Artist A", "Artist B"]);
@@ -644,7 +672,7 @@ mod tests {
         assert_eq!(names, vec!["Artist A", "Artist B"]);
 
         let names = super::split_artist_names("Artist A with Artist B");
-        assert_eq!(names, vec!["Artist A", "Artist B"]);
+        assert_eq!(names, vec!["Artist A with Artist B"]);
     }
 
     #[test]

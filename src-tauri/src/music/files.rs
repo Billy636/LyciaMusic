@@ -1,9 +1,11 @@
 // music/files.rs - 文件操作命令
 
-use super::scanner::{apply_scan_changes, parse_song_from_file};
+use super::scanner::{
+    apply_scan_changes, parse_song_from_file, persist_local_song_edit, LOCAL_METADATA_WRITE_LOCK,
+};
 use super::tags::{
-    extract_detail_metadata, extract_embedded_lyrics, extract_embedded_lyrics_match,
-    read_tagged_file_from_path,
+    clear_explicit_artist_credits, extract_detail_metadata, extract_embedded_lyrics,
+    extract_embedded_lyrics_match, extract_text_metadata, read_tagged_file_from_path,
 };
 use super::types::{
     LyricsStorageSource, SaveSongInfoResponse, SongDetail, SongInfoEditPayload, SongLyricsForEdit,
@@ -222,6 +224,8 @@ fn write_song_info_tags(path_obj: &Path, payload: &SongInfoEditPayload) -> Resul
     }
 
     let mut tagged_file = read_tagged_file_from_path(path_obj).map_err(|e| e.to_string())?;
+    let previous_artist = extract_text_metadata(&tagged_file).artist;
+    let next_artist = normalized_optional_text(Some(payload.artist.clone()));
     let tag_type = tagged_file.primary_tag_type();
 
     if tagged_file.tag_mut(tag_type).is_none() {
@@ -233,9 +237,13 @@ fn write_song_info_tags(path_obj: &Path, payload: &SongInfoEditPayload) -> Resul
         .ok_or_else(|| "当前歌曲格式不支持写入标签".to_string())?;
 
     let _ = tag.insert_text(ItemKey::TrackTitle, title.to_string());
-    write_optional_text(tag, ItemKey::TrackArtist, Some(payload.artist.clone()));
+    if previous_artist != next_artist
+        && !(previous_artist.is_none() && payload.artist.trim() == super::scanner::UNKNOWN_ARTIST)
+    {
+        clear_explicit_artist_credits(tag);
+        write_optional_text(tag, ItemKey::TrackArtist, next_artist);
+    }
     write_optional_text(tag, ItemKey::AlbumTitle, Some(payload.album.clone()));
-    write_optional_text(tag, ItemKey::AlbumArtist, Some(payload.artist.clone()));
     write_optional_text(tag, ItemKey::TrackNumber, payload.track_number.clone());
     write_optional_text(tag, ItemKey::DiscNumber, payload.disc_number.clone());
     write_optional_text(tag, ItemKey::RecordingDate, payload.year.clone());
@@ -845,7 +853,7 @@ pub async fn save_song_lyrics(
 }
 
 #[tauri::command]
-pub fn save_song_info(
+pub async fn save_song_info(
     _app: tauri::AppHandle,
     path: String,
     payload: SongInfoEditPayload,
@@ -855,44 +863,56 @@ pub fn save_song_info(
         return Err("远程歌曲暂不支持直接编辑文件标签".to_string());
     }
 
-    let normalized_path = normalize_path(&path);
-    let path_obj = Path::new(&path);
-    if !path_obj.is_file() {
-        return Err("歌曲文件不存在".to_string());
-    }
-
-    let existing_song_id = {
-        let conn = db_state.conn.lock().map_err(|e| e.to_string())?;
-        load_song_id(&conn, &normalized_path)?
-    };
-
-    write_song_info_tags(path_obj, &payload)?;
-
-    let extension = path_obj
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .map(|ext| ext.to_ascii_lowercase())
-        .unwrap_or_default();
-    let mut song = parse_song_from_file(path_obj, &normalized_path, &extension)
-        .ok_or_else(|| "保存后无法重新读取歌曲信息".to_string())?;
-    song.id = existing_song_id;
-
-    {
-        let mut conn = db_state.conn.lock().map_err(|e| e.to_string())?;
-        if existing_song_id.is_some() {
-            apply_scan_changes(&mut conn, &[], std::slice::from_ref(&song), &[], None)?;
-        } else {
-            apply_scan_changes(&mut conn, std::slice::from_ref(&song), &[], &[], None)?;
-            song.id = load_song_id(&conn, &normalized_path)?;
+    let db_conn = db_state.conn.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _metadata_write = LOCAL_METADATA_WRITE_LOCK
+            .lock()
+            .map_err(|error| error.to_string())?;
+        let normalized_path = normalize_path(&path);
+        let path_obj = Path::new(&path);
+        if !path_obj.is_file() {
+            return Err("歌曲文件不存在".to_string());
         }
-    }
 
-    let mut detail = build_song_detail_from_file(path_obj, &normalized_path);
-    detail.container = song.container.clone().or(detail.container);
-    detail.codec = song.codec.clone();
-    detail.file_size = Some(song.file_size);
+        let existing_song_id = {
+            let conn = db_conn.lock().map_err(|e| e.to_string())?;
+            load_song_id(&conn, &normalized_path)?
+        };
 
-    Ok(SaveSongInfoResponse { song, detail })
+        write_song_info_tags(path_obj, &payload)?;
+
+        let extension = path_obj
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .map(|ext| ext.to_ascii_lowercase())
+            .unwrap_or_default();
+        let mut song = parse_song_from_file(path_obj, &normalized_path, &extension)
+            .ok_or_else(|| "保存后无法重新读取歌曲信息".to_string())?;
+        song.id = existing_song_id;
+
+        let related_songs = {
+            let mut conn = db_conn.lock().map_err(|e| e.to_string())?;
+            let related = persist_local_song_edit(&mut conn, &mut song)?;
+            if existing_song_id.is_none() {
+                apply_scan_changes(&mut conn, std::slice::from_ref(&song), &[], &[], None)?;
+                song.id = load_song_id(&conn, &normalized_path)?;
+            }
+            related
+        };
+
+        let mut detail = build_song_detail_from_file(path_obj, &normalized_path);
+        detail.container = song.container.clone().or(detail.container);
+        detail.codec = song.codec.clone();
+        detail.file_size = Some(song.file_size);
+
+        Ok(SaveSongInfoResponse {
+            song,
+            detail,
+            related_songs,
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -910,12 +930,14 @@ pub async fn refresh_song_metadata(
 
     let db_conn = db_state.conn.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let _metadata_write = LOCAL_METADATA_WRITE_LOCK
+            .lock()
+            .map_err(|error| error.to_string())?;
         let normalized_path = normalize_path(&path);
         let existing = {
             let conn = db_conn.lock().map_err(|error| error.to_string())?;
             conn.query_row(
-                "SELECT path, id, cue_source_path, cue_start_offset, cue_end_offset, added_at,
-                        album, album_artist, album_key, is_various_artists_album, collapse_artist_credits
+                "SELECT path, id, cue_source_path, cue_start_offset, cue_end_offset, added_at
                  FROM songs WHERE path = ?1 OR path = ?2
                  ORDER BY path = ?1 DESC LIMIT 1",
                 params![&path, &normalized_path],
@@ -927,13 +949,6 @@ pub async fn refresh_song_metadata(
                         row.get::<_, Option<i64>>(3)?,
                         row.get::<_, Option<i64>>(4)?,
                         row.get::<_, Option<i64>>(5)?,
-                        (
-                            row.get::<_, Option<String>>(6)?.unwrap_or_default(),
-                            row.get::<_, Option<String>>(7)?.unwrap_or_default(),
-                            row.get::<_, Option<String>>(8)?.unwrap_or_default(),
-                            row.get::<_, Option<i64>>(9)?.unwrap_or(0) != 0,
-                            row.get::<_, Option<i64>>(10)?.unwrap_or(0) != 0,
-                        ),
                     ))
                 },
             )
@@ -980,13 +995,13 @@ pub async fn refresh_song_metadata(
         song.artist = super::scanner::UNKNOWN_ARTIST.to_string();
         song.album = super::scanner::UNKNOWN_ALBUM.to_string();
         song.album_artist.clear();
-        super::scanner::fill_text_fields_from_tags(
+        song.tagged_artist_names = Some(super::scanner::fill_text_fields_from_tags(
             &tagged_file,
             &mut song.artist,
             &mut song.album,
             &mut song.title,
             &mut song.album_artist,
-        );
+        ));
         if song.title.trim().is_empty() {
             song.title = path_obj
                 .file_stem()
@@ -994,18 +1009,13 @@ pub async fn refresh_song_metadata(
                 .to_string_lossy()
                 .to_string();
         }
-        let tagged_album_artist = song.album_artist.clone();
-        if song.album_artist.trim().is_empty() {
-            song.album_artist = song.artist.clone();
-        }
-        song.artist_names = super::scanner::split_artist_names(&song.artist);
-        song.effective_artist_names = song.artist_names.clone();
-        song.album_key = super::scanner::build_album_key(&song.album, &song.album_artist);
+        song.tagged_album_artist =
+            (!song.album_artist.is_empty()).then(|| song.album_artist.clone());
         let tag_detail = extract_detail_metadata(&tagged_file);
         song.track_number = tag_detail.track_number.clone();
         song.disc_number = tag_detail.disc_number.clone();
         song.comment = tag_detail.comment.clone();
-        if let Some((_, id, source, start, end, added_at, group)) = existing.as_ref() {
+        if let Some((_, id, source, start, end, added_at)) = existing.as_ref() {
             song.id = Some(*id);
             song.cue_source_path = source.clone();
             song.cue_start_offset = start.map(|value| value as u32);
@@ -1013,29 +1023,6 @@ pub async fn refresh_song_metadata(
             song.added_at = added_at
                 .filter(|value| *value >= 0)
                 .map(|value| value as u64);
-
-            // Album grouping is derived from every track in the folder. A
-            // one-file refresh must retain it unless the file changes its album
-            // or explicitly chooses a different group artist. Album artist tags
-            // equal to the track artist are ignored by the folder grouping too.
-            let (album, album_artist, album_key, is_various, collapse) = group;
-            if song.album.trim().eq_ignore_ascii_case(album.trim())
-                && !album_artist.trim().is_empty()
-                && !album_key.trim().is_empty()
-                && (tagged_album_artist.is_empty()
-                    || tagged_album_artist.eq_ignore_ascii_case(&song.artist)
-                    || tagged_album_artist.eq_ignore_ascii_case(album_artist))
-            {
-                song.album_artist = album_artist.clone();
-                song.album_key = album_key.clone();
-                song.is_various_artists_album = *is_various;
-                song.collapse_artist_credits = *collapse;
-                song.effective_artist_names = if *collapse {
-                    vec![super::scanner::VARIOUS_ARTISTS.to_string()]
-                } else {
-                    song.artist_names.clone()
-                };
-            }
         }
         let detail = SongDetail {
             path: song.path.clone(),
@@ -1063,17 +1050,14 @@ pub async fn refresh_song_metadata(
         }
         super::covers::invalidate_song_cover_cache(path_obj, &app)?;
 
-        if song.id.is_some() {
-            let mut conn = db_conn.lock().map_err(|error| error.to_string())?;
-            if load_song_id(&conn, &song.path)? != song.id {
-                return Err("歌曲位置已变化，请重新打开歌曲信息后刷新".to_string());
-            }
-            // Refresh only retained rows. Opening an external file must not import
-            // it into the library; remote-source/cache columns remain untouched.
-            apply_scan_changes(&mut conn, &[], std::slice::from_ref(&song), &[], None)?;
-        }
+        let mut conn = db_conn.lock().map_err(|error| error.to_string())?;
+        let related_songs = persist_local_song_edit(&mut conn, &mut song)?;
 
-        Ok(SaveSongInfoResponse { song, detail })
+        Ok(SaveSongInfoResponse {
+            song,
+            detail,
+            related_songs,
+        })
     })
     .await
     .map_err(|error| error.to_string())?

@@ -211,6 +211,7 @@ export interface LibraryScanSettings {
   includedExtensions: string[];
   readCue: boolean;
   excludedDirectories: string[];
+  splitUnspacedArtistSlash?: boolean;
 }
 
 export type RemoteSourceProvider = 'webdav';

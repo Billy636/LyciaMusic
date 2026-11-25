@@ -149,6 +149,7 @@ fn parse_song_internal(
     let mut container = Some(normalize_container_from_extension(format));
     let mut codec = None;
     let mut artist_avatar_bytes: Option<Vec<u8>> = None;
+    let mut tagged_artist_names = Vec::new();
 
     let meta = match fs::metadata(path) {
         Ok(meta) => meta,
@@ -186,7 +187,7 @@ fn parse_song_internal(
         bit_depth = props.bit_depth().map(|bits| bits as u8);
         container = Some(normalize_container(tagged_file.file_type()).to_string());
 
-        fill_text_fields_from_tags(
+        tagged_artist_names = fill_text_fields_from_tags(
             &tagged_file,
             &mut artist,
             &mut album,
@@ -247,11 +248,16 @@ fn parse_song_internal(
     if title.trim().is_empty() {
         title = path.file_stem()?.to_string_lossy().to_string();
     }
-    if album_artist.trim().is_empty() {
+    let tagged_album_artist = (!album_artist.is_empty()).then(|| album_artist.clone());
+    if tagged_album_artist.is_none() {
         album_artist = artist.clone();
     }
 
-    let artist_names = split_artist_names(&artist);
+    let artist_names = if tagged_artist_names.is_empty() {
+        split_artist_names(&artist)
+    } else {
+        tagged_artist_names.clone()
+    };
     let album_key = build_album_key(&album, &album_artist);
 
     Some(Song {
@@ -263,6 +269,9 @@ fn parse_song_internal(
         artist,
         artist_names: artist_names.clone(),
         effective_artist_names: artist_names,
+        tagged_artist_names: Some(tagged_artist_names),
+        tagged_album_artist,
+        artist_credit_override: None,
         album,
         album_artist,
         album_key,
@@ -457,17 +466,13 @@ fn detect_audio_identity(path: &Path, ext: &str, io_failure: &mut Option<String>
     }
 }
 
-fn resolve_album_artist_for_group(songs: &[Song]) -> (String, bool, bool) {
-    let tagged_album_artists: Vec<String> = songs
+fn resolve_album_artist_for_group(songs: &[&Song]) -> (String, bool, bool) {
+    let tagged_album_artists: Vec<&str> = songs
         .iter()
-        .filter_map(|song| {
-            let trimmed = song.album_artist.trim();
-            (!trimmed.is_empty() && !trimmed.eq_ignore_ascii_case(&song.artist))
-                .then(|| trimmed.to_string())
-        })
+        .filter_map(|song| song.tagged_album_artist.as_deref())
         .collect();
 
-    let primary_artists: Vec<String> = songs.iter().map(primary_artist_name).collect();
+    let primary_artists: Vec<String> = songs.iter().map(|song| primary_artist_name(song)).collect();
     let unique_primary_artists: HashSet<String> = primary_artists
         .iter()
         .map(|name| name.to_lowercase())
@@ -478,14 +483,15 @@ fn resolve_album_artist_for_group(songs: &[Song]) -> (String, bool, bool) {
             .iter()
             .map(|name| name.to_lowercase())
             .collect();
-        let resolved = tagged_album_artists[0].clone();
-        let is_various = unique_tagged.len() > 1 && unique_primary_artists.len() > 1;
+        let resolved = tagged_album_artists[0];
+        let is_various = resolved.eq_ignore_ascii_case(VARIOUS_ARTISTS)
+            || (unique_tagged.len() > 1 && unique_primary_artists.len() > 1);
         let collapse = unique_primary_artists.len() > VARIOUS_ARTISTS_THRESHOLD;
         return (
             if is_various {
                 VARIOUS_ARTISTS.to_string()
             } else {
-                resolved
+                resolved.to_owned()
             },
             is_various,
             collapse,
@@ -581,6 +587,9 @@ pub(crate) fn build_cue_track_song(
         artist: performer.clone(),
         artist_names: artist_names.clone(),
         effective_artist_names: artist_names,
+        tagged_artist_names: Some(Vec::new()),
+        tagged_album_artist: album_performer.map(ToOwned::to_owned),
+        artist_credit_override: None,
         album,
         album_artist,
         album_key: build_album_key(
@@ -645,40 +654,51 @@ fn probe_flac_for_cue_metadata(
     )
 }
 
-pub(super) fn enrich_album_groups(songs: &mut [Song]) {
-    let mut grouped_paths: HashMap<String, Vec<usize>> = HashMap::new();
+pub(super) fn enrich_album_groups(songs: &mut [Song]) -> Vec<bool> {
+    let mut grouped_paths = HashMap::<_, Vec<usize>>::new();
+    let mut changed = vec![false; songs.len()];
 
     for (index, song) in songs.iter().enumerate() {
-        let parent_folder = Path::new(&song.path)
-            .parent()
-            .map(|path| path.to_string_lossy().to_string())
-            .unwrap_or_default();
-        let album_group_key = format!(
-            "{}::{}",
-            parent_folder,
-            normalize_album_key_part(&song.album, UNKNOWN_ALBUM)
-        );
         grouped_paths
-            .entry(album_group_key)
+            .entry(album_group_key(song))
             .or_default()
             .push(index);
     }
 
     for indexes in grouped_paths.into_values() {
-        let group_songs: Vec<Song> = indexes.iter().map(|index| songs[*index].clone()).collect();
+        let group_songs: Vec<&Song> = indexes.iter().map(|index| &songs[*index]).collect();
         let (album_artist, is_various, collapse) = resolve_album_artist_for_group(&group_songs);
 
         for index in indexes {
             let song = &mut songs[index];
-            song.album_artist = album_artist.clone();
-            song.album_key = build_album_key(&song.album, &song.album_artist);
-            song.is_various_artists_album = is_various;
-            song.collapse_artist_credits = collapse;
-            song.effective_artist_names = if collapse {
+            let album_key = build_album_key(&song.album, &album_artist);
+            let effective = if collapse {
                 vec![VARIOUS_ARTISTS.to_string()]
             } else {
                 song.artist_names.clone()
             };
+            changed[index] = song.album_artist != album_artist
+                || song.album_key != album_key
+                || song.is_various_artists_album != is_various
+                || song.collapse_artist_credits != collapse
+                || song.effective_artist_names != effective;
+            song.album_artist = album_artist.clone();
+            song.album_key = album_key;
+            song.is_various_artists_album = is_various;
+            song.collapse_artist_credits = collapse;
+            song.effective_artist_names = effective;
         }
     }
+    changed
+}
+
+pub(super) fn album_group_key(song: &Song) -> (Option<std::path::PathBuf>, String) {
+    let path = Path::new(&song.path);
+    let album = normalize_album_key_part(&song.album, UNKNOWN_ALBUM);
+    let group_location = if album == UNKNOWN_ALBUM || album == "unknown" {
+        Some(path)
+    } else {
+        path.parent()
+    };
+    (group_location.map(Path::to_path_buf), album)
 }

@@ -17,6 +17,7 @@ import { useLibraryFolderSongPathCache } from '../../composables/useLibraryFolde
 import { useThemeSettings } from '../../composables/useThemeSettings';
 import { useToast } from '../../composables/toast';
 import { useLibraryStore } from '../../features/library/store';
+import { getSongArtistNavigationNames } from '../../features/library/playerLibraryViewShared';
 import { useSettingsStore } from '../../features/settings/store';
 import { useNavigationStore } from '../../shared/stores/navigation';
 import {
@@ -42,7 +43,7 @@ const { clearLibraryAllSongPathCache } = useLibraryAllSongPathCache();
 const { clearLibraryCollectionSongPathCache } = useLibraryCollectionSongPathCache();
 const { clearLibraryDetailSongPathCache } = useLibraryDetailSongPathCache();
 const { clearLibraryFolderSongPathCache } = useLibraryFolderSongPathCache();
-const { openInFinder, refreshSongMetadata, trackExternalSongEdit } = usePlayer();
+const { openInFinder, refreshSongMetadata, trackExternalSongEdit, loadLibraryCatalogsFromCache } = usePlayer();
 const { isDarkTheme } = useThemeSettings();
 const { showToast } = useToast();
 const libraryStore = useLibraryStore();
@@ -80,6 +81,12 @@ const isSongInfoSaving = ref(false);
 const isRefreshingSongInfo = ref(false);
 const songInfoEditError = ref('');
 const songInfoEditForm = ref<SongInfoEditForm>(createEmptySongInfoEditForm());
+const artistCreditDraft = ref<string | null>(null);
+const isArtistCreditSaving = ref(false);
+const canEditArtistCredits = computed(() => Boolean(props.song?.path
+  && !isRemoteSong(props.song)
+  && libraryStore.canonicalSongPaths.includes(props.song.path)));
+watch([() => props.visible, () => props.song?.path], () => { artistCreditDraft.value = null; });
 const lyricsText = ref('');
 const originalLyricsText = ref('');
 const lyricsSource = ref<LyricsStorageSource>('empty');
@@ -453,8 +460,54 @@ const populateSongInfoEditForm = () => {
   };
 };
 
+const applySavedSongRecords = (songs: Song[], originalPath: string) => {
+  for (const path of new Set([originalPath, ...songs.map(song => song.path)])) {
+    clearSongDetailCache(path);
+    clearResolvedSongCache(path);
+  }
+  rememberSongs(songs);
+  songs.forEach(song => libraryStore.setSongRecord(song));
+  clearLibraryAllSongPathCache();
+  clearLibraryCollectionSongPathCache();
+  clearLibraryDetailSongPathCache();
+  clearLibraryFolderSongPathCache();
+  navigationStore.refreshSearch();
+  void loadLibraryCatalogsFromCache();
+};
+
+const openArtistCredits = () => {
+  if (!displaySong.value) return;
+  artistCreditDraft.value = getSongArtistNavigationNames(displaySong.value).join('\n');
+};
+
+const saveArtistCredits = async (reset = false) => {
+  const songPath = props.song?.path;
+  if (!songPath || artistCreditDraft.value === null || isArtistCreditSaving.value) return;
+  const session = detailRequestId;
+  const names = reset ? null : artistCreditDraft.value.split(/\r?\n/).map(name => name.trim()).filter(Boolean);
+  if (names?.length === 0) {
+    songInfoEditError.value = '请至少填写一个歌手名';
+    return;
+  }
+  isArtistCreditSaving.value = true;
+  songInfoEditError.value = '';
+  try {
+    const songs = await tauriInvoke('set_song_artist_credits', { path: songPath, names });
+    applySavedSongRecords(songs, songPath);
+    if (session !== detailRequestId) return;
+    savedSongOverride.value = songs.find(song => song.path === songPath) ?? songs[0] ?? null;
+    artistCreditDraft.value = null;
+    showToast(reset ? '已恢复按文件标签归类' : '歌手归类已保存', 'success');
+  } catch (error) {
+    if (session === detailRequestId) songInfoEditError.value = String(error);
+  } finally {
+    isArtistCreditSaving.value = false;
+  }
+};
+
 const beginSongInfoEdit = () => {
   songInfoEditError.value = '';
+  artistCreditDraft.value = null;
   populateSongInfoEditForm();
   isSongInfoEditing.value = true;
 };
@@ -523,18 +576,7 @@ const handleSaveSongInfo = async () => {
       },
     });
 
-    // Invalidate saved metadata and ordering even if the dialog closed during saving.
-    for (const path of new Set([songPath, result.song.path])) {
-      clearSongDetailCache(path);
-      clearResolvedSongCache(path);
-    }
-    rememberSongs([result.song]);
-    libraryStore.setSongRecord(result.song);
-    clearLibraryAllSongPathCache();
-    clearLibraryCollectionSongPathCache();
-    clearLibraryDetailSongPathCache();
-    clearLibraryFolderSongPathCache();
-    navigationStore.refreshSearch();
+    applySavedSongRecords([result.song, ...(result.relatedSongs ?? [])], songPath);
     if (!isCurrentRequest()) return;
     savedSongOverride.value = result.song;
     currentSongDetail.value = result.detail;
@@ -641,7 +683,7 @@ const formatTime = (timestampSeconds?: number) => {
                 :class="isSongInfoEditing ? 'song-info-edit-toggle--active' : ''"
                 :title="isSongInfoEditing ? '取消编辑歌曲信息' : '编辑歌曲信息'"
                 :aria-label="isSongInfoEditing ? '取消编辑歌曲信息' : '编辑歌曲信息'"
-                :disabled="isSongInfoSaving"
+                :disabled="isSongInfoSaving || isArtistCreditSaving"
                 @click="isSongInfoEditing ? cancelSongInfoEdit() : beginSongInfoEdit()"
               >
                 <SquarePen class="h-4 w-4" :stroke-width="2.2" />
@@ -651,7 +693,7 @@ const formatTime = (timestampSeconds?: number) => {
                 class="song-info-edit-toggle"
                 :title="isRefreshingSongInfo ? '正在刷新歌曲信息' : '刷新歌曲信息'"
                 aria-label="刷新歌曲信息"
-                :disabled="!props.song?.path || isRefreshingSongInfo || isSongInfoSaving || isLyricsSaving"
+                :disabled="!props.song?.path || isRefreshingSongInfo || isSongInfoSaving || isLyricsSaving || isArtistCreditSaving"
                 @click="handleRefreshSongInfo"
               >
                 <RefreshCw class="h-4 w-4" :class="isRefreshingSongInfo ? 'animate-spin' : ''" :stroke-width="2.2" />
@@ -728,6 +770,9 @@ const formatTime = (timestampSeconds?: number) => {
                     <h3 class="song-info-name text-3xl font-bold text-gray-900 dark:text-white truncate" :title="displaySong.title || displaySong.name">{{ displaySong.title || displaySong.name }}</h3>
                     <p class="text-lg text-gray-600 dark:text-gray-300 mt-3 truncate" :title="displaySong.artist">{{ displaySong.artist }}</p>
                     <p class="text-base text-gray-500 dark:text-gray-400 mt-2 truncate" :title="displaySong.album">专辑：{{ displaySong.album }}</p>
+                    <button v-if="canEditArtistCredits && artistCreditDraft === null" type="button"
+                      class="mt-2 self-start text-sm text-gray-600 underline decoration-gray-400/50 underline-offset-2 hover:text-[#EC4141] dark:text-gray-300"
+                      :disabled="isRefreshingSongInfo || isArtistCreditSaving" @click="openArtistCredits">调整歌手归类</button>
                   </template>
 
                   <div v-if="displaySong.is_various_artists_album" class="flex flex-wrap gap-2 mt-4">
@@ -735,6 +780,21 @@ const formatTime = (timestampSeconds?: number) => {
                       群星合辑
                     </span>
                   </div>
+                </div>
+              </div>
+
+              <div v-if="artistCreditDraft !== null" class="mb-4 grid gap-2 text-sm">
+                <label for="song-info-artist-credits" class="font-semibold text-gray-800 dark:text-gray-100">歌手归类</label>
+                <textarea id="song-info-artist-credits" v-model="artistCreditDraft" rows="3" class="song-info-edit-input"
+                  aria-describedby="song-info-artist-credits-help" :disabled="isArtistCreditSaving" />
+                <p id="song-info-artist-credits-help" class="text-xs text-gray-600 dark:text-gray-300">每行填写一位歌手或一个完整组合名。仅用于当前歌曲在曲库中的归类。</p>
+                <div class="flex flex-wrap gap-2">
+                  <button type="button" class="rounded-md bg-[#EC4141] px-3 py-1.5 text-white disabled:opacity-50"
+                    :disabled="isArtistCreditSaving || isRefreshingSongInfo" @click="saveArtistCredits()">保存归类</button>
+                  <button type="button" class="rounded-md border border-current/20 px-3 py-1.5 text-gray-700 dark:text-gray-200 disabled:opacity-50"
+                    :disabled="isArtistCreditSaving || isRefreshingSongInfo" @click="saveArtistCredits(true)">按文件标签恢复</button>
+                  <button type="button" class="px-2 py-1.5 text-gray-600 dark:text-gray-300 disabled:opacity-50"
+                    :disabled="isArtistCreditSaving" @click="artistCreditDraft = null; songInfoEditError = ''">取消</button>
                 </div>
               </div>
 

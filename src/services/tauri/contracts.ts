@@ -136,6 +136,7 @@ export interface SongInfoEditPayload {
 export interface SaveSongInfoResponse {
   song: Song;
   detail: SongDetail;
+  relatedSongs?: Song[];
 }
 
 export interface RecentHistoryRecord {
@@ -426,6 +427,7 @@ export interface TauriCommandMap {
   };
   get_song_detail: { payload: { path: string }; response: SongDetail };
   refresh_song_metadata: { payload: { path: string }; response: SaveSongInfoResponse };
+  set_song_artist_credits: { payload: { path: string; names: string[] | null }; response: Song[] };
   get_song_runtime_metadata: { payload: { path: string }; response: SongRuntimeMetadata | null };
   get_library_song_page: {
     payload: {

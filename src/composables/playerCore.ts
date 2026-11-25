@@ -294,6 +294,13 @@ function createPlayerCore() {
         invalidateSongCover(cachePath);
       }
       rememberSongs([refreshedSong]);
+      if (result.relatedSongs?.length) {
+        for (const song of result.relatedSongs) {
+          clearResolvedSongCache(song.path);
+          libraryStore.setSongRecord(song);
+        }
+        rememberSongs(result.relatedSongs);
+      }
       if (refreshedSong.id != null || retainedSong) {
         libraryStore.setSongRecord(refreshedSong);
       } else {
@@ -962,6 +969,7 @@ function createPlayerCore() {
     toggleFolderNode,
     expandFolderPath: (targetPath: string) => playerFolderTree.expandFolderPath(targetPath),
     loadLibrarySongsFromCache: () => libraryRuntime.loadLibrarySongsFromCache(),
+    loadLibraryCatalogsFromCache: () => libraryRuntime.loadLibraryCatalogsFromCache(),
   };
 
   const sortingDomain = {

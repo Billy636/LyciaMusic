@@ -2062,13 +2062,32 @@ fn sort_folder_song_rows(song_rows: &mut [FolderViewSongRow], sort_mode: &Folder
 }
 
 #[tauri::command]
+pub fn has_pending_artist_credit_reindex(db_state: State<'_, DbState>) -> Result<bool, String> {
+    let conn = db_state.conn.lock().map_err(|error| error.to_string())?;
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM songs WHERE source_type = 'local' AND tagged_artist_names IS NULL)",
+        [],
+        |row| row.get(0),
+    )
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn scan_library(
     minimum_duration_seconds: Option<u32>,
+    artist_credits_only: Option<bool>,
     app: AppHandle,
     db_state: State<'_, DbState>,
 ) -> Result<Vec<String>, String> {
     let db_conn = db_state.conn.clone();
-    let options = ScanOptions::from_minimum_duration_seconds(minimum_duration_seconds);
+    let options = if artist_credits_only.unwrap_or(false) {
+        ScanOptions {
+            artist_credits_only: true,
+            ..ScanOptions::default()
+        }
+    } else {
+        ScanOptions::from_minimum_duration_seconds(minimum_duration_seconds)
+    };
 
     let result = tauri::async_runtime::spawn_blocking(move || {
         let folder_paths: Vec<String> = {
@@ -2096,7 +2115,7 @@ pub async fn scan_library(
             );
         }
 
-        {
+        if !options.artist_credits_only {
             let conn = db_conn.lock().map_err(|e| e.to_string())?;
             cleanup_orphaned_local_songs(&conn)?;
         }

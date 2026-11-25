@@ -27,6 +27,8 @@ pub struct LibraryScanSettings {
     pub included_extensions: Vec<String>,
     pub read_cue: bool,
     pub excluded_directories: Vec<String>,
+    #[serde(default)]
+    pub split_unspaced_artist_slash: bool,
 }
 
 impl LibraryScanSettings {
@@ -38,6 +40,7 @@ impl LibraryScanSettings {
                 .collect(),
             read_cue: !remote,
             excluded_directories: Vec::new(),
+            split_unspaced_artist_slash: false,
         }
     }
 
@@ -169,6 +172,7 @@ fn normalize_settings(
     settings.included_extensions = extensions;
     settings.excluded_directories = directories;
     settings.read_cue &= !remote;
+    settings.split_unspaced_artist_slash &= !remote;
     Ok(settings)
 }
 
