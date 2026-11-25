@@ -6,6 +6,7 @@ import { usePlayer } from '../../composables/player';
 import { useHomeNavigation } from '../../composables/useHomeNavigation';
 import { usePlayerViewState } from '../../composables/usePlayerViewState';
 import { useToast } from '../../composables/toast';
+import { useThemeSettings } from '../../composables/useThemeSettings';
 import { useLibraryCollections } from '../../features/collections/useLibraryCollections';
 import { getSongAlbumKey, getSongArtistNavigationNames } from '../../features/library/playerLibraryViewShared';
 import { useSongInfoDialog } from '../../composables/useSongInfoDialog';
@@ -57,6 +58,8 @@ const emit = defineEmits(['close', 'add-to-playlist', 'delete-disk']);
 const route = useRoute();
 const router = useRouter();
 const { showToast } = useToast();
+const { theme } = useThemeSettings();
+const surfaceStyle = computed(() => ({ '--song-menu-opacity': theme.value.songMenuOpacity / 100 }));
 const { playSong, playNext, addSongToQueue, addAlbumToQueueTail, removeSongFromList, openInFinder, currentViewMode } = usePlayer();
 const { removeFromPlaylist } = useLibraryCollections();
 const { filterCondition } = usePlayerViewState();
@@ -460,8 +463,8 @@ const setViewArtistTriggerRef = (element: Element | ComponentPublicInstance | nu
       <div
         v-if="visible"
         ref="menuRef"
-        class="fixed z-[9999] min-w-[220px] select-none rounded-[18px] border border-white/65 bg-white/78 py-1.5 text-sm text-gray-700 shadow-[0_20px_45px_rgba(15,23,42,0.16),0_6px_18px_rgba(15,23,42,0.08)] backdrop-blur-[22px] supports-[backdrop-filter]:bg-white/72"
-        :style="menuStyle"
+        class="song-menu-surface fixed z-[9999] min-w-[220px] select-none rounded-[18px] border py-1.5 text-sm"
+        :style="[menuStyle, surfaceStyle]"
         @contextmenu.prevent
       >
         <template v-for="entry in renderEntries" :key="entry.key">
@@ -473,13 +476,13 @@ const setViewArtistTriggerRef = (element: Element | ComponentPublicInstance | nu
           <div
             v-else
             class="song-menu-item flex cursor-pointer items-center px-4 py-2.5 transition-colors"
-            :class="entry.danger ? 'text-[#EC4141] hover:text-[#d73a3a]' : ''"
+            :class="entry.danger ? 'text-red-700 dark:text-red-300' : ''"
             :style="{ '--menu-item-delay': `${entry.motionIndex * 14}ms` }"
             :ref="entry.key === 'viewArtist' ? setViewArtistTriggerRef : undefined"
             @mouseenter="handleEntryMouseEnter(entry.key)"
             @click="handleAction(entry.key)"
           >
-            <div class="mr-3 flex h-5 w-5 shrink-0 items-center justify-center text-[#6b778c]">
+            <div class="mr-3 flex h-5 w-5 shrink-0 items-center justify-center">
               <svg
                 xmlns="http://www.w3.org/2000/svg"
                 class="h-5 w-5"
@@ -502,7 +505,7 @@ const setViewArtistTriggerRef = (element: Element | ComponentPublicInstance | nu
             <span class="min-w-0 flex-1 truncate">{{ entry.label }}</span>
             <div
               v-if="entry.key === 'viewArtist' && hasArtistSubmenu"
-              class="ml-3 flex h-4 w-4 shrink-0 items-center justify-center text-[#8b97aa]"
+              class="ml-3 flex h-4 w-4 shrink-0 items-center justify-center"
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -526,8 +529,8 @@ const setViewArtistTriggerRef = (element: Element | ComponentPublicInstance | nu
       <div
         v-if="visible && showArtistSubmenu && hasArtistSubmenu"
         ref="artistSubmenuRef"
-        class="fixed z-[10000] min-w-[200px] max-w-[280px] select-none rounded-[18px] border border-white/65 bg-white/78 py-1.5 text-sm text-gray-700 shadow-[0_20px_45px_rgba(15,23,42,0.16),0_6px_18px_rgba(15,23,42,0.08)] backdrop-blur-[22px] supports-[backdrop-filter]:bg-white/72"
-        :style="artistSubmenuStyle"
+        class="song-menu-surface fixed z-[10000] min-w-[200px] max-w-[280px] select-none rounded-[18px] border py-1.5 text-sm"
+        :style="[artistSubmenuStyle, surfaceStyle]"
         @contextmenu.prevent
       >
         <div
@@ -544,13 +547,30 @@ const setViewArtistTriggerRef = (element: Element | ComponentPublicInstance | nu
 </template>
 
 <style scoped>
+.song-menu-surface {
+  --song-menu-fill: 255 255 255;
+  --song-menu-hover: rgb(15 23 42 / 7%);
+  color: #1f2937;
+  border-color: rgb(15 23 42 / 15%);
+  background-color: rgb(var(--song-menu-fill) / var(--song-menu-opacity));
+  backdrop-filter: blur(22px);
+  box-shadow: 0 12px 36px rgb(0 0 0 / 20%);
+}
+
+.dark .song-menu-surface {
+  --song-menu-fill: 35 38 44;
+  --song-menu-hover: rgb(255 255 255 / 10%);
+  color: #f1f5f9;
+  border-color: rgb(255 255 255 / 16%);
+}
+
 .song-menu-item {
   margin: 0 0.375rem;
   border-radius: 12px;
 }
 
 .song-menu-item:hover {
-  background: rgba(15, 23, 42, 0.055);
+  background: var(--song-menu-hover);
 }
 
 .song-menu-divider {

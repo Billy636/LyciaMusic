@@ -52,6 +52,7 @@ const TRANSPARENT_TEXT = {
 
 const {
   theme,
+  setSongMenuOpacity,
   showCustomModal,
   colorScheme,
   materialMode,
@@ -81,6 +82,7 @@ const materialOptions: readonly { mode: SelectableWindowMaterialMode; label: str
   { mode: 'transparent', label: TEXT.windowMaterialTransparent, tunable: true },
 ];
 const materialControlId = useId();
+const songMenuOpacityId = useId();
 const materialTuningPanelId = `${materialControlId}-tuning`;
 const materialTuningSliderId = `${materialControlId}-slider`;
 const isMaterialTuningExpanded = (mode: SelectableWindowMaterialMode) => (
@@ -416,6 +418,19 @@ const getWindowMaterialHint = (mode: Exclude<WindowMaterialMode, 'none'>) => {
       <p v-else-if="windowMaterialDisabledReason === 'theme-conflict'" class="text-xs text-amber-600 dark:text-amber-400">
         {{ TEXT.windowMaterialConflictHint }}
       </p>
+    </section>
+
+    <section class="space-y-3">
+      <label :for="songMenuOpacityId" class="flex items-center gap-2 text-sm font-bold text-gray-800 dark:text-gray-200">
+        <span class="h-4 w-1 rounded-full bg-[#EC4141]"></span>
+        歌曲右键菜单背景不透明度
+      </label>
+      <div class="flex max-w-md items-center gap-4">
+        <input :id="songMenuOpacityId" class="h-6 min-w-0 flex-1 accent-[#EC4141]" type="range"
+          min="70" max="100" :value="theme.songMenuOpacity" :aria-valuetext="`${theme.songMenuOpacity}%`"
+          @input="setSongMenuOpacity(($event.target as HTMLInputElement).valueAsNumber)" />
+        <output :for="songMenuOpacityId" class="w-12 text-right text-sm tabular-nums app-text-secondary">{{ theme.songMenuOpacity }}%</output>
+      </div>
     </section>
 
     <CustomSkinModal v-if="showCustomModal" @close="showCustomModal = false" />
