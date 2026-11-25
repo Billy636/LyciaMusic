@@ -10,6 +10,7 @@ import PlayerColorBackground from './PlayerColorBackground.vue';
 const props = defineProps<{
   bgOpacity?: number;
   active?: boolean;
+  customBackgroundSrc: string;
 }>();
 
 const { dominantColors, currentSong, currentCover, currentCoverPath } = usePlayer();
@@ -61,8 +62,19 @@ onUnmounted(() => {
     class="absolute inset-0 z-0 overflow-hidden pointer-events-none select-none"
     :style="{ opacity: props.bgOpacity ?? 1, transition: 'opacity 350ms cubic-bezier(0.4, 0, 0.2, 1)' }"
   >
+    <template v-if="props.customBackgroundSrc">
+      <div class="absolute inset-0 bg-[#0b1222]"></div>
+      <img
+        :src="props.customBackgroundSrc"
+        class="absolute inset-0 h-full w-full object-cover"
+        alt=""
+        draggable="false"
+      />
+      <div class="absolute inset-0 bg-black/55"></div>
+    </template>
+
     <PlayerColorBackground
-      v-if="playerBackground.playerBackgroundMode !== 'original'"
+      v-else-if="playerBackground.playerBackgroundMode === 'soft' || playerBackground.playerBackgroundMode === 'gradient'"
       :mode="playerBackground.playerBackgroundMode"
       :palette="playerBackground.playerBackgroundPalette"
       :motion="playerBackground.playerBackgroundMotion"

@@ -3,7 +3,7 @@ import type { PlayerBackgroundColors } from './playerBackgroundPalette';
 
 export interface PlayerColorRenderer {
   resize(width: number, height: number): void;
-  render(colors: PlayerBackgroundColors, mode: Exclude<PlayerBackgroundMode, 'original'>, timeSeconds: number): void;
+  render(colors: PlayerBackgroundColors, mode: Exclude<PlayerBackgroundMode, 'original' | 'custom'>, timeSeconds: number): void;
   dispose(): void;
 }
 

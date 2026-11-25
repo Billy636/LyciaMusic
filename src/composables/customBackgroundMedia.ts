@@ -1,9 +1,18 @@
 import { readonly, shallowRef } from 'vue';
+import { open } from '@tauri-apps/plugin-dialog';
 import { tauriInvoke } from '../services/tauri/invoke';
 import type { PreparedCustomBackgroundImage } from '../services/tauri/contracts';
 
 export type CustomBackgroundMediaType = 'image' | 'video';
-export type CustomBackgroundPreparationConsumer = 'global-background' | 'custom-skin-preview';
+export type CustomBackgroundPreparationConsumer = 'global-background' | 'custom-skin-preview' | 'player-background';
+
+export async function selectCustomBackgroundFile(includeVideo = false): Promise<string | null> {
+  const filters = [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp'] }];
+  if (includeVideo) filters.push({ name: '视频', extensions: ['mp4', 'webm'] });
+
+  const selected = await open({ multiple: false, filters });
+  return typeof selected === 'string' ? selected : null;
+}
 
 const backgroundCacheResetVersion = shallowRef(0);
 export const customBackgroundCacheResetVersion = readonly(backgroundCacheResetVersion);
@@ -13,8 +22,8 @@ export const notifyCustomBackgroundCacheCleared = () => {
 
 const preparationRequestIds = new Map<CustomBackgroundPreparationConsumer, number>();
 
-// Keep ordering across component remounts and WebView reloads. Only two small
-// sequence values are retained; the backend owns and bounds the pending work.
+// Keep ordering across component remounts and WebView reloads. The backend
+// owns and bounds the pending work.
 const nextPreparationRequestId = (consumer: CustomBackgroundPreparationConsumer) => {
   const storageKey = `lycia.custom-background.request.${consumer}`;
   let previous = preparationRequestIds.get(consumer) ?? 0;

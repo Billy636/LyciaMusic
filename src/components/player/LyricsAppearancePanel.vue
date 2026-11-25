@@ -40,15 +40,17 @@ import { LYRICS_READING_ORDER_OPTIONS, resolveLyricsReadingOrder } from '../../c
 import { usePlayer } from '../../composables/player';
 import { useThemeSettings } from '../../composables/useThemeSettings';
 import { usePlaybackStore } from '../../features/playback/store';
-import { normalizePlayerBackgroundSettings } from '../../features/settings/playerBackground';
+import { normalizePlayerBackgroundSettings, PLAYER_BACKGROUND_MODE_LABELS } from '../../features/settings/playerBackground';
 import { useSettingsStore } from '../../features/settings/store';
 import LyricsAppearanceRange from './LyricsAppearanceRange.vue';
 import LyricsBackgroundControl from './LyricsBackgroundControl.vue';
 import LyricsReadingOrderControl from './LyricsReadingOrderControl.vue';
 import { useLyricsAppearanceDraft, type LyricsAppearanceDraft } from './useLyricsAppearanceDraft';
 import { useLyricsAppearancePopover, type LyricsAppearanceSection } from './useLyricsAppearancePopover';
+import type { usePlayerBackgroundImage } from './usePlayerBackgroundImage';
 import './playerSidePanel.css';
 
+defineProps<{ backgroundImage: ReturnType<typeof usePlayerBackgroundImage> }>();
 const emit = defineEmits<{ preview: [draft: Required<LyricsAppearanceDraft>] }>();
 const { lyricsSettings, showLyricsPlayerSettingsPanel } = useLyrics();
 const { showPlayerDetail } = usePlayer();
@@ -128,6 +130,14 @@ const lyricsSyncOffsetMs = computed({
 const lyricsSyncOffsetLabel = computed(() => (
   `${lyricsSyncOffsetMs.value > 0 ? '+' : ''}${lyricsSyncOffsetMs.value} ms`
 ));
+const backgroundLabel = computed(() => {
+  const { playerBackgroundMode: mode, playerBackgroundPalette: palette } = playerBackground.value;
+  const label = PLAYER_BACKGROUND_MODE_LABELS[mode];
+  if (mode === 'soft' || mode === 'gradient') {
+    return `${label} · ${{ indigo: '靛蓝', rose: '暖霞', teal: '青川', cover: '跟随封面' }[palette]}`;
+  }
+  return label;
+});
 const summaries = computed<Record<LyricsAppearanceSection, string>>(() => ({
   layout: isVerticalWriting.value
     ? `竖排 · ${lyricsSettings.playerVerticalScrollDirection === 'left' ? '向左' : '向右'}` : '横排',
@@ -136,8 +146,7 @@ const summaries = computed<Record<LyricsAppearanceSection, string>>(() => ({
   subtitles: subtitlesLabel.value,
   effects: `${isVerticalWriting.value ? '竖排' : lyricsSettings.playerRenderMode === 'amll' ? 'AMLL' : '轻量'}${(isVerticalWriting.value || lyricsSettings.playerRenderMode === 'amll') && lyricsSettings.enableBlur ? ` · 模糊 ${Math.round(draft.blurStrength * 100)}%` : ''}`,
   sync: `${lyricsSyncOffsetLabel.value} · 全局`,
-  background: playerBackground.value.playerBackgroundMode === 'original' ? '原背景'
-    : `${playerBackground.value.playerBackgroundMode === 'soft' ? '柔光流动' : '静态渐变'} · ${{ indigo: '靛蓝', rose: '暖霞', teal: '青川', cover: '跟随封面' }[playerBackground.value.playerBackgroundPalette]}`,
+  background: backgroundLabel.value,
 }));
 
 function setPlayerAlignment(value: LyricsPlayerAlignment) {
@@ -437,7 +446,7 @@ onUnmounted(() => {
             <p class="appearance-sync-description">正值让歌词延后，负值让歌词提前。用于补偿音频输出延迟，默认 0 ms。</p>
             <p class="appearance-sync-description">全局生效：播放页、桌面歌词、mini 模式及任务栏歌词。</p>
           </div>
-          <LyricsBackgroundControl v-else-if="activeSection === 'background'" />
+          <LyricsBackgroundControl v-else-if="activeSection === 'background'" :background-image="backgroundImage" />
         </div>
       </section>
     </transition>

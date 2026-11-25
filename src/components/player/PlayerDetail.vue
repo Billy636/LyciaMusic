@@ -19,6 +19,7 @@ import ImmersiveTransitionOverlay from './ImmersiveTransitionOverlay.vue';
 import QueueList from './QueueList.vue';
 import SongArtistLinks from '../common/SongArtistLinks.vue';
 import { resolvePlayerDetailEscapeAction } from './playerDetailKeyboard';
+import { usePlayerBackgroundImage } from './usePlayerBackgroundImage';
 import { hideMainWindowToTray } from '../../composables/renderingPower';
 import { useUiStore } from '../../shared/stores/ui';
 
@@ -31,6 +32,8 @@ const {
 } = usePlaybackController();
 
 const { settings } = useSettings();
+const backgroundImage = usePlayerBackgroundImage();
+const { src: customBackgroundSrc } = backgroundImage;
 
 const { parsedLyrics, lyricsStatus, lyricsSettings, showLyricsPlayerSettingsPanel } = useLyrics();
 const lyricsAppearancePreview = ref(readLyricsAppearanceDraft(lyricsSettings));
@@ -465,7 +468,7 @@ const metaInfo = computed(() => {
 </script>
 
 <template>
-  <ImmersiveTransitionOverlay ref="immersiveTransition" :active="showPlayerDetail" />
+  <ImmersiveTransitionOverlay ref="immersiveTransition" :active="showPlayerDetail" :custom-background-src="customBackgroundSrc" />
   <div
     class="player-detail fixed inset-x-0 bottom-0 z-[50] flex h-[100vh] flex-col overflow-visible font-sans select-none text-white"
     :class="[
@@ -475,6 +478,7 @@ const metaInfo = computed(() => {
   >
     <LyricsAppearancePanel
       v-if="showPlayerDetail"
+      :background-image="backgroundImage"
       @preview="lyricsAppearancePreview = $event"
     />
     <div class="relative flex h-[100vh] w-full flex-col pt-[calc(100vh-100%)]">
@@ -485,7 +489,7 @@ const metaInfo = computed(() => {
           transform: showPlayerDetail ? 'translateY(0)' : 'translateY(100%)',
         }"
       >
-        <PlayerDetailBackground :bgOpacity="1" :active="showPlayerDetail" />
+        <PlayerDetailBackground :bgOpacity="1" :active="showPlayerDetail" :custom-background-src="customBackgroundSrc" />
         <div class="absolute inset-0 z-[-1] bg-[#0a0a0a]"></div>
       </div>
 

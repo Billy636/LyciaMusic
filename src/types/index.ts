@@ -326,7 +326,7 @@ export interface LibraryScanSession {
   sourcePath?: string;
 }
 
-export type PlayerBackgroundMode = 'original' | 'soft' | 'gradient';
+export type PlayerBackgroundMode = 'original' | 'soft' | 'gradient' | 'custom';
 export type PlayerBackgroundPalette = 'indigo' | 'rose' | 'teal' | 'cover';
 
 export interface ThemeSettings {
@@ -335,6 +335,7 @@ export interface ThemeSettings {
   playerBackgroundMode?: PlayerBackgroundMode;
   playerBackgroundPalette?: PlayerBackgroundPalette;
   playerBackgroundMotion?: boolean;
+  playerBackgroundImagePath?: string;
   windowMaterial: 'none' | 'mica' | 'acrylic' | 'blur' | 'transparent';
   retainMaterialOnUnfocus: boolean;
   flowColorBoost: number;

@@ -6,7 +6,7 @@ import { createPlayerBackgroundPalette, type PlayerBackgroundColors } from './pl
 import { createPlayerColorRenderer, type PlayerColorRenderer } from './playerColorRenderer';
 
 const props = withDefaults(defineProps<{
-  mode: Exclude<PlayerBackgroundMode, 'original'>;
+  mode: Exclude<PlayerBackgroundMode, 'original' | 'custom'>;
   palette: PlayerBackgroundPalette;
   coverSrc?: string;
   coverPending?: boolean;

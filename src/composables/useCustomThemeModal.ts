@@ -1,8 +1,7 @@
-import { open } from '@tauri-apps/plugin-dialog';
 import { ref } from 'vue';
 
 import { normalizeForegroundStyle } from '../features/settings/store';
-import { resolveCustomBackgroundMediaType } from './customBackgroundMedia';
+import { resolveCustomBackgroundMediaType, selectCustomBackgroundFile } from './customBackgroundMedia';
 import { useThemeSettings } from './useThemeSettings';
 
 export function useCustomThemeModal() {
@@ -14,15 +13,9 @@ export function useCustomThemeModal() {
 
   const handleSelectMedia = async () => {
     try {
-      const selected = await open({
-        multiple: false,
-        filters: [
-          { name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp'] },
-          { name: '视频', extensions: ['mp4', 'webm'] },
-        ],
-      });
+      const selected = await selectCustomBackgroundFile(true);
 
-      if (selected && typeof selected === 'string') {
+      if (selected) {
         return {
           path: selected,
           mediaType: resolveCustomBackgroundMediaType(selected),
