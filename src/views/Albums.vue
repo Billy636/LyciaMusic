@@ -34,7 +34,13 @@ const sortOptions: Array<{ value: AlbumSortMode; label: string }> = [
   { value: 'count_asc', label: '歌曲最少' },
 ];
 const currentSortLabel = computed(() => sortOptions.find(option => option.value === albumSortMode.value)?.label);
-const isNameSort = computed(() => albumSortMode.value === 'name' || albumSortMode.value === 'name_desc');
+const albumGroupField = computed(() => {
+  switch (albumSortMode.value) {
+    case 'name': case 'name_desc': return 'name';
+    case 'artist': case 'artist_desc': return 'artist';
+    default: return null;
+  }
+});
 const containerRef = ref<HTMLElement | null>(null);
 const containerScrollTop = ref(0);
 const containerHeight = ref(720);
@@ -195,8 +201,11 @@ const albumSections = computed(() => {
     items: Array<{ album: AlbumListItem }>;
   }> = [];
 
+  const field = albumGroupField.value;
+  if (!field) return sections;
+
   filteredAlbumList.value.forEach((album) => {
-    const key = getAlphabetIndexKey(album.name);
+    const key = getAlphabetIndexKey(album[field]);
     const lastSection = sections[sections.length - 1];
 
     if (!lastSection || lastSection.key !== key) {
@@ -301,7 +310,7 @@ const groupedAlbumVirtualState = computed(() => {
 });
 
 const stickyAlbumHeader = computed(() => {
-  if (!isNameSort.value) {
+  if (!albumGroupField.value) {
     return null;
   }
 
@@ -367,7 +376,7 @@ const flatAlbumVirtualState = computed(() => {
 });
 
 const visibleAlbumCoverPaths = computed(() => {
-  if (isNameSort.value) {
+  if (albumGroupField.value) {
     return groupedAlbumVirtualState.value.rows.flatMap((row) => {
       if (row.type !== 'items') {
         return [];
@@ -600,7 +609,7 @@ onUnmounted(() => {
 
       <Transition name="search-refresh">
       <div
-        v-if="isNameSort"
+        v-if="albumGroupField"
         :key="`album-grouped-${searchQuery.trim()}`"
         :style="{ paddingTop: groupedAlbumVirtualState.paddingTop, paddingBottom: groupedAlbumVirtualState.paddingBottom }"
       >
