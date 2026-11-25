@@ -560,7 +560,6 @@ onUnmounted(() => {
                 <svg v-if="albumSortMode === option.value" aria-hidden="true" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>
               </button>
             </div>
-            <p class="px-4 pt-2 pb-3 border-t border-gray-100 dark:border-white/10 text-xs leading-relaxed text-gray-500 dark:text-gray-400">艺人排序：按专辑所属艺人的名字排列，同一艺人的专辑放在一起。</p>
           </div>
         </div>
       </div>
