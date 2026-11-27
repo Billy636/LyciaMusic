@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import type { Song } from '../types';
@@ -23,6 +23,7 @@ import { useFolderSongScope } from '../features/library/useFolderSongScope';
 import { usePlaybackController } from '../features/playback/usePlaybackController';
 import { useLibraryStore } from '../features/library/store';
 import { useLibrarySongResolver } from './useLibrarySongResolver';
+import { useLibraryAllSongPathCache } from './useLibraryAllSongPathCache';
 import { useLibraryFolderSongPathCache } from './useLibraryFolderSongPathCache';
 
 export function useHomePageModel() {
@@ -42,6 +43,8 @@ export function useHomePageModel() {
 
   const {
     currentViewMode,
+    localSortMode,
+    folderSortMode,
     activeRootPath,
     currentFolderFilter,
     filterCondition,
@@ -56,6 +59,7 @@ export function useHomePageModel() {
   } = usePlayerLibraryView();
   const { playSong } = usePlaybackController();
   const { loadSong } = useLibrarySongResolver();
+  const { loadAllViewSongPaths } = useLibraryAllSongPathCache();
   const { loadFolderViewSongPaths } = useLibraryFolderSongPathCache();
   const {
     moveFilesToFolder,
@@ -134,6 +138,7 @@ export function useHomePageModel() {
   const {
     isBatchMode,
     selectedPaths,
+    clearSelection,
   } = useScopedBatchSelection(batchSelectionScopeKey);
 
   const {
@@ -281,6 +286,61 @@ export function useHomePageModel() {
     void playSong(song, shouldInsertAfterCurrent ? { insertAfterCurrent: true } : undefined);
   };
 
+  const selectAllPaths = ref<string[]>([]);
+  const isSelectingAll = ref(false);
+  const canCancelSelectAll = computed(() =>
+    isSelectingAll.value || (
+      selectAllPaths.value.length > 0 &&
+      selectAllPaths.value.every(path => selectedPaths.value.has(path))
+    ),
+  );
+
+  watch([batchSelectionScopeKey, isBatchMode, searchQuery], () => {
+    selectAllPaths.value = [];
+  }, { flush: 'sync' });
+
+  let selectAllRequest = 0;
+  watch([batchSelectionScopeKey, isBatchMode, searchQuery, localSortMode, folderSortMode, selectedPaths], () => {
+    selectAllRequest++;
+    isSelectingAll.value = false;
+  }, { flush: 'sync' });
+
+  const handleSelectAll = async () => {
+    if (!isBatchMode.value) return;
+    if (canCancelSelectAll.value) {
+      clearSelection();
+      return;
+    }
+
+    const request = ++selectAllRequest;
+    const query = searchQuery.value;
+    const sortMode = localSortMode.value;
+
+    try {
+      let paths = localSongPaths.value;
+      if (currentViewMode.value === 'all' && query.trim() && sortMode !== 'custom') {
+        isSelectingAll.value = true;
+        paths = await loadAllViewSongPaths({ query, artistFilter: '', albumFilter: '', sortMode });
+      } else if (currentViewMode.value === 'folder' && currentFolderFilter.value && folderSortMode.value !== 'custom') {
+        isSelectingAll.value = true;
+        paths = await loadFolderViewSongPaths({
+          folderPath: currentFolderFilter.value,
+          query,
+          sortMode: folderSortMode.value,
+          includeSubfolders: includeSubfolders.value,
+        });
+      }
+      if (request !== selectAllRequest) return;
+      selectAllPaths.value = paths;
+      selectedPaths.value = new Set(paths);
+    } catch {
+      if (request === selectAllRequest) {
+        isSelectingAll.value = false;
+        showToast('全选失败，请稍后重试', 'error');
+      }
+    }
+  };
+
   const handleBatchPlay = async () => {
     const firstSelectedPath = localSongPaths.value.find(path => selectedPaths.value.has(path));
     const song = await loadSong(firstSelectedPath ?? '');
@@ -368,6 +428,8 @@ export function useHomePageModel() {
     setSongTableRef,
     handlePlayAll,
     handleBatchPlay,
+    handleSelectAll,
+    canCancelSelectAll,
     handleAddToPlaylistRequest,
     requestBatchDelete,
     handleFolderBatchDelete,

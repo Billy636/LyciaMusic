@@ -18,6 +18,7 @@ interface Props {
   isManagementMode: boolean;
   activeRootPath: string;
   selectedCount: number;
+  canCancelSelectAll: boolean;
   folderTree: FolderNode[];
   currentFolderFilter: string;
   playlistDetail: PlaylistDetail | null;
@@ -31,6 +32,7 @@ const emit = defineEmits<{
   (event: 'update:isManagementMode', value: boolean): void;
   (event: 'playAll'): void;
   (event: 'batchPlay'): void;
+  (event: 'selectAll'): void;
   (event: 'showAddToPlaylist'): void;
   (event: 'batchDelete'): void;
   (event: 'folderBatchDelete'): void;
@@ -63,10 +65,12 @@ const isManagementModeModel = computed({
     v-model:isBatchMode="isBatchModeModel"
     :activeRootPath="activeRootPath"
     :selectedCount="selectedCount"
+    :canCancelSelectAll="canCancelSelectAll"
     :folderTree="folderTree"
     :currentFolderFilter="currentFolderFilter"
     @playAll="$emit('playAll')"
     @batchPlay="$emit('batchPlay')"
+    @selectAll="$emit('selectAll')"
     @addToPlaylist="$emit('showAddToPlaylist')"
     @rootCreatePlaylist="(path, name) => $emit('rootCreatePlaylist', path, name)"
     @batchDelete="$emit('folderBatchDelete')"
@@ -106,6 +110,8 @@ const isManagementModeModel = computed({
     @addToPlaylist="$emit('showAddToPlaylist')"
     @batchDelete="$emit('batchDelete')"
     @batchMove="$emit('batchMove')"
+    :canCancelSelectAll="canCancelSelectAll"
+    @selectAll="$emit('selectAll')"
     @refreshAll="$emit('refreshAll')"
   />
 </template>

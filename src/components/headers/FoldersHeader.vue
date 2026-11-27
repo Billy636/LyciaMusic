@@ -14,6 +14,7 @@ const { folderSortMode, setFolderSortMode } = usePlayerViewState();
 const props = defineProps<{
   isBatchMode: boolean;
   selectedCount: number;
+  canCancelSelectAll: boolean;
   folderTree: any[];
   activeRootPath: string | null;
   currentFolderFilter: string;
@@ -25,6 +26,7 @@ const emit = defineEmits([
   'update:activeRootPath',
   'playAll',
   'batchPlay',
+  'selectAll',
   'batchDelete',
   'batchMove',
   'addToPlaylist',
@@ -155,7 +157,7 @@ onUnmounted(() => {
 <template>
   <div class="px-6 shrink-0 select-none flex flex-col pt-2 pb-3 h-auto justify-center">
     <div class="flex items-center justify-between">
-      <div class="flex items-center gap-2 overflow-x-auto overflow-y-visible custom-scrollbar no-scrollbar py-2 pl-0 pr-4">
+      <div class="flex min-w-0 items-center gap-2 overflow-x-auto overflow-y-visible custom-scrollbar no-scrollbar py-2 pl-0 pr-4">
         <div
           v-for="rootNode in folderTree"
           :key="rootNode.path"
@@ -202,7 +204,7 @@ onUnmounted(() => {
         />
       </div>
 
-      <div class="flex items-center gap-3">
+      <div class="flex shrink-0 items-center gap-3">
         <div class="flex p-0.5 bg-gray-100 dark:bg-white/5 rounded-full relative w-24 h-6 items-center cursor-pointer select-none">
           <div
             class="absolute top-0.5 bottom-0.5 w-[calc(50%-2px)] bg-white dark:bg-white/10 rounded-full shadow-sm transition-all duration-300 ease-out z-0"
@@ -299,51 +301,55 @@ onUnmounted(() => {
     </div>
 
     <Teleport to="body">
-      <transition name="floating-bar">
+      <div
+        v-if="isBatchMode"
+        class="pointer-events-none fixed inset-x-0 top-[4.5rem] z-[9998] flex justify-center px-4 select-none"
+      >
         <div
-          v-if="isBatchMode"
-          class="fixed inset-x-0 bottom-6 z-[9998] flex justify-center px-4 pointer-events-none"
+          role="group"
+          aria-label="&#25209;&#37327;&#25805;&#20316;"
+          class="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-full border border-white/40 bg-white/90 px-3 py-2 shadow-lg backdrop-blur-xl dark:border-white/10 dark:bg-[#1f1f1f]/80"
         >
-          <div
-            class="pointer-events-auto flex items-center gap-2 rounded-full border border-white/40 bg-white/70 px-3 py-2 shadow-[0_18px_48px_rgba(0,0,0,0.16)] backdrop-blur-2xl dark:border-white/10 dark:bg-[#1f1f1f]/80"
-          >
-            <div class="px-3 text-sm font-medium text-gray-700 dark:text-gray-200 whitespace-nowrap">
-              已选 {{ selectedCount }} 首
-            </div>
-
-            <button @click="emit('addToPlaylist')" class="floating-action" title="添加到歌单">
-              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
-              <span>歌单</span>
-            </button>
-
-            <button
-              v-if="isManagementMode"
-              @click="emit('batchMove')"
-              class="floating-action"
-              title="批量移动到文件夹"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>
-              <span>移动</span>
-            </button>
-
-            <button
-              v-if="isManagementMode"
-              @click="emit('batchDelete')"
-              class="floating-action danger"
-              title="删除本地歌曲"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-              <span>删除</span>
-            </button>
-
-            <div v-if="isManagementMode" class="h-6 w-px bg-black/10 dark:bg-white/10"></div>
-
-            <button @click="emit('update:isBatchMode', false)" class="floating-action subtle" title="退出批量模式">
-              <span>完成</span>
-            </button>
+          <div class="px-3 text-sm font-medium text-gray-700 dark:text-gray-200 whitespace-nowrap">
+            已选 {{ selectedCount }} 首
           </div>
+
+          <button type="button" class="floating-action" :aria-pressed="canCancelSelectAll" @click="emit('selectAll')">
+            &#20840;&#36873;
+          </button>
+
+          <button @click="emit('addToPlaylist')" class="floating-action" title="添加到歌单">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
+            <span>歌单</span>
+          </button>
+
+          <button
+            v-if="isManagementMode"
+            @click="emit('batchMove')"
+            class="floating-action"
+            title="批量移动到文件夹"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>
+            <span>移动</span>
+          </button>
+
+          <button
+            v-if="isManagementMode"
+            @click="emit('batchDelete')"
+            class="floating-action danger"
+            title="删除本地歌曲"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+            <span>删除</span>
+          </button>
+
+          <div v-if="isManagementMode" class="h-6 w-px bg-black/10 dark:bg-white/10"></div>
+
+          <button @click="emit('update:isBatchMode', false)" class="floating-action subtle" title="退出批量模式">
+            <span>完成</span>
+          </button>
         </div>
-      </transition>
+      </div>
     </Teleport>
   </div>
 </template>
@@ -385,7 +391,7 @@ onUnmounted(() => {
   font-size: 0.875rem;
   line-height: 1;
   color: rgb(75 85 99);
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 .floating-action:hover {
@@ -434,24 +440,5 @@ onUnmounted(() => {
 
 .dark .floating-action.subtle:hover {
   background: rgba(127, 29, 29, 0.3);
-}
-
-.floating-bar-enter-active,
-.floating-bar-leave-active {
-  transition:
-    opacity 0.24s ease,
-    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.floating-bar-enter-from,
-.floating-bar-leave-to {
-  opacity: 0;
-  transform: translateY(18px) scale(0.96);
-}
-
-.floating-bar-enter-to,
-.floating-bar-leave-from {
-  opacity: 1;
-  transform: translateY(0) scale(1);
 }
 </style>

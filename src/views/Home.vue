@@ -7,6 +7,7 @@
       :isManagementMode="isManagementMode"
       :activeRootPath="activeRootPath || ''"
       :selectedCount="selectedPaths.size"
+      :canCancelSelectAll="canCancelSelectAll"
       :folderTree="folderTree"
       :currentFolderFilter="currentFolderFilter"
       :playlistDetail="playlistDetail"
@@ -26,6 +27,7 @@
       @update:selectedPaths="selectedPaths = $event"
       @playAll="handlePlayAll"
       @batchPlay="handleBatchPlay"
+      @selectAll="handleSelectAll"
       @showAddToPlaylist="handleAddToPlaylistRequest"
       @batchDelete="requestBatchDelete"
       @folderBatchDelete="handleFolderBatchDelete"
@@ -145,6 +147,8 @@ const {
   setSongTableRef,
   handlePlayAll,
   handleBatchPlay,
+  handleSelectAll,
+  canCancelSelectAll,
   handleAddToPlaylistRequest,
   requestBatchDelete,
   handleFolderBatchDelete,

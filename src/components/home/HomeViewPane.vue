@@ -24,6 +24,7 @@ interface Props {
   isManagementMode: boolean;
   activeRootPath: string;
   selectedCount: number;
+  canCancelSelectAll: boolean;
   folderTree: FolderNode[];
   currentFolderFilter: string;
   playlistDetail: PlaylistDetail | null;
@@ -48,6 +49,7 @@ const emit = defineEmits<{
   (event: 'update:selectedPaths', value: Set<string>): void;
   (event: 'playAll'): void;
   (event: 'batchPlay'): void;
+  (event: 'selectAll'): void;
   (event: 'showAddToPlaylist'): void;
   (event: 'batchDelete'): void;
   (event: 'folderBatchDelete'): void;
@@ -130,6 +132,8 @@ const songTableMemoryScopeKey = computed(() =>
         @rootDeleteFolder="(path) => $emit('rootDeleteFolder', path)"
         @activeRootChange="$emit('activeRootChange', $event)"
         @renamePlaylist="$emit('renamePlaylist')"
+        :canCancelSelectAll="canCancelSelectAll"
+        @selectAll="$emit('selectAll')"
         @refreshAll="$emit('refreshAll')"
       />
 
