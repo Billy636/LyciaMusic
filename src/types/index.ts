@@ -337,6 +337,7 @@ export interface ThemeSettings {
   playerBackgroundPalette?: PlayerBackgroundPalette;
   playerBackgroundMotion?: boolean;
   playerBackgroundImagePath?: string;
+  playerBackgroundImageOptions?: PlayerBackgroundImageOptions;
   windowMaterial: 'none' | 'mica' | 'acrylic' | 'blur' | 'transparent';
   retainMaterialOnUnfocus: boolean;
   flowColorBoost: number;
@@ -364,6 +365,10 @@ export interface ThemeSettings {
     imageHeight?: number;
   }
 }
+
+export type PlayerBackgroundImageOptions = Required<Pick<ThemeSettings['customBackground'],
+  'blur' | 'opacity' | 'maskColor' | 'maskAlpha' | 'scale' | 'translateX' | 'translateY'
+>>;
 
 export type SidebarNavigationId =
   | 'localMusic'

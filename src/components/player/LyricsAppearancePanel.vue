@@ -446,7 +446,7 @@ onUnmounted(() => {
             <p class="appearance-sync-description">正值让歌词延后，负值让歌词提前。用于补偿音频输出延迟，默认 0 ms。</p>
             <p class="appearance-sync-description">全局生效：播放页、桌面歌词、mini 模式及任务栏歌词。</p>
           </div>
-          <LyricsBackgroundControl v-else-if="activeSection === 'background'" :background-image="backgroundImage" />
+          <LyricsBackgroundControl v-else-if="activeSection === 'background'" :background-image="backgroundImage" @edit="pinPopover" />
         </div>
       </section>
     </transition>

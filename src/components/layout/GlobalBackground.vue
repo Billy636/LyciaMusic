@@ -9,7 +9,7 @@ import { usePlaybackStore } from '../../features/playback/store';
 import { useWindowMaterial } from '../../composables/windowMaterial';
 import { getPreblurredBackgroundUrl } from '../../composables/preblurredBackgroundCache';
 import { useRenderingPower } from '../../composables/renderingPower';
-import { calculateCoverGeometry } from '../../composables/useThemeBackgroundGeometry';
+import { backgroundRenderScale, calculateBackgroundTransform, calculateCoverGeometry } from '../../composables/useThemeBackgroundGeometry';
 import {
   cancelCustomBackgroundImage,
   customBackgroundCacheResetVersion,
@@ -509,32 +509,8 @@ const customBgTransform = computed(() => {
     return { tx: 0, ty: 0, scale: 1.0 };
   }
 
-  const blurComp = Math.min(0.08, (info.blur || 0) * 0.002);
-  const renderScale = (info.scale || 1.0) + blurComp;
-  
-  let tx = (info.translateX || 0) * containerWidth.value;
-  let ty = (info.translateY || 0) * containerHeight.value;
-
-  if (
-    customBgGeometry.value
-    && containerWidth.value > 0
-    && containerHeight.value > 0
-  ) {
-    const scaledImgW = customBgGeometry.value.width * renderScale;
-    const scaledImgH = customBgGeometry.value.height * renderScale;
-
-    const maxTxPx = Math.max(0, (scaledImgW - containerWidth.value) / 2);
-    const maxTyPx = Math.max(0, (scaledImgH - containerHeight.value) / 2);
-
-    tx = Math.max(-maxTxPx, Math.min(maxTxPx, tx));
-    ty = Math.max(-maxTyPx, Math.min(maxTyPx, ty));
-  }
-
-  return {
-    tx,
-    ty,
-    scale: renderScale
-  };
+  return calculateBackgroundTransform(containerWidth.value, containerHeight.value, customBgGeometry.value,
+    backgroundRenderScale(info.scale, info.blur), info.translateX, info.translateY);
 });
 </script>
 

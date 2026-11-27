@@ -1,21 +1,28 @@
 <script setup lang="ts">
-import { computed, useId } from 'vue';
+import { computed, ref, useId } from 'vue';
 import { Check, ImageIcon } from 'lucide-vue-next';
 import { useThemeSettings } from '../../composables/useThemeSettings';
 import {
   normalizePlayerBackgroundSettings,
   PLAYER_BACKGROUND_MODE_LABELS,
+  PLAYER_IMAGE_BLUR,
+  PLAYER_IMAGE_BRIGHTNESS,
   type PlayerBackgroundSettings,
 } from '../../features/settings/playerBackground';
 import type { usePlayerBackgroundImage } from './usePlayerBackgroundImage';
+import LyricsAppearanceRange from './LyricsAppearanceRange.vue';
+import CustomSkinModal from '../settings/CustomSkinModal.vue';
 
 type BackgroundMode = PlayerBackgroundSettings['playerBackgroundMode'];
 type BackgroundPalette = PlayerBackgroundSettings['playerBackgroundPalette'];
 
 const { theme, patchTheme } = useThemeSettings();
 const props = defineProps<{ backgroundImage: ReturnType<typeof usePlayerBackgroundImage> }>();
+const emit = defineEmits<{ edit: [] }>();
 const background = computed(() => normalizePlayerBackgroundSettings(theme.value));
 const selectedMode = computed(() => background.value.playerBackgroundMode);
+const imageOptions = computed(() => background.value.playerBackgroundImageOptions);
+const editingImage = ref(false);
 const imageName = computed(() => background.value.playerBackgroundImagePath.split(/[\\/]/).pop());
 const hasPalette = computed(() => selectedMode.value === 'soft' || selectedMode.value === 'gradient');
 const hasMotion = computed(() => selectedMode.value === 'soft');
@@ -93,14 +100,30 @@ function toggleMotion() {
         type="button"
         class="appearance-background-change"
         :disabled="backgroundImage.busy.value"
-        @click="backgroundImage.selectImage"
+        @click="emit('edit'); editingImage = true"
       >
-        更换图片
+        编辑或更换图片
       </button>
       <p v-if="backgroundImage.busy.value" class="appearance-background-status" role="status">正在选择或加载图片…</p>
       <p v-else-if="backgroundImage.error.value" class="appearance-background-status appearance-background-error" role="alert">
         {{ backgroundImage.error.value }}
       </p>
+    </div>
+
+    <div v-if="selectedMode === 'custom'" class="appearance-control-group appearance-control-group--divided">
+      <LyricsAppearanceRange
+        label="模糊度"
+        format="pixels"
+        v-bind="PLAYER_IMAGE_BLUR"
+        :model-value="imageOptions.blur"
+        @update:model-value="patchTheme({ playerBackgroundImageOptions: { ...imageOptions, blur: $event } })"
+      />
+      <LyricsAppearanceRange
+        label="背景亮度"
+        v-bind="PLAYER_IMAGE_BRIGHTNESS"
+        :model-value="imageOptions.opacity"
+        @update:model-value="patchTheme({ playerBackgroundImageOptions: { ...imageOptions, opacity: $event } })"
+      />
     </div>
 
     <Transition name="appearance-background-reveal">
@@ -148,6 +171,7 @@ function toggleMotion() {
       </div>
     </Transition>
   </section>
+  <CustomSkinModal v-if="editingImage" target="player" @close="editingImage = false" />
 </template>
 
 <style scoped>

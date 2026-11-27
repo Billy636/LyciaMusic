@@ -4,6 +4,7 @@ import { usePlayer } from '../../composables/player';
 import { useThemeSettings } from '../../composables/useThemeSettings';
 import { useRenderingPower } from '../../composables/renderingPower';
 import { normalizePlayerBackgroundSettings } from '../../features/settings/playerBackground';
+import { backgroundRenderScale, calculateBackgroundTransform, calculateCoverGeometry } from '../../composables/useThemeBackgroundGeometry';
 import MistBackground from '../layout/MistBackground.vue';
 import PlayerColorBackground from './PlayerColorBackground.vue';
 
@@ -34,13 +35,35 @@ const coverPending = computed(() => Boolean(
   && currentCoverPath.value !== currentSong.value.cue_source_path
 ));
 
-const viewportArea = ref(
-  typeof window !== 'undefined' ? window.innerWidth * window.innerHeight : 0
-);
-const isLargeViewport = computed(() => viewportArea.value >= 2000000);
+const viewport = ref({
+  width: typeof window === 'undefined' ? 0 : window.innerWidth,
+  height: typeof window === 'undefined' ? 0 : window.innerHeight,
+});
+const isLargeViewport = computed(() => viewport.value.width * viewport.value.height >= 2000000);
+const imageSize = ref({ width: 0, height: 0 });
+const imageOptions = computed(() => playerBackground.value.playerBackgroundImageOptions);
+
+function readImageSize(event: Event) {
+  const image = event.currentTarget as HTMLImageElement;
+  imageSize.value = { width: image.naturalWidth, height: image.naturalHeight };
+}
+
+const customImageStyle = computed(() => {
+  const { width, height } = viewport.value;
+  const geometry = calculateCoverGeometry(width, height, imageSize.value.width, imageSize.value.height);
+  const { scale, blur, opacity, translateX, translateY } = imageOptions.value;
+  const transform = calculateBackgroundTransform(width, height, geometry, backgroundRenderScale(scale, blur), translateX, translateY);
+  return {
+    width: geometry ? `${geometry.width}px` : '100%',
+    height: geometry ? `${geometry.height}px` : '100%',
+    transform: `translate(calc(-50% + ${transform.tx}px), calc(-50% + ${transform.ty}px)) scale(${transform.scale})`,
+    filter: `blur(${blur}px)`,
+    opacity,
+  };
+});
 
 const updateViewportArea = () => {
-  viewportArea.value = window.innerWidth * window.innerHeight;
+  viewport.value = { width: window.innerWidth, height: window.innerHeight };
 };
 
 const thumbCoverUrl = computed(() => (
@@ -62,16 +85,20 @@ onUnmounted(() => {
     class="absolute inset-0 z-0 overflow-hidden pointer-events-none select-none"
     :style="{ opacity: props.bgOpacity ?? 1, transition: 'opacity 350ms cubic-bezier(0.4, 0, 0.2, 1)' }"
   >
-    <template v-if="props.customBackgroundSrc">
-      <div class="absolute inset-0 bg-[#0b1222]"></div>
+    <div
+      v-if="props.customBackgroundSrc"
+      class="absolute inset-0 bg-black"
+    >
       <img
         :src="props.customBackgroundSrc"
-        class="absolute inset-0 h-full w-full object-cover"
+        class="absolute left-1/2 top-1/2 max-w-none object-cover"
+        :style="customImageStyle"
+        @load="readImageSize"
         alt=""
         draggable="false"
       />
-      <div class="absolute inset-0 bg-black/55"></div>
-    </template>
+      <div class="absolute inset-0" :style="{ backgroundColor: imageOptions.maskColor, opacity: imageOptions.maskAlpha }"></div>
+    </div>
 
     <PlayerColorBackground
       v-else-if="playerBackground.playerBackgroundMode === 'soft' || playerBackground.playerBackgroundMode === 'gradient'"
