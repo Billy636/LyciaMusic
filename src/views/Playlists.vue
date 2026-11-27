@@ -141,13 +141,15 @@ const createFromModal = (name: string) => {
 <template>
   <section class="playlist-page" aria-label="歌单资料库">
     <header class="page-header">
-      <h1>我的歌单</h1>
+      <div class="header-title">
+        <h1>我的歌单</h1>
+        <div class="view-switch" role="group" aria-label="歌单显示方式"><button type="button" title="网格视图" aria-label="网格视图" :aria-pressed="viewMode === 'grid'" :class="{ active: viewMode === 'grid' }" @click="viewMode = 'grid'"><LayoutGrid :size="16" /></button><button type="button" title="列表视图" aria-label="列表视图" :aria-pressed="viewMode === 'list'" :class="{ active: viewMode === 'list' }" @click="viewMode = 'list'"><List :size="17" /></button></div>
+      </div>
       <div class="header-actions">
         <PlaylistSortControl />
-        <div class="view-switch" role="group" aria-label="歌单显示方式"><button type="button" title="网格视图" aria-label="网格视图" :aria-pressed="viewMode === 'grid'" :class="{ active: viewMode === 'grid' }" @click="viewMode = 'grid'"><LayoutGrid :size="16" /></button><button type="button" title="列表视图" aria-label="列表视图" :aria-pressed="viewMode === 'list'" :class="{ active: viewMode === 'list' }" @click="viewMode = 'list'"><List :size="17" /></button></div>
         <button type="button" class="button button-secondary header-icon-button" title="导入外部歌单" aria-label="导入外部歌单" @click="openPlaylistImport()"><ListPlus :size="16" /></button>
         <button type="button" class="button button-secondary header-icon-button" :title="isManaging ? '完成管理' : '批量管理'" :aria-label="isManaging ? '完成管理' : '批量管理'" :class="{ 'is-active': isManaging }" :aria-pressed="isManaging" @click="isManaging ? exitManagement() : isManaging = true"><ListChecks :size="16" /></button>
-        <button type="button" class="button button-primary header-icon-button" title="新建歌单" aria-label="新建歌单" @click="requestCreate"><Plus :size="17" /></button>
+        <button type="button" class="button button-secondary header-icon-button" title="新建歌单" aria-label="新建歌单" @click="requestCreate"><Plus :size="17" /></button>
       </div>
     </header>
 
@@ -166,7 +168,6 @@ const createFromModal = (name: string) => {
       </div>
 
       <div v-else :class="viewMode === 'grid' ? 'playlist-grid' : 'playlist-list'">
-        <div v-if="viewMode === 'list'" class="list-heading"><span></span><span>歌单名称</span><span>歌曲数</span><span>创建日期</span><span></span></div>
         <article v-for="playlist in pagedPlaylists" :key="playlist.id" class="playlist-item" :class="{ selected: selectedIds.has(playlist.id), 'list-item': viewMode === 'list' }" @contextmenu.prevent="!isManaging && openMenu($event, playlist)">
           <div class="artwork-area">
             <button type="button" class="cover-button" :aria-label="isManaging ? `${selectedIds.has(playlist.id) ? '取消选择' : '选择'}${playlist.name}` : `打开歌单：${playlist.name}`" @click="openPlaylist(playlist)"><PlaylistCover :playlist="playlist" :compact="viewMode === 'list'" /><span v-if="selectedIds.has(playlist.id)" class="selected-overlay"><Check :size="28" /></span></button>
@@ -183,7 +184,7 @@ const createFromModal = (name: string) => {
       </div>
     </div>
 
-    <footer v-if="visiblePlaylists.length" class="collection-footer"><span>{{ (page - 1) * PAGE_SIZE + 1 }}–{{ Math.min(page * PAGE_SIZE, visiblePlaylists.length) }} / {{ visiblePlaylists.length }} 个歌单</span><div v-if="pageCount > 1" class="pagination"><button type="button" aria-label="上一页歌单" :disabled="page <= 1" @click="page--"><ChevronLeft :size="16" /></button><span>{{ page }} / {{ pageCount }}</span><button type="button" aria-label="下一页歌单" :disabled="page >= pageCount" @click="page++"><ChevronRight :size="16" /></button></div><span v-else class="footer-note">每一份喜欢，都有归处</span></footer>
+    <nav v-if="pageCount > 1" class="pagination" aria-label="歌单分页"><button type="button" aria-label="上一页歌单" :disabled="page <= 1" @click="page--"><ChevronLeft :size="16" /></button><span>{{ page }} / {{ pageCount }}</span><button type="button" aria-label="下一页歌单" :disabled="page >= pageCount" @click="page++"><ChevronRight :size="16" /></button></nav>
 
     <PlaylistActionsMenu v-if="menuPlaylist" :key="menuPlaylist.id" :x="menuPosition.x" :y="menuPosition.y" :name="menuPlaylist.name" :pinned="library.isPinned(menuPlaylist.id)" :empty="!menuPlaylist.songPaths.length" @close="closeMenu" @action="handleMenuAction" />
     <ModernInputModal v-model:visible="showNameModal" :title="renameId ? '重命名歌单' : '新建歌单'" :initial-value="initialName" placeholder="为这张歌单取个名字" :confirm-text="renameId ? '保存' : '创建'" @confirm="createFromModal" />
@@ -196,7 +197,7 @@ const createFromModal = (name: string) => {
 :global(.dark .playlist-page) { --ink: #eeeef2; --muted: #9999a5; --line: #ffffff12; --surface: #ffffff05; --hover: #ffffff07; }
 .page-header { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 12px; flex-shrink: 0; }
 h1 { font-size: 20px; font-weight: 700; line-height: 28px; }
-.header-actions { display: flex; align-items: center; gap: 10px; }
+.header-title, .header-actions { display: flex; align-items: center; gap: 10px; }
 .button { display: inline-flex; justify-content: center; align-items: center; gap: 7px; padding: 10px 15px; border-radius: 9px; font-size: 12px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background .15s, transform .15s; }
 .header-actions .header-icon-button { width: 28px; height: 28px; padding: 0; border-radius: 50%; }
 .button:active { transform: scale(.98); }
@@ -244,8 +245,7 @@ h1 { font-size: 20px; font-weight: 700; line-height: 28px; }
 .selection-actions button:hover { background: var(--hover); }
 .selection-actions .danger { color: var(--accent); }
 button:disabled { opacity: .4; cursor: default; }
-.list-heading, .list-item { display: grid; grid-template-columns: 50px minmax(0, 1fr) 76px 112px 65px; align-items: center; gap: 16px; }
-.list-heading { font-size: 10px; color: var(--muted); padding: 0 12px 12px; }
+.list-item { display: grid; grid-template-columns: 50px minmax(0, 1fr) 76px 112px 65px; align-items: center; gap: 16px; }
 .list-item { padding: 11px 12px; border-bottom: 1px solid var(--line); border-radius: 7px; }
 .list-item:hover { background: var(--hover); }
 .list-item.selected { background: #ec414108; }
@@ -255,10 +255,8 @@ button:disabled { opacity: .4; cursor: default; }
 .list-item .card-checkbox { top: 3px; left: 3px; }
 .list-song-count, .list-date { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .list-item .playlist-meta { display: none; }
-.collection-footer { display: flex; justify-content: space-between; align-items: center; min-height: 46px; gap: 12px; flex-shrink: 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; }
-.pagination { display: flex; align-items: center; gap: 14px; font-variant-numeric: tabular-nums; }
+.pagination { display: flex; align-items: center; justify-content: center; padding: 8px 0; flex-shrink: 0; color: var(--muted); font-size: 10px; gap: 14px; font-variant-numeric: tabular-nums; }
 .pagination button { display: flex; padding: 6px; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; }
-.footer-note { opacity: .6; font-size: 10px; }
 .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 280px; height: 100%; text-align: center; padding: 30px 16px; }
 .empty-art { display: flex; align-items: center; justify-content: center; width: 86px; height: 86px; border-radius: 24px; border: 1px solid #ec414115; background: #ec414108; color: #ec4141aa; transform: rotate(-7deg); margin-bottom: 26px; }
 .empty-state h2 { font-size: 17px; font-weight: 600; }
@@ -270,7 +268,7 @@ button:disabled { opacity: .4; cursor: default; }
 @media (hover: none) { .card-play { opacity: 1; transform: none; } }
 @media (min-width: 1600px) { .playlist-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 32px; } }
 @media (max-width: 1050px) { .playlist-page { padding: 16px 24px 0; } .playlist-grid { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 24px 18px; } }
-@media (max-width: 820px) { .page-header { align-items: center; flex-wrap: wrap; } .header-actions { flex-wrap: wrap; justify-content: flex-end; gap: 6px; } .button { padding: 9px 11px; } .list-heading, .list-item { grid-template-columns: 44px minmax(0, 1fr) 55px 60px; gap: 10px; } .list-date, .list-heading > span:nth-child(4) { display: none; } .footer-note { display: none; } }
+@media (max-width: 820px) { .page-header { align-items: center; flex-wrap: wrap; } .header-actions { flex-wrap: wrap; justify-content: flex-end; gap: 6px; } .button { padding: 9px 11px; } .list-item { grid-template-columns: 44px minmax(0, 1fr) 55px 60px; gap: 10px; } .list-date { display: none; } }
 @media (max-width: 600px) { .playlist-page { padding: 12px 16px 0; } .playlist-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 12px; } .selection-actions { gap: 4px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 </style>
