@@ -21,15 +21,22 @@ export function useSidebarPlaylistDragDrop({
 }: UseSidebarPlaylistDragDropOptions) {
   const dragOverId = ref<string | null>(null);
   const dragPosition = ref<'top' | 'bottom' | null>(null);
-  let pointerDownInfo: { x: number; y: number; index: number; playlist: Playlist } | null = null;
+  let pointerDownInfo: { pointerId: number; x: number; y: number; index: number; playlist: Playlist } | null = null;
 
   const handlePointerDown = (event: PointerEvent, index: number, playlist: Playlist) => {
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    pointerDownInfo = { x: event.clientX, y: event.clientY, index, playlist };
+    if (!event.isPrimary || event.button !== 0) return;
+    if (event.pointerType !== 'mouse' && !(event.target instanceof Element && event.target.closest('[data-playlist-drag-handle]'))) return;
+    pointerDownInfo = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, index, playlist };
   };
 
   const handleGlobalPointerMove = (event: PointerEvent) => {
-    if (!pointerDownInfo || dragSession.active) {
+    if (!pointerDownInfo || pointerDownInfo.pointerId !== event.pointerId) return;
+    if (dragSession.active && dragSession.type === 'playlist' && event.pointerType !== 'mouse') {
+      const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-playlist-id]');
+      dragOverId.value = row?.dataset.playlistId ?? null;
+      if (row) dragPosition.value = event.clientY < row.getBoundingClientRect().top + row.offsetHeight / 2 ? 'top' : 'bottom';
+    }
+    if (dragSession.active) {
       return;
     }
 
@@ -87,11 +94,11 @@ export function useSidebarPlaylistDragDrop({
     resetPlaylistDrag();
   };
 
-  const handleGlobalPointerUp = () => handleGlobalPointerEnd(false);
-  const handleGlobalPointerCancel = () => handleGlobalPointerEnd(true);
+  const handleGlobalPointerUp = (event: PointerEvent) => { if (pointerDownInfo?.pointerId === event.pointerId) handleGlobalPointerEnd(false); };
+  const handleGlobalPointerCancel = (event: PointerEvent) => { if (pointerDownInfo?.pointerId === event.pointerId) handleGlobalPointerEnd(true); };
 
   const handleItemPointerMove = (event: PointerEvent, playlistId: string) => {
-    if (!(dragSession.active && dragSession.type === 'playlist')) {
+    if (event.pointerType !== 'mouse' || !(dragSession.active && dragSession.type === 'playlist')) {
       return;
     }
 

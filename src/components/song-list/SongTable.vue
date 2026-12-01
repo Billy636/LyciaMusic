@@ -792,7 +792,7 @@ const getRowStyle = (songIndex: number, songPath: string) => {
           @dblclick="handleSongDoubleClick(song)"
           @contextmenu.prevent="emit('contextmenu', $event, song)"
           @dragstart.prevent
-          class="group w-full min-w-0 border-b border-black/5 dark:border-white/5 hover:bg-black/5 dark:hover:bg-white/5 select-none cursor-default relative flex items-center px-2 gap-3 [touch-action:none]"
+          class="group w-full min-w-0 border-b border-black/5 dark:border-white/5 hover:bg-black/5 dark:hover:bg-white/5 select-none cursor-default relative flex items-center px-2 gap-3 touch-pan-y"
           :class="{
             'bg-red-500/10 dark:bg-red-500/20': selectedPaths.has(song.path),
             'song-drag-source': isDraggedSong(song.path),
@@ -818,11 +818,11 @@ const getRowStyle = (songIndex: number, songPath: string) => {
               <span class="w-[3px] h-[4px] rounded-full bg-[#EC4141]/60"></span>
             </div>
             <div v-else class="relative flex items-center justify-center w-5 h-5">
-              <span class="absolute inset-0 flex items-center justify-center text-xs font-mono text-gray-400 dark:text-white/40 transition-opacity duration-150 group-hover:opacity-0">
+              <span class="absolute inset-0 flex items-center justify-center text-xs font-mono text-gray-400 dark:text-white/40 transition-opacity duration-150 group-hover:opacity-0" :class="{ '[@media(any-pointer:coarse)]:opacity-0': showDragIcon }">
                 {{ song.virtualIndex + 1 < 10 ? '0' + (song.virtualIndex + 1) : song.virtualIndex + 1 }}
               </span>
-              <div class="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-150 group-hover:opacity-100">
-                <span v-if="showDragIcon" class="text-gray-500 dark:text-white/60 active:text-[#EC4141] cursor-grab">
+              <div class="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-150 group-hover:opacity-100" :class="{ '[@media(any-pointer:coarse)]:opacity-100': showDragIcon }">
+                <span v-if="showDragIcon" data-song-drag-handle class="text-gray-500 dark:text-white/60 active:text-[#EC4141] cursor-grab">
                   <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 6h16M4 12h16M4 18h16" />
                   </svg>
@@ -1051,6 +1051,7 @@ const getRowStyle = (songIndex: number, songPath: string) => {
 </template>
 
 <style scoped>
+[data-song-drag-handle] { touch-action: none; }
 .song-list-scroll-container [data-index] {
   transition: transform 180ms cubic-bezier(0.2, 0.7, 0.2, 1), opacity 150ms ease;
 }

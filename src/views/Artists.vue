@@ -566,7 +566,7 @@ onUnmounted(() => {
       </div>
     </header>
 
-    <section ref="containerRef" class="artists-scroll-container flex-1 overflow-y-auto px-4 pb-4 pt-2 md:px-6 md:pb-6 md:pt-3 lg:px-8 lg:pb-8 lg:pt-3 custom-scrollbar relative z-0" @scroll="handleContainerScroll">
+    <section ref="containerRef" class="touch-pan-y overscroll-y-contain artists-scroll-container flex-1 overflow-y-auto px-4 pb-4 pt-2 md:px-6 md:pb-6 md:pt-3 lg:px-8 lg:pb-8 lg:pt-3 custom-scrollbar relative z-0" @scroll="handleContainerScroll">
       <div
         v-if="stickyArtistHeader"
         class="pointer-events-none sticky top-0 z-20"

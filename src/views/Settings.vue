@@ -128,7 +128,7 @@ watch([activeSection, personalizationPage, toolboxPage], ([section, page, toolPa
       class="z-10 flex shrink-0 flex-col border-r border-white/20 p-4 dark:border-white/5"
       :style="{ width: 'var(--app-sidebar-width)' }"
     >
-      <nav aria-label="设置分类" class="custom-scrollbar flex-1 space-y-1.5 overflow-y-auto overflow-x-hidden">
+      <nav aria-label="设置分类" class="touch-pan-y overscroll-y-contain custom-scrollbar flex-1 space-y-1.5 overflow-y-auto overflow-x-hidden">
         <button
           v-for="tab in tabs"
           :key="tab.id"
@@ -150,7 +150,7 @@ watch([activeSection, personalizationPage, toolboxPage], ([section, page, toolPa
 
     <main
       ref="contentRef"
-      class="custom-scrollbar relative h-full min-w-0 flex-1 overflow-y-auto px-6 py-4"
+      class="touch-pan-y overscroll-y-contain custom-scrollbar relative h-full min-w-0 flex-1 overflow-y-auto px-6 py-4"
     >
       <Transition name="settings-section" mode="out-in" @before-enter="resetContentScroll">
       <div :key="activeSection" :class="[

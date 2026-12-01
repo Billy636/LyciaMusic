@@ -536,6 +536,7 @@ onDeactivated(() => { showFolderMoveModal.value = false; showMenu.value = false;
               :key="node.path"
               :node="node"
               :depth="0"
+              :can-drag="isManagementMode && !isMovingFolder ? canMoveFolder : undefined"
               :selectedPath="currentFolderFilter"
               @select="handleTreeSelect"
               @toggle="handleTreeToggle"

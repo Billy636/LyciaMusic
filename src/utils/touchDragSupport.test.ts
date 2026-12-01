@@ -24,15 +24,13 @@ describe('touch drag support', () => {
     expect(sidebarDrag).toContain("window.addEventListener('pointermove'");
     expect(sidebarDrag).toContain("window.addEventListener('pointerup'");
     expect(sidebarDrag).toContain("window.addEventListener('pointercancel'");
-    expect(albums).toContain('@pointerdown="handlePointerDown($event, item.index, item.album)"');
-    expect(albums).toContain('@pointermove="handleItemPointerMove($event, item.album.key)"');
-    expect(artists).toContain('@pointerdown="handlePointerDown($event, item.index, item.artist)"');
-    expect(artists).toContain('@pointermove="handleItemPointerMove($event, item.artist.name)"');
+    expect(albums).toContain('touch-pan-y overscroll-y-contain albums-scroll-container');
+    expect(artists).toContain('touch-pan-y overscroll-y-contain artists-scroll-container');
   });
 
   it('uses pointer events for playback sliders', () => {
     expect(playerFooter).toContain('@pointerdown="startProgressDrag"');
-    expect(playerFooter).toContain('@pointerdown="startDrag"');
+    expect(playerFooter).toContain('@pointerdown="startVolumeDrag"');
     expect(playerFooter).toContain("window.addEventListener('pointermove'");
     expect(playerFooter).toContain("window.addEventListener('pointerup'");
     expect(playerFooter).toContain("window.addEventListener('pointercancel'");

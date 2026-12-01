@@ -428,6 +428,7 @@ export interface LyricsSettings {
   readingOrder: LyricsReadingOrder;
   readingOrderOverrides: Record<string, LyricsReadingOrder>;
   playerRenderMode: LyricsPlayerRenderMode;
+  touchDoubleTapSeek?: boolean;
   playerWritingMode: LyricsPlayerWritingMode;
   playerVerticalScrollDirection: LyricsVerticalScrollDirection;
   playerFontScale: number;

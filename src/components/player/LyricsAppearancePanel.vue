@@ -396,6 +396,10 @@ onUnmounted(() => {
                 <button v-for="option in PLAYER_RENDER_MODE_OPTIONS" :key="option.value" type="button" :aria-pressed="lyricsSettings.playerRenderMode === option.value" @click="setPlayerRenderMode(option.value)">{{ option.label }}</button>
               </div>
             </div>
+            <div class="appearance-switch-row">
+              <span id="lyrics-touch-seek-label" class="appearance-control-label">触屏双击歌词跳转</span>
+              <button type="button" role="switch" aria-labelledby="lyrics-touch-seek-label" :aria-checked="!!lyricsSettings.touchDoubleTapSeek" class="appearance-switch" @click="settingsStore.patchSettings({ lyrics: { touchDoubleTapSeek: !lyricsSettings.touchDoubleTapSeek } })"><span></span></button>
+            </div>
             <div v-if="isVerticalWriting || lyricsSettings.playerRenderMode === 'amll'">
               <div class="appearance-switch-row">
                 <span id="lyrics-blur-label" class="appearance-control-label">歌词模糊效果</span>

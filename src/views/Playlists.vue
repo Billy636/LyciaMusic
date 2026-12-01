@@ -158,7 +158,7 @@ const createFromModal = (name: string) => {
       <div class="selection-actions"><button type="button" :disabled="!selectedIds.size" @click="pinSelection"><component :is="allSelectedPinned ? PinOff : Pin" :size="14" />{{ allSelectedPinned ? '取消置顶' : '置顶' }}</button><button type="button" :disabled="!selectedIds.size" @click="addSelectionToQueue"><ListPlus :size="15" />加入队列</button><button type="button" class="danger" :disabled="!selectedIds.size" @click="requestDelete([...selectedIds])"><Trash2 :size="14" />删除</button><button type="button" aria-label="退出批量管理" @click="exitManagement"><X :size="16" /></button></div>
     </div>
 
-    <div ref="container" class="collection-content custom-scrollbar" @scroll="menuPlaylist && closeMenu()">
+    <div ref="container" class="collection-content touch-pan-y overscroll-y-contain custom-scrollbar" @scroll="menuPlaylist && closeMenu()">
       <div v-if="!visiblePlaylists.length" class="empty-state">
         <div class="empty-art"><ListMusic :size="37" :stroke-width="1.25" /></div>
         <h2>{{ !playlists.length ? '整理喜欢的音乐，打造专属歌单' : searchQuery.trim() ? '没有找到匹配的歌单' : filter === 'pinned' ? '把常听的歌单放在前面' : '所有歌单都有音乐了' }}</h2>

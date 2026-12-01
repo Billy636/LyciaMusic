@@ -41,7 +41,7 @@ export function useSongDrag(
     const reorderViews = ['folder', 'playlist', 'all', 'artist', 'album', 'genre', 'year'];
     let pending: {
         pointerId: number; song: Song; index: number;
-        selection: boolean; selectionAction: 'select' | 'deselect'; selectionIndex: number;
+        tapSelection: boolean; selection: boolean; selectionAction: 'select' | 'deselect'; selectionIndex: number;
         x: number; y: number; lastX: number; lastY: number; moved: boolean;
         visualPaths?: string[];
         capture?: HTMLElement;
@@ -405,6 +405,7 @@ export function useSongDrag(
         pending.lastY = event.clientY;
         if (!pending.moved) {
             if (Math.hypot(event.clientX - pending.x, event.clientY - pending.y) < 6) return;
+            if (pending.tapSelection) { reset(); return; }
             pending.moved = true;
             if (!pending.selection) activateDrag();
             scrollFrame = requestAnimationFrame(autoScroll);
@@ -423,7 +424,9 @@ export function useSongDrag(
         pending.lastY = event.clientY;
         const wasDragging = !pending.selection && dragSession.active;
         if (wasDragging) updateTarget();
-        else if (pending.selection) updateSelection();
+        else if (pending.tapSelection) {
+            if (Math.hypot(event.clientX - pending.x, event.clientY - pending.y) < 6) toggleSelection(pending.song.path, pending.index, false);
+        } else if (pending.selection) updateSelection();
         if (wasDragging || pending.selection || pending.moved) {
             event.preventDefault();
             markClickSuppressed();
@@ -475,6 +478,9 @@ export function useSongDrag(
         // Every row area selects in batch mode, including blank space around the checkbox.
         const handle = !!target?.closest('[data-song-drag-handle]');
         const selection = isBatchMode.value && !handle;
+        const directPointer = event.pointerType === 'touch' || event.pointerType === 'pen';
+        if (directPointer && !selection && !handle) return;
+        const tapSelection = directPointer && selection;
         const selectionControl = selection && !!target?.closest('[data-selection-control], input[type="checkbox"], [role="checkbox"]');
         if (!handle && !selectionControl && target?.closest('button, a, input, select, textarea, [contenteditable="true"]')) return;
         activeSongDragOwner = owner;
@@ -485,10 +491,10 @@ export function useSongDrag(
         });
         pending = {
             pointerId: event.pointerId, song, index,
-            selection, selectionAction: 'select', selectionIndex: index, moved: false,
+            tapSelection, selection, selectionAction: 'select', selectionIndex: index, moved: false,
             x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY,
         };
-        if (selection) {
+        if (selection && !tapSelection) {
             event.preventDefault();
             toggleSelection(song.path, index, event.shiftKey);
             pending.selectionAction = selectedPaths.value.has(song.path) ? 'select' : 'deselect';

@@ -101,6 +101,7 @@ export const installTouchClickSupport = (root: Document = document) => {
 
     const pointer = activePointer
     activePointer = null
+    if (Math.hypot(event.clientX - pointer.clientX, event.clientY - pointer.clientY) > TAP_MOVE_TOLERANCE) return
     if (pointer.moved || !pointer.target.isConnected || pointer.target.closest(':disabled')) return
 
     clearPendingClick()
@@ -136,6 +137,12 @@ export const installTouchClickSupport = (root: Document = document) => {
     if (closeToTap) clearPendingClick()
   }
 
+  const cancelLongPressClick = () => {
+    activePointer = null
+    clearPendingClick()
+  }
+
+  root.addEventListener('contextmenu', cancelLongPressClick, true)
   root.addEventListener('pointerdown', handlePointerDown, true)
   root.addEventListener('pointermove', handlePointerMove, true)
   root.addEventListener('pointerup', handlePointerUp, true)
@@ -145,6 +152,7 @@ export const installTouchClickSupport = (root: Document = document) => {
   return () => {
     clearPendingClick()
     activePointer = null
+    root.removeEventListener('contextmenu', cancelLongPressClick, true)
     root.removeEventListener('pointerdown', handlePointerDown, true)
     root.removeEventListener('pointermove', handlePointerMove, true)
     root.removeEventListener('pointerup', handlePointerUp, true)
