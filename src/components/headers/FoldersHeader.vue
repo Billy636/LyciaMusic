@@ -15,6 +15,7 @@ const props = defineProps<{
   isBatchMode: boolean;
   selectedCount: number;
   canCancelSelectAll: boolean;
+  hasSongs: boolean;
   folderTree: any[];
   activeRootPath: string | null;
   currentFolderFilter: string;
@@ -314,8 +315,8 @@ onUnmounted(() => {
             已选 {{ selectedCount }} 首
           </div>
 
-          <button type="button" class="floating-action" :aria-pressed="canCancelSelectAll" @click="emit('selectAll')">
-            &#20840;&#36873;
+          <button type="button" class="floating-action" :disabled="!hasSongs && !canCancelSelectAll" :aria-pressed="canCancelSelectAll" @click="emit('selectAll')">
+            {{ canCancelSelectAll ? '取消全选' : '全选' }}
           </button>
 
           <button @click="emit('addToPlaylist')" class="floating-action" title="添加到歌单">

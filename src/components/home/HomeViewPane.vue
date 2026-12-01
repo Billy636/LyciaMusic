@@ -108,6 +108,7 @@ const songTableMemoryScopeKey = computed(() =>
     <div :key="localViewMode === 'genre' ? 'genre' : viewTransitionKey" class="flex flex-1 flex-col min-h-0 min-w-0">
       <HomeHeaderPanel
         :localViewMode="localViewMode"
+        :hasSongs="localSongPaths.length > 0"
         :isBatchMode="isBatchMode"
         :isManagementMode="isManagementMode"
         :activeRootPath="activeRootPath"
@@ -139,6 +140,8 @@ const songTableMemoryScopeKey = computed(() =>
 
       <HomeContentPanel
         :localViewMode="localViewMode"
+        :canCancelSelectAll="canCancelSelectAll"
+        @selectAll="$emit('selectAll')"
         :isBatchMode="isBatchMode"
         :isManagementMode="isManagementMode"
         :artistActiveTab="artistActiveTab"

@@ -3,6 +3,9 @@
     <FavoritesHeader
       v-model:isBatchMode="isBatchMode"
       :selectedCount="selectedPaths.size"
+      :all-selected="canCancelSelectAll"
+      :can-select-all="canCancelSelectAll || localSongPaths.length > 0"
+      @selectAll="handleSelectAll"
       @playAll="handlePlayAll"
       @batchPlay="handleBatchPlay"
       @addToPlaylist="openAddToPlaylistSelection"
@@ -55,7 +58,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import type { Song } from '../types';
 import { useAddToPlaylistDialog } from '../features/collections/addToPlaylistDialog';
 import { useLibraryCollections } from '../features/collections/useLibraryCollections';
@@ -69,6 +72,9 @@ import DragGhost from '../components/common/DragGhost.vue';
 import SongContextMenu from '../components/overlays/SongContextMenu.vue';
 import ModernModal from '../components/common/ModernModal.vue';
 import { useSongDrag } from '../composables/useSongDrag';
+import { usePlayerViewState } from '../composables/usePlayerViewState';
+import { useScopedBatchSelection } from '../composables/useScopedBatchSelection';
+import { useSongSelectAll } from '../composables/useSongSelectAll';
 import { useLibrarySongResolver } from '../composables/useLibrarySongResolver';
 
 const { currentViewSongPaths, displaySongList, searchQuery } = usePlayerLibraryView();
@@ -84,8 +90,10 @@ const localSongList = computed(() => displaySongList.value);
 const localSongPaths = computed(() => currentViewSongPaths.value);
 
 // ========== 状态管理 ==========
-const isBatchMode = ref(false);
-const selectedPaths = ref<Set<string>>(new Set());
+const { favTab, favDetailFilter } = usePlayerViewState();
+const selectionScope = computed(() => [favTab.value, favDetailFilter.value?.type, favDetailFilter.value?.name].join('::'));
+const { isBatchMode, selectedPaths } = useScopedBatchSelection(selectionScope);
+const { canCancelSelectAll, handleSelectAll } = useSongSelectAll(isBatchMode, selectedPaths, selectionScope);
 const songTableRef = ref<any>(null);
 
 // 初始化拖拽逻辑
@@ -99,11 +107,6 @@ const showContextMenu = ref(false);
 const contextMenuX = ref(0);
 const contextMenuY = ref(0);
 const contextMenuTargetSong = ref<Song | null>(null);
-
-// 监听批量模式变化，清空选择
-watch(isBatchMode, (val) => { if (!val) selectedPaths.value.clear(); });
-
-
 
 // ========== 业务逻辑处理 ==========
 

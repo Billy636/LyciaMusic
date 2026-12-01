@@ -158,7 +158,7 @@ const createFromModal = (name: string) => {
     </header>
 
     <div v-if="isManaging" class="selection-toolbar">
-      <div class="selection-summary"><AppCheckbox :checked="allVisibleSelected" :indeterminate="selectedIds.size > 0 && !allVisibleSelected" :disabled="!pagedPlaylists.length" aria-label="选择本页全部歌单" @change="toggleSelectAll" /><button type="button" @click="toggleSelectAll">本页全选</button><span aria-live="polite">已选 {{ selectedIds.size }} 个</span></div>
+      <div class="selection-summary"><AppCheckbox :checked="allVisibleSelected" :indeterminate="selectedIds.size > 0 && !allVisibleSelected" :disabled="!pagedPlaylists.length" aria-label="选择本页全部歌单" @change="toggleSelectAll" /><button type="button" :disabled="!pagedPlaylists.length" @click="toggleSelectAll">{{ allVisibleSelected ? '取消本页全选' : '本页全选' }}</button><span aria-live="polite">已选 {{ selectedIds.size }} 个</span></div>
       <div class="selection-actions"><button type="button" :disabled="!selectedIds.size" @click="pinSelection"><component :is="allSelectedPinned ? PinOff : Pin" :size="14" />{{ allSelectedPinned ? '取消置顶' : '置顶' }}</button><button type="button" :disabled="!selectedIds.size" @click="addSelectionToQueue"><ListPlus :size="15" />加入队列</button><button type="button" class="danger" :disabled="!selectedIds.size" @click="requestDelete([...selectedIds])"><Trash2 :size="14" />删除</button><button type="button" aria-label="退出批量管理" @click="exitManagement"><X :size="16" /></button></div>
     </div>
 

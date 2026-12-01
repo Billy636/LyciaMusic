@@ -29,6 +29,7 @@ interface ArtistAlbumItem {
 
 interface Props {
   localViewMode: string;
+  canCancelSelectAll: boolean;
   isBatchMode: boolean;
   isManagementMode: boolean;
   artistActiveTab: 'songs' | 'albums' | 'details';
@@ -53,6 +54,7 @@ const emit = defineEmits<{
   (event: 'update:selectedPaths', value: Set<string>): void;
   (event: 'playAll'): void;
   (event: 'batchPlay'): void;
+  (event: 'selectAll'): void;
   (event: 'showAddToPlaylist'): void;
   (event: 'batchDelete'): void;
   (event: 'batchMove'): void;
@@ -144,6 +146,8 @@ const handleTableDragStart = (...args: any[]) => {
     <section class="flex-1 min-w-0 min-h-0 flex flex-col overflow-x-hidden relative">
       <ArtistDetailHeader
         v-if="localViewMode === 'artist'"
+        :canCancelSelectAll="canCancelSelectAll"
+        @selectAll="$emit('selectAll')"
         v-model:isBatchMode="isBatchModeModel"
         v-model:activeTab="artistActiveTabModel"
         :artistName="localFilterCondition || 'Unknown Artist'"
@@ -159,6 +163,8 @@ const handleTableDragStart = (...args: any[]) => {
 
       <AlbumDetailHeader
         v-else-if="localViewMode === 'album'"
+        :canCancelSelectAll="canCancelSelectAll"
+        @selectAll="$emit('selectAll')"
         v-model:isBatchMode="isBatchModeModel"
         :albumName="selectedAlbumSong?.album || 'Unknown Album'"
         :albumArtist="selectedAlbumSong?.album_artist || selectedAlbumSong?.artist || 'Unknown Artist'"

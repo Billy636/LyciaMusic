@@ -10,11 +10,13 @@ import { useToast } from '../../composables/toast';
 import { artistHeaderCache } from '../../caches/imageCaches';
 import { useCoverCache } from '../../composables/useCoverCache';
 import { useArtistImages } from '../../features/library/artistImages';
+import BatchSelectAllButton from '../common/BatchSelectAllButton.vue';
 import { type ArtistTabId, getOrderedArtistTabs, saveTabsOrder } from '../../utils/artistTabsOrder';
 
 const props = defineProps<{
   artistName: string;
   isBatchMode: boolean;
+  canCancelSelectAll: boolean;
   selectedCount?: number;
   activeTab: ArtistTabId;
   songs?: any[];
@@ -25,13 +27,18 @@ const emit = defineEmits([
   'update:isBatchMode', 
   'update:activeTab',
   'playAll', 
-  'batchPlay', 
+  'batchPlay',
+  'selectAll',
   'addToPlaylist', 
   'batchDelete',
   'batchMove'
 ]);
 
 const tabs = ref(getOrderedArtistTabs());
+const startManagingSongs = () => {
+  emit('update:activeTab', 'songs');
+  emit('update:isBatchMode', true);
+};
 const draggedTabId = ref<ArtistTabId | null>(null);
 const suppressClick = ref<boolean>(false);
 
@@ -429,6 +436,7 @@ const handlePlayAll = () => {
         <button @click="emit('batchPlay')" class="bg-[#EC4141] hover:bg-[#d13b3b] text-white px-4 py-1.5 rounded-full text-sm transition flex items-center gap-1 active:scale-95 shadow-sm">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" /></svg>
         </button>
+        <BatchSelectAllButton :all-selected="canCancelSelectAll" :disabled="!songPaths?.length && !canCancelSelectAll" @click="emit('selectAll')" />
         <button @click="emit('addToPlaylist')" class="bg-gray-100 dark:bg-white/10 hover:bg-gray-200 dark:hover:bg-white/20 text-gray-700 dark:text-gray-200 px-4 py-1.5 rounded text-sm transition flex items-center gap-1 active:scale-95">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg> 收藏到歌单
         </button>
@@ -501,7 +509,7 @@ const handlePlayAll = () => {
            
            <!-- 批量操作 -->
            <button 
-             @click="emit('update:isBatchMode', true)" 
+             @click="startManagingSongs"
              title="批量操作" 
              class="bg-white/1 hover:bg-white/10 border border-white/1 text-gray-900 dark:text-gray-100 px-5 py-2 rounded-full text-[15px] font-medium transition flex items-center gap-2 active:scale-95 shadow-sm hover:border-gray-200 dark:hover:border-white/20"
            >

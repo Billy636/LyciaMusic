@@ -297,7 +297,7 @@ export interface TauriCommandMap {
       artistFilter?: string;
       albumFilter?: string;
       albumArtist?: boolean;
-      sortMode: 'title' | 'name' | 'artist' | 'added_at' | 'added_at_asc' | 'file_modified_at' | 'file_modified_at_asc';
+      sortMode: 'title' | 'name' | 'artist' | 'added_at' | 'added_at_asc' | 'file_modified_at' | 'file_modified_at_asc' | 'track_number' | 'track_number_desc';
     };
     response: string[];
   };

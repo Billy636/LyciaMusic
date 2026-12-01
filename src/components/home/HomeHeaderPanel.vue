@@ -14,6 +14,7 @@ interface PlaylistDetail {
 
 interface Props {
   localViewMode: string;
+  hasSongs: boolean;
   isBatchMode: boolean;
   isManagementMode: boolean;
   activeRootPath: string;
@@ -62,6 +63,7 @@ const isManagementModeModel = computed({
 <template>
   <FoldersHeader
     v-if="localViewMode === 'folder'"
+    :hasSongs="hasSongs"
     v-model:isBatchMode="isBatchModeModel"
     :activeRootPath="activeRootPath"
     :selectedCount="selectedCount"
@@ -86,6 +88,9 @@ const isManagementModeModel = computed({
 
   <DetailHeader
     v-else-if="localViewMode === 'playlist'"
+    :hasSongs="hasSongs"
+    :canCancelSelectAll="canCancelSelectAll"
+    @selectAll="$emit('selectAll')"
     v-model:isBatchMode="isBatchModeModel"
     :title="playlistDetail?.name || ''"
     :subtitle="playlistDetail?.date ? `创建于 ${playlistDetail.date}` : ''"
@@ -94,7 +99,7 @@ const isManagementModeModel = computed({
     :showRename="true"
     @playAll="$emit('playAll')"
     @batchPlay="$emit('batchPlay')"
-    @addToPlaylist="$emit('showAddToPlaylist')"
+    @openAddToPlaylist="$emit('showAddToPlaylist')"
     @batchDelete="$emit('batchDelete')"
     @rename="$emit('renamePlaylist')"
   />
@@ -103,6 +108,7 @@ const isManagementModeModel = computed({
 
   <LocalMusicHeader
     v-else-if="!['statistics', 'artist', 'album'].includes(localViewMode)"
+    :hasSongs="hasSongs"
     v-model:isBatchMode="isBatchModeModel"
     :selectedCount="selectedCount"
     @playAll="$emit('playAll')"

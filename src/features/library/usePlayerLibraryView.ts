@@ -102,6 +102,7 @@ const createPlayerLibraryView = () => {
   const {
     currentViewSongPaths,
     currentViewSongs,
+    loadCompleteCurrentViewSongPaths,
     loadMoreCurrentSearchResults,
     hasMoreCurrentSearchResults,
     currentSearchResultTotal,
@@ -144,6 +145,7 @@ const createPlayerLibraryView = () => {
     currentFolderSongs: folderSelectors.currentFolderSongs,
     currentViewSongPaths,
     currentViewSongs,
+    loadCompleteCurrentViewSongPaths,
     loadMoreCurrentSearchResults,
     hasMoreCurrentSearchResults,
     currentSearchResultTotal,

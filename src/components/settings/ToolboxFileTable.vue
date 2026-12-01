@@ -25,6 +25,8 @@ const rowError = (path: string) => store.applyFailures[path] ?? '';
           :checked="store.selectionSummary.allSelected"
           :indeterminate="store.selectionSummary.indeterminate"
           :disabled="store.selectionSummary.selectableCount === 0"
+          :aria-label="store.selectionSummary.allSelected ? '取消全选可改名文件' : '全选可改名文件'"
+          :title="store.selectionSummary.allSelected ? '取消全选可改名文件' : '全选可改名文件'"
           @change="store.toggleMasterSelection()"
         />
         <span class="text-sm font-semibold text-gray-800 dark:text-gray-200">文件预览</span>

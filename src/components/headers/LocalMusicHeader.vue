@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ListChecks } from 'lucide-vue-next';
+import BatchSelectAllButton from '../common/BatchSelectAllButton.vue';
 import { ref, onMounted, onUnmounted } from 'vue';
 import { usePlayerViewState } from '../../composables/usePlayerViewState';
 import SortModeIcon from '../common/SortModeIcon.vue';
@@ -7,7 +7,8 @@ import SortModeIcon from '../common/SortModeIcon.vue';
 defineProps<{
   isBatchMode: boolean;
   selectedCount?: number;
-  canCancelSelectAll?: boolean;
+  canCancelSelectAll: boolean;
+  hasSongs: boolean;
 }>();
 
 const emit = defineEmits([
@@ -90,10 +91,7 @@ const handleEnterBatchMode = () => {
         <button @click="emit('batchPlay')" class="bg-[#EC4141] hover:bg-[#d13b3b] text-white px-4 py-1.5 rounded-full text-sm transition flex items-center gap-1 active:scale-95 shadow-sm">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" /></svg>
         </button>
-        <button type="button" @click="emit('selectAll')" class="bg-gray-100 dark:bg-white/10 hover:bg-gray-200 dark:hover:bg-white/20 text-gray-700 dark:text-gray-200 px-4 py-1.5 rounded text-sm transition flex items-center gap-1 active:scale-95">
-          <ListChecks class="h-4 w-4" aria-hidden="true" />
-          {{ canCancelSelectAll ? '\u53d6\u6d88\u5168\u9009' : '\u5168\u9009' }}
-        </button>
+        <BatchSelectAllButton :all-selected="canCancelSelectAll" :disabled="!hasSongs && !canCancelSelectAll" @click="emit('selectAll')" />
         <button @click="emit('batchMove')" class="bg-gray-100 dark:bg-white/10 hover:bg-gray-200 dark:hover:bg-white/20 text-gray-700 dark:text-gray-200 px-4 py-1.5 rounded text-sm transition flex items-center gap-1 active:scale-95">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" /></svg>
           &#31227;&#21160;&#21040;&#25991;&#20214;&#22841;

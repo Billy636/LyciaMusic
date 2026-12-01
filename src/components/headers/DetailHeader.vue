@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch, onMounted, onUnmounted } from 'vue';
 import { ImagePlus } from 'lucide-vue-next';
+import BatchSelectAllButton from '../common/BatchSelectAllButton.vue';
 import type { Song } from '../../types';
 import { usePlayerViewState } from '../../composables/usePlayerViewState';
 import { useLibraryCollections } from '../../features/collections/useLibraryCollections';
@@ -106,6 +107,8 @@ const props = defineProps<{
   subtitle?: string;
   songs: Song[];
   isBatchMode: boolean;
+  canCancelSelectAll: boolean;
+  hasSongs: boolean;
   selectedCount: number;
   showRename?: boolean;
 }>();
@@ -114,6 +117,7 @@ const emit = defineEmits([
   'update:isBatchMode',
   'playAll',
   'batchPlay',
+  'selectAll',
   'batchDelete',
   'openAddToPlaylist',
   'rename'
@@ -177,6 +181,7 @@ const handlePlayAll = () => {
         <button @click="emit('batchPlay')" class="bg-[#EC4141] hover:bg-[#d13b3b] text-white px-4 py-1.5 rounded-full text-sm transition flex items-center gap-1 active:scale-95 shadow-sm">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" /></svg>
         </button>
+        <BatchSelectAllButton :all-selected="canCancelSelectAll" :disabled="!hasSongs && !canCancelSelectAll" @click="emit('selectAll')" />
         <button @click="emit('openAddToPlaylist')" class="bg-gray-100 dark:bg-white/10 hover:bg-gray-200 dark:hover:bg-white/20 text-gray-700 dark:text-gray-200 px-4 py-1.5 rounded text-sm transition flex items-center gap-1 active:scale-95">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg> 收藏到歌单
         </button>
