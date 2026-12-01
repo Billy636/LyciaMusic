@@ -36,6 +36,7 @@ const backgroundImage = usePlayerBackgroundImage();
 const { src: customBackgroundSrc } = backgroundImage;
 
 const { parsedLyrics, lyricsStatus, lyricsSettings, showLyricsPlayerSettingsPanel } = useLyrics();
+const immersiveLayout = computed(() => lyricsSettings.playerPageStyle === 'immersive');
 const lyricsAppearancePreview = ref(readLyricsAppearanceDraft(lyricsSettings));
 const hasLyricsPresentation = computed(() => lyricsStatus.value === 'loading'
   || lyricsStatus.value === 'error'
@@ -473,6 +474,7 @@ const metaInfo = computed(() => {
     class="player-detail fixed inset-x-0 bottom-0 z-[50] flex h-[100vh] flex-col overflow-visible font-sans select-none text-white"
     :class="[
       showPlayerDetail ? 'pointer-events-auto' : 'pointer-events-none',
+      { 'player-detail--immersive': immersiveLayout, 'player-detail--fullscreen': isFullscreen },
       isImmersiveCursorHidden ? 'immersive-cursor-hidden' : '',
     ]"
   >
@@ -490,6 +492,7 @@ const metaInfo = computed(() => {
         }"
       >
         <PlayerDetailBackground :bgOpacity="1" :active="showPlayerDetail" :custom-background-src="customBackgroundSrc" />
+        <div v-if="immersiveLayout" class="immersive-shade absolute inset-0 pointer-events-none"></div>
         <div class="absolute inset-0 z-[-1] bg-[#0a0a0a]"></div>
       </div>
 
@@ -528,7 +531,7 @@ const metaInfo = computed(() => {
           </div>
 
           <transition name="song-switch-text" mode="out-in">
-            <div :key="currentSong?.path" class="pointer-events-none relative z-10 flex min-w-0 flex-1 items-baseline justify-center px-4 text-sm font-medium text-white/80 drop-shadow-md">
+            <div v-if="!immersiveLayout || isCoverFocused" :key="currentSong?.path" class="pointer-events-none relative z-10 flex min-w-0 flex-1 items-baseline justify-center px-4 text-sm font-medium text-white/80 drop-shadow-md">
               <span class="min-w-0 truncate">{{ currentSong?.title || currentSong?.name }}</span>
               <template v-if="currentSong && (currentSong.artist || currentSong.artist_names?.length)">
                 <span class="mx-1 shrink-0 opacity-60" aria-hidden="true">-</span>
@@ -580,6 +583,7 @@ const metaInfo = computed(() => {
       </div>
 
       <PlayerDetailLeft
+        :immersive-artwork="immersiveLayout"
         :isExpanded="showPlayerDetail"
         :isResizingWindow="isFullscreenTransitioning"
         :isCoverFocused="isCoverFocused"
@@ -588,22 +592,26 @@ const metaInfo = computed(() => {
       />
 
       <!-- Let the left spacer pass pointer events through to the shared cover. -->
-      <div class="pointer-events-none relative z-50 flex min-h-0 flex-1 pl-8 pr-0 pb-22">
-        <div class="pointer-events-none h-full w-[40%] min-w-[300px]"></div>
+      <div class="detail-columns pointer-events-none relative z-50 flex min-h-0 flex-1 pl-8 pr-0 pb-22">
+        <div class="cover-spacer pointer-events-none h-full w-[40%] min-w-[300px]"></div>
 
         <div
-          class="flex h-full min-h-0 flex-1 flex-col justify-center pt-0 pb-0 pl-2 pr-8"
+          class="detail-content flex h-full min-h-0 min-w-0 flex-1 flex-col justify-center pt-0 pb-0 pl-2 pr-8"
           :class="canInteractWithFocusContent ? 'pointer-events-auto' : 'pointer-events-none'"
           :inert="!canInteractWithFocusContent"
           :aria-hidden="!showPlayerDetail || isCoverFocused"
           :style="staggerStyle(2, 'X', 20)"
         >
+          <header v-if="immersiveLayout && currentSong && !isCoverFocused && !showQueue" class="immersive-song-heading">
+            <h2 class="truncate" :title="currentSong.title || currentSong.name">{{ currentSong.title || currentSong.name }}</h2>
+            <SongArtistLinks :song="currentSong" class="min-w-0 text-white/75" @navigate="closePlayerDetail" />
+          </header>
           <Transition
             name="cover-focus-content"
             @after-leave="handleFocusContentHidden"
             @after-enter="handleFocusContentShown"
           >
-            <div v-show="!isCoverFocused" class="h-full min-h-0 w-full">
+            <div v-show="!isCoverFocused" class="h-full min-h-0 w-full flex-1">
               <transition v-if="isFocusContentMounted" name="fade-scale" mode="out-in">
                 <QueueList
                   v-if="showQueue"
@@ -646,6 +654,26 @@ const metaInfo = computed(() => {
   --player-cover-focus-duration: 600ms;
   --player-cover-focus-easing: cubic-bezier(0.4, 0, 0.2, 1);
 }
+
+.immersive-shade {
+  background: linear-gradient(90deg, transparent 38%, rgb(9 15 24 / 26%) 60%, rgb(9 15 24 / 40%));
+}
+.player-detail--immersive .detail-columns { padding-left: 0; }
+.player-detail--immersive .cover-spacer { width: 54%; min-width: 0; }
+.player-detail--immersive .detail-content { padding: 0 clamp(24px, 4vw, 96px) 0 0; }
+.immersive-song-heading {
+  flex: none;
+  margin: 0 0 clamp(12px, 3vh, 40px);
+  padding-inline: 4%;
+  text-shadow: 0 1px 12px rgb(0 0 0 / 32%);
+}
+.immersive-song-heading h2 {
+  font-size: clamp(21px, 2vw, 38px);
+  line-height: 1.2;
+  font-weight: 650;
+  margin-bottom: 5px;
+}
+.player-detail--immersive.player-detail--fullscreen .detail-columns { padding-top: clamp(0px, 3vh, 48px); }
 
 .cover-focus-content-enter-active {
   transition: opacity 450ms ease-out 150ms;

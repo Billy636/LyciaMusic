@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { open } from '@tauri-apps/plugin-dialog';
-import { AlignLeft, ArrowLeft, ChevronRight, Languages, Move, Palette, Pin, RotateCcw, Sparkles, Timer, Trash2, Type, X } from 'lucide-vue-next';
+import { AlignLeft, ArrowLeft, ChevronRight, Columns2, Languages, Move, Palette, Pin, RotateCcw, Sparkles, Timer, Trash2, Type, X } from 'lucide-vue-next';
 import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue';
 import {
   DEFAULT_LYRICS_BLUR_STRENGTH,
@@ -89,7 +89,12 @@ const PLAYER_RENDER_MODE_OPTIONS: Array<{ value: LyricsPlayerRenderMode; label: 
   { value: 'amll', label: 'AMLL' },
   { value: 'light', label: '轻量' },
 ];
+const PAGE_STYLES = [
+  { value: 'original', label: '原版' },
+  { value: 'immersive', label: '沉浸式' },
+] as const;
 const SECTIONS = [
+  { id: 'pageStyle', label: '播放页样式', icon: Columns2 },
   { id: 'layout', label: '排版', icon: AlignLeft },
   { id: 'typography', label: '字体与字号', icon: Type },
   { id: 'position', label: '间距与位置', icon: Move },
@@ -139,6 +144,7 @@ const backgroundLabel = computed(() => {
   return label;
 });
 const summaries = computed<Record<LyricsAppearanceSection, string>>(() => ({
+  pageStyle: lyricsSettings.playerPageStyle === 'immersive' ? '沉浸式' : '原版',
   layout: isVerticalWriting.value
     ? `竖排 · ${lyricsSettings.playerVerticalScrollDirection === 'left' ? '向左' : '向右'}` : '横排',
   typography: `${selectedFontLabel.value} · ${Math.round(draft.playerFontScale * 100)}%`,
@@ -312,7 +318,12 @@ onUnmounted(() => {
           <button type="button" class="player-side-panel__icon-button" aria-label="关闭当前选项" @click="closePopover(true)"><X :size="16" /></button>
         </header>
         <div :key="activeSection" class="appearance-popover-scroll appearance-section-content" data-lyrics-popover-scroll :style="popoverScrollStyle">
-          <div v-if="activeSection === 'layout'" class="appearance-controls appearance-layout-controls">
+          <div v-if="activeSection === 'pageStyle'" class="appearance-options" role="group" aria-label="播放页样式">
+            <button v-for="style in PAGE_STYLES" :key="style.value" type="button"
+              :aria-pressed="style.value === (lyricsSettings.playerPageStyle ?? 'original')"
+              @click="lyricsSettings.playerPageStyle = style.value">{{ style.label }}</button>
+          </div>
+          <div v-else-if="activeSection === 'layout'" class="appearance-controls appearance-layout-controls">
             <div class="appearance-control-group">
               <span class="appearance-control-label">排版方向</span>
               <div class="appearance-options" role="group" aria-label="排版方向">
