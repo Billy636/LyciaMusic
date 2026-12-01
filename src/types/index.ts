@@ -193,6 +193,7 @@ export interface Playlist {
   id: string;
   name: string;
   songPaths: string[];
+  customCoverPath?: string;
   createdAt?: string;
   importData?: PlaylistImportData;
 }

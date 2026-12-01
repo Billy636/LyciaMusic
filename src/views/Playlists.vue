@@ -11,6 +11,7 @@ import PlaylistSortControl from '../components/playlists/PlaylistSortControl.vue
 import PlaylistActionsMenu, { type PlaylistMenuAction } from '../components/playlists/PlaylistActionsMenu.vue';
 import { usePlaylistLibraryStore } from '../features/collections/playlistLibrary';
 import { useLibraryCollections } from '../features/collections/useLibraryCollections';
+import { usePlaylistCoverActions } from '../features/collections/usePlaylistCoverActions';
 import { usePlaybackController } from '../features/playback/usePlaybackController';
 import { useLibrarySongResolver } from '../composables/useLibrarySongResolver';
 import { useHomeNavigation } from '../composables/useHomeNavigation';
@@ -29,6 +30,7 @@ const { openHomePlaylist } = useHomeNavigation(router);
 const library = usePlaylistLibraryStore();
 const { searchQuery, filter, viewMode, sortMode, visiblePlaylists } = storeToRefs(library);
 const { playlists, createPlaylist, deletePlaylist } = useLibraryCollections();
+const { coverBusy, changeCover } = usePlaylistCoverActions();
 const { currentSong, playSong, clearQueue, addSongPathsToQueue } = usePlaybackController();
 const { loadSongs } = useLibrarySongResolver();
 const { showToast } = useToast();
@@ -125,6 +127,8 @@ const handleMenuAction = (action: PlaylistMenuAction) => {
   if (action === 'queue') addSongPathsToQueue(playlist.songPaths);
   if (action === 'pin') library.togglePin(playlist.id);
   if (action === 'rename') requestRename(playlist);
+  if (action === 'cover') void changeCover(playlist.id, 'choose');
+  if (action === 'reset-cover') void changeCover(playlist.id, 'reset');
   if (action === 'delete') requestDelete([playlist.id]);
 };
 const createFromModal = (name: string) => {
@@ -186,7 +190,7 @@ const createFromModal = (name: string) => {
 
     <nav v-if="pageCount > 1" class="pagination" aria-label="歌单分页"><button type="button" aria-label="上一页歌单" :disabled="page <= 1" @click="page--"><ChevronLeft :size="16" /></button><span>{{ page }} / {{ pageCount }}</span><button type="button" aria-label="下一页歌单" :disabled="page >= pageCount" @click="page++"><ChevronRight :size="16" /></button></nav>
 
-    <PlaylistActionsMenu v-if="menuPlaylist" :key="menuPlaylist.id" :x="menuPosition.x" :y="menuPosition.y" :name="menuPlaylist.name" :pinned="library.isPinned(menuPlaylist.id)" :empty="!menuPlaylist.songPaths.length" @close="closeMenu" @action="handleMenuAction" />
+    <PlaylistActionsMenu v-if="menuPlaylist" :key="menuPlaylist.id" :x="menuPosition.x" :y="menuPosition.y" :name="menuPlaylist.name" :pinned="library.isPinned(menuPlaylist.id)" :empty="!menuPlaylist.songPaths.length" :has-custom-cover="!!menuPlaylist.customCoverPath" :cover-busy="coverBusy" @close="closeMenu" @action="handleMenuAction" />
     <ModernInputModal v-model:visible="showNameModal" :title="renameId ? '重命名歌单' : '新建歌单'" :initial-value="initialName" placeholder="为这张歌单取个名字" :confirm-text="renameId ? '保存' : '创建'" @confirm="createFromModal" />
     <ModernModal v-model:visible="showDeleteModal" title="确定删除歌单？" :content="deleteMessage" type="danger" confirm-text="删除歌单" @confirm="confirmDelete" />
   </section>

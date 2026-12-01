@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch, onMounted, onUnmounted } from 'vue';
+import { ImagePlus } from 'lucide-vue-next';
 import type { Song } from '../../types';
 import { usePlayerViewState } from '../../composables/usePlayerViewState';
 import { useLibraryCollections } from '../../features/collections/useLibraryCollections';
 import { useCoverCache } from '../../composables/useCoverCache';
+import { useCustomPlaylistCover } from '../../composables/useCustomPlaylistCover';
+import { usePlaylistCoverActions } from '../../features/collections/usePlaylistCoverActions';
 import SortModeIcon from '../common/SortModeIcon.vue';
 import { usePlaylistSort } from '../../features/collections/usePlaylistSort';
 import { useCollectionsStore } from '../../features/collections/store';
@@ -16,7 +19,12 @@ const { playlistSortMode, setPlaylistSortMode, currentViewMode, filterCondition 
 const { playlists } = useLibraryCollections();
 const { followsDefault } = usePlaylistSort();
 const collectionsStore = useCollectionsStore();
-const currentPlaylist = computed(() => playlists.value.find(p => p.id === filterCondition.value));
+const currentPlaylist = computed(() => currentViewMode.value === 'playlist'
+  ? playlists.value.find(p => p.id === filterCondition.value)
+  : undefined);
+const { coverBusy, changeCover } = usePlaylistCoverActions();
+const { getCustomCoverUrl, markCustomCoverFailed } = useCustomPlaylistCover();
+const customCover = computed(() => getCustomCoverUrl(currentPlaylist.value?.customCoverPath));
 const pendingCount = computed(() => unresolvedCount(currentPlaylist.value?.importData));
 const importDialog = usePlaylistImportDialog();
 const defaultSortLabel = computed(() => playlistSortLabel(collectionsStore.playlistSortMode));
@@ -117,12 +125,14 @@ let headerCoverPath = '';
 let headerCoverResetVersion = -1;
 const { loadCover, peekCoverUrl, coverCacheResetVersion, coverCacheResumeVersion } = useCoverCache();
 
+const firstCoverSong = computed(() => {
+  if (customCover.value) return undefined;
+  return currentViewMode.value === 'playlist' ? currentPlaylist.value?.songPaths[0] : props.songs[0]?.path;
+});
+
 const updateHeaderCover = async () => {
   const requestId = ++coverRequestId;
-
-  const firstSongPath = currentViewMode.value === 'playlist'
-    ? playlists.value.find(playlist => playlist.id === filterCondition.value)?.songPaths[0]
-    : props.songs[0]?.path;
+  const firstSongPath = firstCoverSong.value;
   if (!firstSongPath) {
     headerCoverPath = '';
     headerCover.value = '';
@@ -151,7 +161,7 @@ const updateHeaderCover = async () => {
   }
 };
 
-watch([() => props.songs, currentViewMode, filterCondition, coverCacheResetVersion, coverCacheResumeVersion], updateHeaderCover, { immediate: true });
+watch([firstCoverSong, coverCacheResetVersion, coverCacheResumeVersion], updateHeaderCover, { immediate: true });
 
 const handlePlayAll = () => {
   emit('playAll');
@@ -183,10 +193,16 @@ const handlePlayAll = () => {
     <div v-else class="flex gap-4 sm:gap-6 h-auto mt-1">
       <!-- 封面图 -->
       <div class="w-24 h-24 sm:w-32 sm:h-32 rounded-2xl shadow-sm flex items-center justify-center shrink-0 overflow-hidden group relative select-none bg-gray-100 dark:bg-white/5">
-        <img v-if="headerCover" :src="headerCover" class="w-full h-full object-cover animate-in fade-in duration-300" alt="Cover" />
+        <img v-if="customCover" :key="customCover" :src="customCover" class="w-full h-full object-cover" :alt="`${title}的封面`" @error="markCustomCoverFailed(currentPlaylist?.customCoverPath)" />
+        <img v-else-if="headerCover" :src="headerCover" class="w-full h-full object-cover animate-in fade-in duration-300" :alt="`${title}的封面`" />
         <div v-else class="flex flex-col items-center justify-center h-full w-full">
            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-16 h-16 text-indigo-500/50 mb-2 drop-shadow-md"><path fill-rule="evenodd" d="M19.952 1.651a.75.75 0 01.298.599V16.303a3 3 0 01-2.176 2.884l-1.32.377a2.553 2.553 0 11-1.403-4.909l2.311-.66a1.5 1.5 0 001.088-1.442V6.994l-9 2.572v9.737a3 3 0 01-2.176 2.884l-1.32.377a2.553 2.553 0 11-1.403-4.909l2.311-.66a1.5 1.5 0 001.088-1.442V9.017c0-.528.246-1.032.67-1.371l10.038-5.996z" clip-rule="evenodd" /></svg>
         </div>
+        <button v-if="currentPlaylist" type="button" title="更换封面" aria-label="更换歌单封面" :disabled="coverBusy"
+          class="absolute inset-0 flex items-end justify-end rounded-2xl p-2 cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white disabled:cursor-wait"
+          @click="changeCover(currentPlaylist.id, 'choose')">
+          <span class="flex items-center justify-center rounded-full bg-black/55 p-1.5 text-white group-hover:bg-black/75"><ImagePlus :size="15" aria-hidden="true" /></span>
+        </button>
       </div>
       
       <!-- 文本信息与操作 -->
@@ -209,6 +225,7 @@ const handlePlayAll = () => {
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
             <span>{{ currentPlaylist?.songPaths.length ?? songs.length }} 首歌曲</span>
             <span v-if="subtitle">{{ subtitle }}</span>
+            <button v-if="currentPlaylist?.customCoverPath" type="button" :disabled="coverBusy" class="hover:underline disabled:opacity-50" @click="changeCover(currentPlaylist.id, 'reset')">恢复自动封面</button>
             <button v-if="pendingCount" type="button" class="text-amber-600 dark:text-amber-400 hover:underline" @click="importDialog.open(filterCondition)">{{ pendingCount }} 首待匹配</button>
             <span v-if="currentPlaylist?.importData?.error" class="text-amber-600 dark:text-amber-400" :title="currentPlaylist.importData.error">源文件更新异常</span>
           </div>

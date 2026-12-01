@@ -148,6 +148,8 @@ pub fn run() {
             playlist_import::read_playlist_source,
             playlist_import::match_playlist_tracks,
             playlist_import::prepare_playlist_paths,
+            music::covers::import_playlist_cover,
+            music::covers::remove_playlist_cover,
             playlist_import::configure_playlist_files,
             playlist_import::export_playlist_m3u8,
             desktop_lyrics::native_desktop_lyrics_open,

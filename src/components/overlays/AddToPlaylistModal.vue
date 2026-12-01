@@ -4,6 +4,7 @@ import { useLibraryCollections } from '../../features/collections/useLibraryColl
 import { onUnmounted, ref, watch } from 'vue';
 import ModernInputModal from '../common/ModernInputModal.vue';
 import { useCoverCache } from '../../composables/useCoverCache';
+import { useCustomPlaylistCover } from '../../composables/useCustomPlaylistCover';
 
 const props = defineProps<{
   visible: boolean,
@@ -16,6 +17,7 @@ const { playlists, createPlaylist } = useLibraryCollections();
 const playlistCoverCache = ref<Map<string, string>>(new Map());
 let clearTimer: number | null = null;
 const { loadCover } = useCoverCache();
+const { getCustomCoverUrl, markCustomCoverFailed } = useCustomPlaylistCover();
 
 const clearCoverCache = () => {
   playlistCoverCache.value.clear();
@@ -36,20 +38,22 @@ const scheduleClear = () => {
   }, 15000);
 };
 
-const loadPlaylistCover = async (id: string, path: string) => {
-  if (!path || playlistCoverCache.value.has(id)) return;
+const loadPlaylistCover = async (path: string) => {
+  if (!path || playlistCoverCache.value.has(path)) return;
   try {
     const coverUrl = await loadCover(path);
     if (coverUrl && props.visible) {
-       playlistCoverCache.value.set(id, coverUrl);
+      playlistCoverCache.value.set(path, coverUrl);
     }
   } catch {}
 };
 
-watch(() => props.visible, (val) => {
-  if (val) {
+watch(() => props.visible ? playlists.value
+  .filter(pl => !pl.importData?.linked && !getCustomCoverUrl(pl.customCoverPath))
+  .map(pl => pl.songPaths[0]) : null, (paths) => {
+  if (paths) {
     cancelClearTimer();
-    playlists.value.forEach(pl => { if (pl.songPaths.length > 0) void loadPlaylistCover(pl.id, pl.songPaths[0]); });
+    for (const path of new Set(paths)) void loadPlaylistCover(path);
     return;
   }
 
@@ -93,7 +97,8 @@ const handleConfirmCreate = (name: string) => {
           </div>
           <div v-for="pl in playlists.filter(p => !p.importData?.linked)" :key="pl.id" @click="emit('add', pl.id)" class="flex items-center p-2 rounded-lg hover:bg-gray-50 cursor-pointer">
             <div class="w-10 h-10 bg-gray-100 rounded flex items-center justify-center mr-3 overflow-hidden border border-gray-100">
-              <img v-if="playlistCoverCache.get(pl.id)" :src="playlistCoverCache.get(pl.id)" class="w-full h-full object-cover">
+              <img v-if="getCustomCoverUrl(pl.customCoverPath)" :key="pl.customCoverPath" :src="getCustomCoverUrl(pl.customCoverPath)" class="w-full h-full object-cover" alt="" @error="markCustomCoverFailed(pl.customCoverPath)">
+              <img v-else-if="playlistCoverCache.get(pl.songPaths[0])" :src="playlistCoverCache.get(pl.songPaths[0])" class="w-full h-full object-cover" alt="">
               <svg v-else xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" /></svg>
             </div>
             <div class="flex-1 min-w-0">

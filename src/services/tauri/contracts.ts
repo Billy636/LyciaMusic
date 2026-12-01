@@ -271,6 +271,8 @@ export interface TauriCommandMap {
   read_playlist_source: { payload: { input: SourceInput }; response: SourceDocument };
   match_playlist_tracks: { payload: { tracks: SourceTrack[]; fields?: MatchFields | null }; response: TrackMatch[] };
   prepare_playlist_paths: { payload: { playlistId: string; paths: string[] }; response: string[] };
+  import_playlist_cover: { payload: { imagePath: string }; response: string };
+  remove_playlist_cover: { payload: { path: string }; response: void };
   configure_playlist_files: { payload: { bindings: FileBinding[]; retained: { id: string; paths: string[] }[] }; response: void };
   export_playlist_m3u8: { payload: { path: string; paths: string[]; relative: boolean }; response: void };
   add_library_folder: { payload: { path: string }; response: void };

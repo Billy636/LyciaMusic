@@ -6,6 +6,7 @@ import type { HistoryItem, Playlist, Song } from '../../types';
 import { useLibraryStore } from '../library/store';
 import { playerStorage, playerStorageKeys } from '../../services/storage/playerStorage';
 import { localStore } from '../../services/storage/localStore';
+import { tauriInvoke } from '../../services/tauri/invoke';
 import { isPlaylistSortMode } from './playlistSort';
 
 const formatPlaylistDate = () => {
@@ -17,6 +18,7 @@ export const useCollectionsStore = defineStore('collections', () => {
   const RECENT_SONG_LIMIT = 200;
   const favoritePaths = ref<string[]>([]);
   const playlists = ref<Playlist[]>([]);
+  const coverRequests = new WeakMap<Playlist, symbol>();
   const initialized = ref(false);
   const recentSongs = ref<HistoryItem[]>([]);
   const playlistSortMode = ref<PlaylistSortMode>('custom');
@@ -67,15 +69,51 @@ export const useCollectionsStore = defineStore('collections', () => {
     return playlist.id;
   };
 
-  const deletePlaylist = (id: string) => {
-    delete playlistSortOverrides.value[id];
-    const beforeLength = playlists.value.length;
-    playlists.value = playlists.value.filter(playlist => playlist.id !== id);
-    return beforeLength !== playlists.value.length;
-  };
-
   const getPlaylistById = (playlistId: string) =>
     playlists.value.find(item => item.id === playlistId);
+
+  const discardCover = (path?: string) => {
+    if (!path || playlists.value.some(playlist => playlist.customCoverPath === path)) return;
+    void tauriInvoke('remove_playlist_cover', { path }).catch(error => {
+      console.warn('清理歌单封面失败', error);
+    });
+  };
+
+  const setPlaylistCover = async (id: string, imagePath: string | null) => {
+    const playlist = getPlaylistById(id);
+    if (!playlist) return false;
+    const request = Symbol();
+    coverRequests.set(playlist, request);
+    const path = imagePath === null ? undefined : await tauriInvoke('import_playlist_cover', { imagePath });
+    if (coverRequests.get(playlist) !== request || getPlaylistById(id) !== playlist) {
+      discardCover(path);
+      return false;
+    }
+
+    const previous = playlist.customCoverPath;
+    try {
+      // Publish the new path only after storage has accepted it, then retire the old file.
+      localStore.setJson(playerStorageKeys.playlists, playlists.value.map(item =>
+        item === playlist ? { ...item, customCoverPath: path } : item));
+    } catch (error) {
+      discardCover(path);
+      throw error;
+    }
+    playlist.customCoverPath = path;
+    discardCover(previous);
+    return true;
+  };
+
+  const deletePlaylist = (id: string) => {
+    const playlist = getPlaylistById(id);
+    if (!playlist) return false;
+    const remaining = playlists.value.filter(item => item.id !== id);
+    if (playlist.customCoverPath) localStore.setJson(playerStorageKeys.playlists, remaining);
+    delete playlistSortOverrides.value[id];
+    playlists.value = remaining;
+    discardCover(playlist.customCoverPath);
+    return true;
+  };
 
   const addToPlaylist = (playlistId: string, path: string) => {
     const playlist = getPlaylistById(playlistId);
@@ -210,6 +248,7 @@ export const useCollectionsStore = defineStore('collections', () => {
     setPlaylists,
     setRecentSongs,
     createPlaylist,
+    setPlaylistCover,
     deletePlaylist,
     getPlaylistById,
     addToPlaylist,

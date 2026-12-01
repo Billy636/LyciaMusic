@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import { ArrowUpRight, ListPlus, Pencil, Pin, PinOff, Play, Trash2 } from 'lucide-vue-next';
+import { ArrowUpRight, ImagePlus, ListPlus, Pencil, Pin, PinOff, Play, RotateCcw, Trash2 } from 'lucide-vue-next';
 
-export type PlaylistMenuAction = 'open' | 'play' | 'queue' | 'pin' | 'rename' | 'delete';
-const props = defineProps<{ x: number; y: number; name: string; pinned: boolean; empty: boolean }>();
+export type PlaylistMenuAction = 'open' | 'play' | 'queue' | 'pin' | 'rename' | 'cover' | 'reset-cover' | 'delete';
+const props = defineProps<{ x: number; y: number; name: string; pinned: boolean; empty: boolean; hasCustomCover: boolean; coverBusy: boolean }>();
 const emit = defineEmits<{ action: [action: PlaylistMenuAction]; close: [] }>();
 const menu = ref<HTMLElement | null>(null);
 const position = ref({ left: props.x, top: props.y });
@@ -13,6 +13,8 @@ const items = computed(() => [
   { action: 'queue' as const, label: '加入播放队列', icon: ListPlus, disabled: props.empty },
   { action: 'pin' as const, label: props.pinned ? '取消置顶' : '置顶歌单', icon: props.pinned ? PinOff : Pin },
   { action: 'rename' as const, label: '重命名', icon: Pencil },
+  { action: 'cover' as const, label: '更换封面', icon: ImagePlus, disabled: props.coverBusy },
+  ...(props.hasCustomCover ? [{ action: 'reset-cover' as const, label: '恢复自动封面', icon: RotateCcw, disabled: props.coverBusy }] : []),
   { action: 'delete' as const, label: '删除歌单', icon: Trash2 },
 ]);
 
