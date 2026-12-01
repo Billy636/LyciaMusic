@@ -18,12 +18,14 @@ interface QueuePlaySongOptions {
 interface CreatePlayerQueueDeps {
   playSong: (song: Song, options?: QueuePlaySongOptions) => void | Promise<void>;
   stopPlaybackRuntime: () => void;
+  cancelTrackInterval?: () => void;
   showToast: (message: string, type: 'success' | 'info' | 'error') => void;
 }
 
 export const createPlayerQueue = ({
   playSong,
   stopPlaybackRuntime,
+  cancelTrackInterval,
   showToast,
 }: CreatePlayerQueueDeps) => {
   const SHUFFLE_HISTORY_LIMIT = 256;
@@ -127,6 +129,7 @@ export const createPlayerQueue = ({
 
   const playPath = (path: string | undefined, options: QueuePlaySongOptions = {}) => {
     if (!path) return;
+    cancelTrackInterval?.();
     const requestId = ++navigationRequestId;
     const playOptions: QueuePlaySongOptions = {
       preserveQueue: true,
@@ -219,6 +222,7 @@ export const createPlayerQueue = ({
   };
 
   const clearQueue = async () => {
+    cancelTrackInterval?.();
     playQueuePaths.value = [];
     tempQueuePaths.value = [];
     resetShuffleState();

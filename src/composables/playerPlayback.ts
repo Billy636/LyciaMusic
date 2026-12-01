@@ -200,7 +200,16 @@ export const createPlayerPlayback = ({
     return paths;
   };
 
+  let trackIntervalTimer: ReturnType<typeof setTimeout> | null = null;
+  const cancelTrackInterval = () => {
+    if (trackIntervalTimer !== null) {
+      clearTimeout(trackIntervalTimer);
+      trackIntervalTimer = null;
+    }
+  };
+
   const stopPlaybackRuntime = () => {
+    cancelTrackInterval();
     runtimeGeneration += 1;
     if (progressTimerId !== null) {
       clearTimeout(progressTimerId);
@@ -313,8 +322,23 @@ export const createPlayerPlayback = ({
     if (!currentSong.value || payload.playbackId <= 0) return;
     if (payload.playbackId === currentPlaybackId.value) {
       if (!isPlaying.value || finishedPlaybackId === payload.playbackId) return;
+      if (activePlaybackRequest !== playRequestId) return;
       finishedPlaybackId = payload.playbackId;
-      handleAutoNext();
+      const seconds = settingsStore.settings.audio.trackIntervalSeconds ?? 0;
+      if (seconds === 0) {
+        handleAutoNext();
+        return;
+      }
+      stopPlaybackRuntime();
+      flushPlaySession();
+      reanchorPlaybackClock(currentSong.value.duration || currentTime.value);
+      const path = currentSong.value.path;
+      trackIntervalTimer = setTimeout(() => {
+        trackIntervalTimer = null;
+        if (isPlaying.value && currentSong.value?.path === path && currentPlaybackId.value === payload.playbackId) {
+          handleAutoNext();
+        }
+      }, seconds * 1000);
     } else if (pendingPlayRequest === playRequestId) {
       pendingPlaybackFinished.add(payload.playbackId);
     }
@@ -340,6 +364,7 @@ export const createPlayerPlayback = ({
 
   const playSong = async (song: Song, options: PlaySongOptions = {}) => {
     playbackIntentId += 1;
+    cancelTrackInterval();
     const requestId = ++playRequestId;
     const resolvedSong = resolveSongForPlayback
       ? await resolveSongForPlayback(song).catch(() => song)
@@ -553,6 +578,11 @@ export const createPlayerPlayback = ({
       return;
     }
 
+    if (finishedPlaybackId === currentPlaybackId.value) {
+      handleAutoNext();
+      return;
+    }
+
     if (!isSongLoaded.value) {
       await playSong(currentSong.value, {
         startTime: currentTime.value,
@@ -677,13 +707,14 @@ export const createPlayerPlayback = ({
   };
 
   const stopPowerModeWatcher = watch(isMainWindowLowPower, () => {
-    if (currentSong.value && isPlaying.value && !isSeeking) {
+    if (currentSong.value && isPlaying.value && !isSeeking && trackIntervalTimer === null) {
       startPlaybackRuntime();
     }
   });
 
   return {
     getPlayRequestId: () => playRequestId,
+    cancelTrackInterval,
     flushPlaySession,
     playSong,
     pauseSong,

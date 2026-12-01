@@ -495,6 +495,7 @@ export interface EqualizerSettings {
 export interface AudioSettings {
   outputMode: AudioOutputMode;
   playbackFadeEnabled?: boolean;
+  trackIntervalSeconds?: number;
   volumeBalance: {
     enabled: boolean;
     gainOffsetDb: number;

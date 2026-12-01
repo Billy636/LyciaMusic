@@ -135,6 +135,7 @@ export const defaultSidebarSettings: SidebarSettings = {
 export const defaultAudioSettings: AudioSettings = {
   outputMode: 'shared',
   playbackFadeEnabled: true,
+  trackIntervalSeconds: 0,
   volumeBalance: {
     enabled: false,
     gainOffsetDb: 0,
@@ -325,6 +326,9 @@ export const mergeAudioSettings = (
   return {
     ...base,
     outputMode: nextOutputMode,
+    trackIntervalSeconds: typeof patch.trackIntervalSeconds === 'number' && Number.isFinite(patch.trackIntervalSeconds)
+      ? Math.min(15, Math.max(0, Math.round(patch.trackIntervalSeconds)))
+      : base.trackIntervalSeconds ?? 0,
     playbackFadeEnabled: typeof patch.playbackFadeEnabled === 'boolean'
       ? patch.playbackFadeEnabled : base.playbackFadeEnabled ?? true,
     volumeBalance: {

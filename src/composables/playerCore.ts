@@ -619,6 +619,7 @@ function createPlayerCore() {
   playerQueue = createPlayerQueue({
     playSong: (song, options) => playSong(song, options),
     stopPlaybackRuntime: () => playerPlayback.stopPlaybackRuntime(),
+    cancelTrackInterval: () => playerPlayback.cancelTrackInterval(),
     showToast,
   });
 
