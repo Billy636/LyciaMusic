@@ -949,6 +949,19 @@ onUnmounted(() => {
         <button
           type="button"
           class="desktop-setting-row"
+          @click="desktopLyricsSettings.showUnlockButton = !desktopLyricsSettings.showUnlockButton"
+        >
+          <div>
+            <div class="text-sm font-medium text-gray-800 dark:text-gray-200">锁定时显示解锁按钮</div>
+          </div>
+          <span class="desktop-switch" :class="desktopLyricsSettings.showUnlockButton ? 'desktop-switch--on' : ''">
+            <span class="desktop-switch-thumb" :class="desktopLyricsSettings.showUnlockButton ? 'translate-x-5' : ''" />
+          </span>
+        </button>
+
+        <button
+          type="button"
+          class="desktop-setting-row"
           @click="desktopLyricsSettings.persistLock = !desktopLyricsSettings.persistLock"
         >
           <div>

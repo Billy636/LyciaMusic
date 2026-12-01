@@ -57,6 +57,7 @@ const {
         @mouseleave="handlePointerLeave"
       >
         <DesktopLyricsToolbar
+          v-if="!settings.isLocked || settings.showUnlockButton"
           class="desktop-widget-toolbar"
           :class="{
             'desktop-widget-toolbar--visible': isToolbarVisible,

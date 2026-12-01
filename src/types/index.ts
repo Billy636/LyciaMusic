@@ -449,6 +449,7 @@ export interface DesktopLyricsSettings {
   overflowMode?: 'scroll' | 'wrap';
   enableWordEffect: boolean;
   isLocked: boolean;
+  showUnlockButton: boolean;
   persistLock: boolean;
   centerHorizontally: boolean;
   colorScheme: LyricsColorScheme;

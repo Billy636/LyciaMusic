@@ -9,6 +9,7 @@ const createDeps = (): TrayMenuActionDeps => ({
   nextSong: vi.fn(),
   playMode: ref(0),
   isMiniMode: ref(false),
+  unlockDesktopLyrics: vi.fn(),
   showDesktopLyrics: ref(false),
   showTaskbarPlayer: ref(false),
   revealMainWindow: vi.fn().mockResolvedValue(undefined),

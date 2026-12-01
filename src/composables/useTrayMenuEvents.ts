@@ -158,7 +158,7 @@ const waitForRoutePaint = () => new Promise<void>((resolve) => {
 export function useTrayMenuEvents(router: Router) {
   const mainWindow = getCurrentWindow();
   const { currentSong, isPlaying, prevSong, togglePlay, nextSong } = usePlaybackController();
-  const { showDesktopLyrics } = useLyrics();
+  const { showDesktopLyrics, desktopLyricsSettings } = useLyrics();
   const { isDarkTheme } = useThemeSettings();
   const { settings } = useSettings();
   const showTaskbarPlayer = computed({
@@ -182,6 +182,7 @@ export function useTrayMenuEvents(router: Router) {
     isDarkTheme: isDarkTheme.value,
     playMode: playMode.value,
     isMiniMode: isMiniMode.value,
+    desktopLyricsLocked: desktopLyricsSettings.isLocked,
     showDesktopLyrics: showDesktopLyrics.value,
     showTaskbarPlayer: showTaskbarPlayer.value,
     submenuPlacement: trayMenuSubmenuPlacement,
@@ -197,7 +198,7 @@ export function useTrayMenuEvents(router: Router) {
     );
   };
 
-  watch(showTaskbarPlayer, () => {
+  watch([showTaskbarPlayer, showDesktopLyrics, () => desktopLyricsSettings.isLocked], () => {
     void emitTrayMenuState();
   });
 
@@ -272,6 +273,7 @@ export function useTrayMenuEvents(router: Router) {
           nextSong,
           playMode,
           isMiniMode,
+          unlockDesktopLyrics: () => { desktopLyricsSettings.isLocked = false; },
           showDesktopLyrics,
           showTaskbarPlayer,
           revealMainWindow,

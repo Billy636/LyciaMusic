@@ -196,6 +196,7 @@ export function useDesktopLyricsWindowController(options: {
       const size = await appWindow.outerSize(); // Window physical size
       const scaleFactor = await appWindow.scaleFactor();
 
+      if (!settings.value.isLocked || !settings.value.showUnlockButton || isAutoHidden.value) return;
       const W = size.width;
       const x = position.x - winPos.x;
       const y = position.y - winPos.y;
@@ -472,14 +473,14 @@ export function useDesktopLyricsWindowController(options: {
   });
 
   watch(
-    () => [settings.value.isLocked, isAutoHidden.value],
+    () => [settings.value.isLocked, settings.value.showUnlockButton, isAutoHidden.value],
     () => {
       if (settings.value.isLocked) {
         clearToolbarHideTimer();
         clearHoverDimTimer();
         isHoverDimmed.value = false;
         isToolbarVisible.value = false;
-        if (!isAutoHidden.value) {
+        if (settings.value.showUnlockButton && !isAutoHidden.value) {
           startLockPolling();
         } else {
           stopLockPolling();

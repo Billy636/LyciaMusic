@@ -145,6 +145,7 @@ export const defaultDesktopLyricsSettings: DesktopLyricsSettings = {
   overflowMode: 'scroll',
   enableWordEffect: true,
   isLocked: false,
+  showUnlockButton: false,
   persistLock: false,
   centerHorizontally: false,
   colorScheme: 'auto',
@@ -399,6 +400,7 @@ export function normalizeDesktopLyricsSettingsPatch(
     isLocked: typeof patch.isLocked === 'boolean'
       ? patch.isLocked
       : defaultDesktopLyricsSettings.isLocked,
+    showUnlockButton: patch.showUnlockButton === true,
     persistLock: typeof patch.persistLock === 'boolean'
       ? patch.persistLock
       : defaultDesktopLyricsSettings.persistLock,

@@ -117,6 +117,7 @@ export function useDesktopLyricsDisplay(showDragShadow: Ref<boolean>) {
     showDoubleLine: false,
     enableWordEffect: true,
     isLocked: false,
+    showUnlockButton: false,
     persistLock: false,
     centerHorizontally: false,
     colorScheme: 'auto',

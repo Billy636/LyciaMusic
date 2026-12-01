@@ -40,6 +40,7 @@ function createPayload(enableWordEffect: boolean): DesktopLyricsStatePayload {
       showDoubleLine: false,
       enableWordEffect,
       isLocked: false,
+      showUnlockButton: false,
       persistLock: false,
       centerHorizontally: false,
       colorScheme: 'auto',

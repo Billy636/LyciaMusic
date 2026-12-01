@@ -675,7 +675,12 @@ unsafe fn run(
         let y = (cursor.y - bounds.y) as f32 / scale;
         let width = bounds.width as f32 / scale;
         let over = x >= 0. && y >= 0. && x < width && y < bounds.height as f32 / scale;
-        let hover = toolbar_hit(x, y, width, state.settings.is_locked);
+        let toolbar_enabled = !state.settings.is_locked || state.settings.show_unlock_button;
+        let hover = if toolbar_enabled {
+            toolbar_hit(x, y, width, state.settings.is_locked)
+        } else {
+            None
+        };
         for event in events {
             match event {
                 WindowEvent::Click => {
@@ -808,7 +813,7 @@ unsafe fn run(
         }
         display_position.observe(bounds);
         let toolbar_state = toolbar_interaction(state.settings.is_locked, over, hover, revealed);
-        let toolbar = toolbar_state.visible;
+        let toolbar = toolbar_state.visible && (!state.settings.is_locked || state.settings.show_unlock_button);
         let surface = state.settings.always_show_shadow_background
             || (!state.settings.is_locked && (over || revealed));
         let interaction = (toolbar, surface, hover);
@@ -823,7 +828,7 @@ unsafe fn run(
                 toolbar,
             })
         });
-        let transparent = toolbar_state.click_through;
+        let transparent = toolbar_state.click_through || (state.settings.is_locked && !state.settings.show_unlock_button);
         let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
         let desired = if transparent {
             style | WS_EX_TRANSPARENT.0

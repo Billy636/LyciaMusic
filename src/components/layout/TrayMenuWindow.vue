@@ -2,6 +2,7 @@
 import {
   Check,
   ChevronRight,
+  LockOpen,
   Minimize2,
   Music2,
   PanelBottom,
@@ -41,6 +42,7 @@ const isPlaying = ref(false);
 const isDarkTheme = ref(true);
 const playMode = ref(0);
 const isMiniMode = ref(false);
+const desktopLyricsLocked = ref(false);
 const showDesktopLyrics = ref(false);
 const showTaskbarPlayer = ref(false);
 const isPlayModeMenuOpen = ref(false);
@@ -232,6 +234,7 @@ onMounted(async () => {
     isDarkTheme.value = event.payload.isDarkTheme;
     playMode.value = event.payload.playMode;
     isMiniMode.value = event.payload.isMiniMode;
+    desktopLyricsLocked.value = event.payload.desktopLyricsLocked;
     showDesktopLyrics.value = event.payload.showDesktopLyrics;
     showTaskbarPlayer.value = event.payload.showTaskbarPlayer;
     submenuPlacement.value = event.payload.submenuPlacement;
@@ -342,6 +345,11 @@ onUnmounted(() => {
         <span class="row-icon row-icon--text">词</span>
         <span class="row-label">桌面歌词</span>
         <Check v-if="showDesktopLyrics" class="row-check" :size="16" :stroke-width="2.3" />
+      </button>
+
+      <button class="menu-row" :disabled="!desktopLyricsLocked" @mouseenter="closePlayModeMenu" @focus="closePlayModeMenu" @click="sendAction('unlock-desktop-lyrics')">
+        <span class="row-icon"><LockOpen :size="16" /></span>
+        <span class="row-label">解锁桌面歌词</span>
       </button>
 
       <button
@@ -557,6 +565,11 @@ onUnmounted(() => {
   font-size: 15px;
   font-weight: 650;
   line-height: 1;
+}
+
+.menu-row:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .row-label {
