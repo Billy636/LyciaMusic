@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import './songMenu.css';
 import { onMounted, onUnmounted, ref, computed, watch, nextTick, type Component } from 'vue';
 import { useRouter } from 'vue-router';
 import { ChevronDown, Disc3, Folder, Info, Plus, RefreshCw, UserRound } from 'lucide-vue-next';
@@ -198,30 +199,30 @@ const handleAction = (action: FooterMenuAction) => {
     <div 
       v-if="visible" 
       ref="menuRef"
-      class="fixed z-[9999] bg-white/80 backdrop-blur-2xl rounded-lg shadow-xl border border-gray-100/50 py-1.5 text-sm text-gray-700 w-[210px] max-h-[calc(100vh-16px)] overflow-y-auto animate-in fade-in zoom-in-95 duration-75 select-none"
+      class="song-menu-surface fixed z-[9999] rounded-lg border py-1.5 text-sm w-[210px] max-h-[calc(100vh-16px)] overflow-y-auto animate-in fade-in zoom-in-95 duration-75 select-none"
       :style="menuStyle"
       @contextmenu.prevent
     >
       <template v-for="entry in menuEntries" :key="entry.key">
         <div
           v-if="entry.type === 'divider'"
-          class="my-1 h-px bg-gray-200/70"
+          class="song-menu-divider"
         ></div>
         <template v-else>
           <button type="button"
-            class="flex w-full items-center px-4 py-2.5 text-left transition-colors hover:bg-gray-100 focus-visible:bg-gray-100 disabled:opacity-50"
+            class="song-menu-item flex w-full items-center px-4 py-2.5 text-left transition-colors disabled:opacity-50"
             :disabled="entry.key === 'refreshSongInfo' && isRefreshingSongInfo"
             :aria-expanded="entry.key === 'viewArtist' && artistNames.length > 1 ? showArtistChoices : undefined"
             @click="handleAction(entry.key)"
           >
-            <component :is="entry.icon" class="mr-3 h-5 w-5 shrink-0 text-gray-500" :stroke-width="1.8" />
+            <component :is="entry.icon" class="mr-3 h-5 w-5 shrink-0" :stroke-width="1.8" />
             <span>{{ entry.label }}</span>
             <ChevronDown v-if="entry.key === 'viewArtist' && artistNames.length > 1"
               class="ml-auto h-4 w-4 transition-transform" :class="{ 'rotate-180': showArtistChoices }" aria-hidden="true" />
           </button>
           <template v-if="entry.key === 'viewArtist' && showArtistChoices">
             <button v-for="name in artistNames" :key="name" type="button" :title="name"
-              class="block w-full truncate py-2 pl-12 pr-4 text-left hover:bg-gray-100 focus-visible:bg-gray-100"
+              class="song-menu-item block w-full truncate py-2 pl-12 pr-4 text-left"
               @click="navigateToArtist(name)"
             >{{ name }}</button>
           </template>

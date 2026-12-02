@@ -347,7 +347,6 @@ export interface ThemeSettings {
   flowTexture: number;
   windowBlurTint: number;
   windowTransparentOpacity: number;
-  songMenuOpacity: number;
   customBgPath: string; // Legacy field, keeping for compatibility if needed, but we'll use customBackground
   opacity: number;      // Legacy field
   blur: number;         // Legacy field

@@ -99,7 +99,6 @@ export const defaultThemeSettings: ThemeSettings = {
   flowTexture: 34,
   windowBlurTint: 50,
   windowTransparentOpacity: 50,
-  songMenuOpacity: 100,
   customBgPath: '',
   opacity: 0.8,
   blur: 20,
@@ -252,16 +251,12 @@ export const mergeThemeSettings = (
 
   const mediaType = mergedCustomBackground.mediaType === 'video' ? 'video' : 'image';
   const transparentOpacity = patch.windowTransparentOpacity ?? base.windowTransparentOpacity;
-  const songMenuOpacity = patch.songMenuOpacity ?? base.songMenuOpacity;
 
   return {
     ...base,
     ...patch,
     ...normalizePlayerBackgroundSettings({ ...base, ...patch, customBackground: mergedCustomBackground }),
     mode: normalizeThemeMode(patch.mode, base.mode),
-    songMenuOpacity: Number.isFinite(songMenuOpacity)
-      ? Math.min(100, Math.max(70, Math.round(songMenuOpacity)))
-      : defaultThemeSettings.songMenuOpacity,
     windowTransparentOpacity: Number.isFinite(transparentOpacity)
       ? Math.min(100, Math.max(0, Math.round(transparentOpacity)))
       : defaultThemeSettings.windowTransparentOpacity,

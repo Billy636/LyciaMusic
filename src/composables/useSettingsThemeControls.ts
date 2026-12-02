@@ -181,7 +181,6 @@ export function useSettingsThemeControls() {
 
   return {
     theme,
-    setSongMenuOpacity: (value: number) => patchTheme({ songMenuOpacity: value }),
     showCustomModal,
     colorScheme,
     materialMode,

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import './songMenu.css';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, type CSSProperties, type ComponentPublicInstance } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -6,7 +7,6 @@ import { usePlayer } from '../../composables/player';
 import { useHomeNavigation } from '../../composables/useHomeNavigation';
 import { usePlayerViewState } from '../../composables/usePlayerViewState';
 import { useToast } from '../../composables/toast';
-import { useThemeSettings } from '../../composables/useThemeSettings';
 import { useLibraryCollections } from '../../features/collections/useLibraryCollections';
 import { getSongAlbumKey, getSongArtistNavigationNames } from '../../features/library/playerLibraryViewShared';
 import { useSongInfoDialog } from '../../composables/useSongInfoDialog';
@@ -58,8 +58,6 @@ const emit = defineEmits(['close', 'add-to-playlist', 'delete-disk']);
 const route = useRoute();
 const router = useRouter();
 const { showToast } = useToast();
-const { theme } = useThemeSettings();
-const surfaceStyle = computed(() => ({ '--song-menu-opacity': theme.value.songMenuOpacity / 100 }));
 const { playSong, playNext, addSongToQueue, addAlbumToQueueTail, removeSongFromList, openInFinder, currentViewMode } = usePlayer();
 const { removeFromPlaylist } = useLibraryCollections();
 const { filterCondition } = usePlayerViewState();
@@ -464,7 +462,7 @@ const setViewArtistTriggerRef = (element: Element | ComponentPublicInstance | nu
         v-if="visible"
         ref="menuRef"
         class="song-menu-surface fixed z-[9999] min-w-[220px] select-none rounded-[18px] border py-1.5 text-sm"
-        :style="[menuStyle, surfaceStyle]"
+        :style="menuStyle"
         @contextmenu.prevent
       >
         <template v-for="entry in renderEntries" :key="entry.key">
@@ -530,7 +528,7 @@ const setViewArtistTriggerRef = (element: Element | ComponentPublicInstance | nu
         v-if="visible && showArtistSubmenu && hasArtistSubmenu"
         ref="artistSubmenuRef"
         class="song-menu-surface fixed z-[10000] min-w-[200px] max-w-[280px] select-none rounded-[18px] border py-1.5 text-sm"
-        :style="[artistSubmenuStyle, surfaceStyle]"
+        :style="artistSubmenuStyle"
         @contextmenu.prevent
       >
         <div
@@ -547,36 +545,9 @@ const setViewArtistTriggerRef = (element: Element | ComponentPublicInstance | nu
 </template>
 
 <style scoped>
-.song-menu-surface {
-  --song-menu-fill: 255 255 255;
-  --song-menu-hover: rgb(15 23 42 / 7%);
-  color: #1f2937;
-  border-color: rgb(15 23 42 / 15%);
-  background-color: rgb(var(--song-menu-fill) / var(--song-menu-opacity));
-  backdrop-filter: blur(22px);
-  box-shadow: 0 12px 36px rgb(0 0 0 / 20%);
-}
-
-.dark .song-menu-surface {
-  --song-menu-fill: 35 38 44;
-  --song-menu-hover: rgb(255 255 255 / 10%);
-  color: #f1f5f9;
-  border-color: rgb(255 255 255 / 16%);
-}
-
 .song-menu-item {
   margin: 0 0.375rem;
   border-radius: 12px;
-}
-
-.song-menu-item:hover {
-  background: var(--song-menu-hover);
-}
-
-.song-menu-divider {
-  height: 1px;
-  margin: 0.34rem 0.85rem;
-  background: linear-gradient(90deg, rgba(148, 163, 184, 0), rgba(148, 163, 184, 0.34), rgba(148, 163, 184, 0));
 }
 
 .song-menu-pop-enter-active,
