@@ -21,6 +21,7 @@ import SongArtistLinks from '../common/SongArtistLinks.vue';
 import { resolvePlayerDetailEscapeAction } from './playerDetailKeyboard';
 import { usePlayerBackgroundImage } from './usePlayerBackgroundImage';
 import { hideMainWindowToTray } from '../../composables/renderingPower';
+import { isPlayerDetailFullscreen as isFullscreen } from '../../composables/playerDetailFullscreen';
 import { useUiStore } from '../../shared/stores/ui';
 
 const {
@@ -84,7 +85,6 @@ watch([showQueue, showPlaylist, showLyricsPlayerSettingsPanel], (opened, previou
 
 const appWindow = getCurrentWindow();
 
-const isFullscreen = ref(false);
 const wasMaximizedBeforeFullscreen = ref(false);
 const isFullscreenTransitioning = ref(false);
 const immersiveTransition = ref<InstanceType<typeof ImmersiveTransitionOverlay> | null>(null);
