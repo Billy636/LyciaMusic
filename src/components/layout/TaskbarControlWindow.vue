@@ -43,6 +43,27 @@ import type { LyricLine, LyricsStatus } from '../../composables/lyrics/types';
 import { useCoverRotation } from '../player/useCoverRotation';
 import type { Song } from '../../types';
 import TaskbarLyricLine from './TaskbarLyricLine.vue';
+import { buildSquircleMask } from './taskbarSquircle';
+import { resolveCoverRadius, resolveFrameRadius } from '../../features/shape/squircle';
+
+const shell = ref<HTMLElement | null>(null);
+let maskObserver: ResizeObserver | undefined;
+
+onMounted(() => {
+  const element = shell.value;
+  if (!element) return;
+  maskObserver = new ResizeObserver(() => {
+    const { width, height } = element.getBoundingClientRect();
+    if (!width || !height) return;
+    const mask = buildSquircleMask({ width, height, radius: resolveFrameRadius('rounded', height) });
+    element.style.maskImage = mask ? `url("${mask}")` : '';
+    element.style.borderRadius = mask ? '0' : '';
+    element.style.setProperty('--cover-radius', `${resolveCoverRadius('rounded', 32, height)}px`);
+  });
+  maskObserver.observe(element, { box: 'device-pixel-content-box' });
+});
+
+onUnmounted(() => maskObserver?.disconnect());
 
 const appWindow = getCurrentWindow();
 
@@ -379,6 +400,7 @@ onUnmounted(() => {
 
 <template>
   <div
+    ref="shell"
     class="taskbar-player group"
     :class="{ 'is-locked': !canDrag, 'is-dragging': isDragging, 'has-translation': hasTranslation }"
     :style="backgroundStyle"
@@ -536,6 +558,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   border-radius: 12px;
+  mask-size: 100% 100%;
   padding: 0 14px 0 8px;
   overflow: hidden;
   user-select: none;
@@ -581,7 +604,7 @@ onUnmounted(() => {
 .taskbar-cover {
   width: 32px;
   height: 32px;
-  border-radius: 8px;
+  border-radius: var(--cover-radius, 8px);
   overflow: hidden;
   flex-shrink: 0;
   position: relative;
