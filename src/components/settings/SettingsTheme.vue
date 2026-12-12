@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import SettingsNumberControl from './SettingsNumberControl.vue';
 import { computed, ref, useId, watch } from 'vue';
-import { ChevronDown, Minus, Plus, RotateCcw } from 'lucide-vue-next';
+import { ChevronDown } from 'lucide-vue-next';
 import CustomSkinModal from './CustomSkinModal.vue';
 import { useSettingsThemeControls } from '../../composables/useSettingsThemeControls';
 import type { WindowMaterialMode } from '../../composables/windowMaterial';
@@ -343,38 +344,9 @@ const getWindowMaterialHint = (mode: Exclude<WindowMaterialMode, 'none'>) => {
                 <label :for="materialTuningSliderId" class="material-tuning-label text-sm font-medium text-gray-800 dark:text-gray-100">
                   {{ materialTuningTitle }}
                 </label>
-                <div class="material-slider-controls">
-                  <button type="button" class="material-adjust-button app-text-secondary"
-                    :aria-label="`降低${materialTuningTitle}`" :disabled="materialTuningValue === 0"
-                    @click="setMaterialTuningValue(materialTuningValue - 5)">
-                    <Minus :size="16" aria-hidden="true" />
-                  </button>
-                  <input
-                    :id="materialTuningSliderId"
-                    :value="materialTuningValue"
-                    :aria-valuetext="`${materialTuningValue}%`"
-                    type="range"
-                    min="0"
-                    max="100"
-                    step="1"
-                    class="material-slider"
-                    :style="{ '--fill': `${materialTuningValue}%` }"
-                    @input="setMaterialTuningValue(Number(($event.target as HTMLInputElement).value))"
-                  />
-                  <button type="button" class="material-adjust-button app-text-secondary"
-                    :aria-label="`提高${materialTuningTitle}`" :disabled="materialTuningValue === 100"
-                    @click="setMaterialTuningValue(materialTuningValue + 5)">
-                    <Plus :size="16" aria-hidden="true" />
-                  </button>
-                  <output :for="materialTuningSliderId" class="text-right text-sm tabular-nums text-gray-800 dark:text-gray-100">
-                    {{ materialTuningValue }}%
-                  </output>
-                  <button type="button" class="material-adjust-button app-text-secondary"
-                    :aria-label="`恢复默认${materialTuningTitle}`" title="恢复默认" :disabled="materialTuningValue === 50"
-                    @click="setMaterialTuningValue(50)">
-                    <RotateCcw :size="15" aria-hidden="true" />
-                  </button>
-                </div>
+                <SettingsNumberControl class="material-slider-controls" :slider-id="materialTuningSliderId"
+                  :model-value="materialTuningValue" :min="0" :max="100" :button-step="5" unit="%"
+                  :default-value="50" :label="materialTuningTitle" @update:model-value="setMaterialTuningValue" />
               </div>
             </div>
           </div>
@@ -512,64 +484,7 @@ const getWindowMaterialHint = (mode: Exclude<WindowMaterialMode, 'none'>) => {
   border-bottom: 1px solid var(--settings-divider);
 }
 .material-tuning-label { flex: 1 1 160px; }
-.material-slider-controls {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) 32px 46px 32px;
-  align-items: center;
-  gap: 8px;
-  width: min(100%, 420px);
-  min-width: 0;
-}
-.material-adjust-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: color 160ms, background-color 160ms;
-}
-.material-adjust-button:not(:disabled):hover { color: #ec4141; background: rgb(236 65 65 / .08); }
-.material-adjust-button:disabled { cursor: default; opacity: .3; }
-.material-adjust-button:focus-visible { box-shadow: inset 0 0 0 2px rgb(236 65 65 / .65); }
-.material-slider {
-  width: 100%;
-  min-width: 0;
-  height: 24px;
-  appearance: none;
-  background: transparent;
-  cursor: pointer;
-}
-.material-slider::-webkit-slider-runnable-track {
-  height: 5px;
-  border-radius: 999px;
-  background: linear-gradient(to right, #ec4141 var(--fill), rgb(128 128 128 / .2) var(--fill));
-}
-.material-slider::-moz-range-track {
-  height: 5px;
-  border-radius: 999px;
-  background: linear-gradient(to right, #ec4141 var(--fill), rgb(128 128 128 / .2) var(--fill));
-}
-.material-slider::-webkit-slider-thumb {
-  width: 16px;
-  height: 16px;
-  margin-top: -5.5px;
-  border: 0;
-  border-radius: 50%;
-  appearance: none;
-  background: #fff;
-  box-shadow: 0 1px 5px rgb(0 0 0 / .2);
-}
-.material-slider::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
-  border: 0;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 5px rgb(0 0 0 / .2);
-}
-.material-slider:focus-visible { outline: 2px solid #ec4141; outline-offset: 3px; border-radius: 6px; }
+.material-slider-controls { max-width: 420px; }
 @media (prefers-reduced-motion: reduce) {
   .material-expand-enter-active,
   .material-expand-leave-active,

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsNumberControl from './SettingsNumberControl.vue';
 import { emit } from '@tauri-apps/api/event';
 import { Check, ChevronDown, Sun, Moon } from 'lucide-vue-next';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, toRaw } from 'vue';
@@ -76,6 +77,7 @@ const { lyricsSettings, desktopLyricsSettings } = useLyrics();
 
 const previewBgMode = ref<'dark' | 'light'>('dark');
 
+const desktopDefaults = createDefaultDesktopLyricsSettings();
 const localSettings = ref({
   playerFontScale: desktopLyricsSettings.playerFontScale,
   playerLineGap: desktopLyricsSettings.playerLineGap,
@@ -1174,34 +1176,14 @@ onUnmounted(() => {
           <!-- 字号 -->
           <div class="desktop-compact-slider-cell">
             <div class="desktop-compact-label text-gray-700 dark:text-gray-200 shrink-0 text-left">字号</div>
-            <input
-              v-model.number="localSettings.playerFontScale"
-              type="range"
-              min="0.50"
-              max="3.00"
-              step="0.05"
-              aria-label="字号"
-              class="desktop-compact-range-slider"
-            />
-            <span class="desktop-compact-value-label text-right font-mono text-[13px] font-bold text-gray-700 dark:text-gray-200">
-              {{ Math.round(localSettings.playerFontScale * 100) }}%
-            </span>
+            <SettingsNumberControl v-model="localSettings.playerFontScale" :factor="100" unit="%"
+              :min="50" :max="300" :step="5" :default-value="desktopDefaults.playerFontScale" label="字号" />
           </div>
           <!-- 行距 -->
           <div class="desktop-compact-slider-cell">
             <div class="desktop-compact-label text-gray-700 dark:text-gray-200 shrink-0 text-left">行距</div>
-            <input
-              v-model.number="localSettings.playerLineGap"
-              type="range"
-              min="0.50"
-              max="3.00"
-              step="0.05"
-              aria-label="行距"
-              class="desktop-compact-range-slider"
-            />
-            <span class="desktop-compact-value-label text-right font-mono text-[13px] font-bold text-gray-700 dark:text-gray-200">
-              {{ Math.round(localSettings.playerLineGap * 100) }}%
-            </span>
+            <SettingsNumberControl v-model="localSettings.playerLineGap" :factor="100" unit="%"
+              :min="50" :max="300" :step="5" :default-value="desktopDefaults.playerLineGap" label="行距" />
           </div>
         </div>
 
@@ -1211,35 +1193,14 @@ onUnmounted(() => {
           <!-- 文字不透明度 -->
           <div class="desktop-compact-slider-cell">
             <div class="desktop-compact-label text-gray-700 dark:text-gray-200 shrink-0 text-left">不透明度</div>
-            <input
-              v-model.number="localSettings.textOpacity"
-              type="range"
-              min="0.10"
-              max="1.00"
-              step="0.05"
-              aria-label="不透明度"
-              class="desktop-compact-range-slider"
-            />
-            <span class="desktop-compact-value-label text-right font-mono text-[13px] font-bold text-gray-700 dark:text-gray-200">
-              {{ Math.round(localSettings.textOpacity * 100) }}%
-            </span>
+            <SettingsNumberControl v-model="localSettings.textOpacity" :factor="100" unit="%"
+              :min="10" :max="100" :step="5" :default-value="desktopDefaults.textOpacity" label="不透明度" />
           </div>
           <!-- 描边阴影 -->
           <div class="desktop-compact-slider-cell">
             <div class="desktop-compact-label text-gray-700 dark:text-gray-200 shrink-0 text-left">描边阴影</div>
-            <input
-              type="range"
-              min="0"
-              max="100"
-              step="5"
-              :value="localSettings.firstLineTextShadowStrength"
-              @input="setDesktopTextShadowStrength(Number(($event.target as HTMLInputElement).value))"
-              aria-label="描边阴影"
-              class="desktop-compact-range-slider"
-            />
-            <span class="desktop-compact-value-label text-right font-mono text-[13px] font-bold text-gray-700 dark:text-gray-200">
-              {{ localSettings.firstLineTextShadowStrength }}
-            </span>
+            <SettingsNumberControl :model-value="localSettings.firstLineTextShadowStrength" @update:model-value="setDesktopTextShadowStrength"
+              :min="0" :max="100" :step="5" :default-value="desktopDefaults.firstLineTextShadowStrength" label="描边阴影" />
           </div>
         </div>
 
@@ -1296,19 +1257,8 @@ onUnmounted(() => {
         <div class="desktop-compact-row">
           <div class="desktop-compact-slider-cell">
             <div class="desktop-compact-label text-gray-700 dark:text-gray-200 shrink-0 text-left">描边深度</div>
-            <input
-              type="range"
-              min="0"
-              max="100"
-              step="5"
-              :value="localSettings.textStrokeDepth"
-              @input="setDesktopTextStrokeDepth(Number(($event.target as HTMLInputElement).value))"
-              aria-label="描边深度"
-              class="desktop-compact-range-slider"
-            />
-            <span class="desktop-compact-value-label text-right font-mono text-[13px] font-bold text-gray-700 dark:text-gray-200">
-              {{ localSettings.textStrokeDepth }}
-            </span>
+            <SettingsNumberControl :model-value="localSettings.textStrokeDepth" @update:model-value="setDesktopTextStrokeDepth"
+              :min="0" :max="100" :step="5" :default-value="desktopDefaults.textStrokeDepth" label="描边深度" />
           </div>
 
           <div class="desktop-compact-cell flex items-center justify-between">
@@ -2824,7 +2774,7 @@ onUnmounted(() => {
 /* 紧凑控制行：横向二等分，更舒展的列间距 */
 .desktop-compact-row {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
   align-items: center;
   gap: 12px 24px;
   width: 100%;
@@ -2854,7 +2804,7 @@ onUnmounted(() => {
 .desktop-compact-slider-cell {
   flex: 1;
   display: grid;
-  grid-template-columns: 60px minmax(0, 1fr) 46px;
+  grid-template-columns: 60px minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   min-width: 0;
@@ -3051,110 +3001,4 @@ onUnmounted(() => {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-/* ==========================================================================
-   精致极细滑动条样式 (iOS / macOS 风格定制)
-   ========================================================================== */
-
-.desktop-compact-range-slider {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 20px; /* 轨道本体热区高度 20px，保证大鼠标点击命中热区 */
-  background: transparent; /* 容器背景透明 */
-  border: none;
-  outline: none;
-  cursor: pointer;
-  margin: 0;
-  padding: 0;
-}
-
-/* Chrome / Safari / Edge / Tauri Runnable Track 轨道 */
-.desktop-compact-range-slider::-webkit-slider-runnable-track {
-  width: 100%;
-  height: 4px; /* 精致 4px 极细轨道 */
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.1);
-  transition: background 150ms ease;
-}
-
-.dark .desktop-compact-range-slider::-webkit-slider-runnable-track {
-  background: rgba(255, 255, 255, 0.22);
-}
-
-.desktop-compact-range-slider:hover::-webkit-slider-runnable-track {
-  background: rgba(15, 23, 42, 0.16);
-}
-
-.dark .desktop-compact-range-slider:hover::-webkit-slider-runnable-track {
-  background: rgba(255, 255, 255, 0.32);
-}
-
-/* Firefox Runnable Track 轨道 */
-.desktop-compact-range-slider::-moz-range-track {
-  width: 100%;
-  height: 4px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.1);
-  transition: background 150ms ease;
-  border: none;
-}
-
-.dark .desktop-compact-range-slider::-moz-range-track {
-  background: rgba(255, 255, 255, 0.22);
-}
-
-.desktop-compact-range-slider:hover::-moz-range-track {
-  background: rgba(15, 23, 42, 0.16);
-}
-
-.dark .desktop-compact-range-slider:hover::-moz-range-track {
-  background: rgba(255, 255, 255, 0.32);
-}
-
-/* Chrome / Safari / Edge / Tauri Thumb 圆形按钮 (居中) */
-.desktop-compact-range-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 999px;
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.06);
-  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.12), 0 0 1px rgba(15, 23, 42, 0.2);
-  /* 垂直居中于 20px 容器内：14px 按钮，偏移为 (4px-14px)/2 = -5px */
-  margin-top: -5px; 
-  transition: transform 120ms ease, box-shadow 120ms ease;
-}
-
-.desktop-compact-range-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.18);
-  box-shadow: 0 3px 6px rgba(15, 23, 42, 0.16), 0 0 2px rgba(15, 23, 42, 0.24);
-}
-
-.desktop-compact-range-slider::-webkit-slider-thumb:active {
-  transform: scale(1.05);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.14);
-}
-
-/* Firefox Thumb 圆形按钮 (自动居中) */
-.desktop-compact-range-slider::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  border-radius: 999px;
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.06);
-  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.12), 0 0 1px rgba(15, 23, 42, 0.2);
-  transition: transform 120ms ease, box-shadow 120ms ease;
-  box-sizing: border-box;
-}
-
-.desktop-compact-range-slider::-moz-range-thumb:hover {
-  transform: scale(1.18);
-  box-shadow: 0 3px 6px rgba(15, 23, 42, 0.16), 0 0 2px rgba(15, 23, 42, 0.24);
-}
-
-.desktop-compact-range-slider::-moz-range-thumb:active {
-  transform: scale(1.05);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.14);
-}
 </style>

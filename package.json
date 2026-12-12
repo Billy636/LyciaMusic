@@ -46,6 +46,7 @@
     "@tauri-apps/plugin-global-shortcut": "^2.3.1",
     "@tauri-apps/plugin-notification": "^2.3.3",
     "@tauri-apps/plugin-opener": "^2",
+    "figma-squircle": "^1.1.0",
     "jss": "^10.10.0",
     "jss-preset-default": "^10.10.0",
     "lucide-vue-next": "^0.562.0",
