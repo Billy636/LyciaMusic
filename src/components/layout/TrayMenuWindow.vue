@@ -3,7 +3,6 @@ import {
   Check,
   ChevronRight,
   LockOpen,
-  Minimize2,
   Music2,
   PanelBottom,
   Pause,
@@ -41,7 +40,6 @@ const currentSong = ref<Song | null>(null);
 const isPlaying = ref(false);
 const isDarkTheme = ref(true);
 const playMode = ref(0);
-const isMiniMode = ref(false);
 const desktopLyricsLocked = ref(false);
 const showDesktopLyrics = ref(false);
 const showTaskbarPlayer = ref(false);
@@ -233,7 +231,6 @@ onMounted(async () => {
     isPlaying.value = event.payload.isPlaying;
     isDarkTheme.value = event.payload.isDarkTheme;
     playMode.value = event.payload.playMode;
-    isMiniMode.value = event.payload.isMiniMode;
     desktopLyricsLocked.value = event.payload.desktopLyricsLocked;
     showDesktopLyrics.value = event.payload.showDesktopLyrics;
     showTaskbarPlayer.value = event.payload.showTaskbarPlayer;
@@ -329,14 +326,6 @@ onUnmounted(() => {
         </span>
         <span class="row-label">{{ playModeConfig.label }}</span>
         <ChevronRight class="row-chevron" :size="18" :stroke-width="2.2" />
-      </button>
-
-      <button class="menu-row" @mouseenter="closePlayModeMenu" @focus="closePlayModeMenu" @click="sendAction('toggle-mini-player')">
-        <span class="row-icon">
-          <Minimize2 :size="18" :stroke-width="2.15" />
-        </span>
-        <span class="row-label">mini窗口</span>
-        <Check v-if="isMiniMode" class="row-check" :size="16" :stroke-width="2.3" />
       </button>
 
       <div class="menu-divider" />

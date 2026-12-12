@@ -60,14 +60,6 @@ export const createPlayerUiShell = ({
     uiStore.showPlaylist = !uiStore.showPlaylist;
   };
 
-  const toggleMiniPlaylist = () => {
-    uiStore.showMiniPlaylist = !uiStore.showMiniPlaylist;
-  };
-
-  const closeMiniPlaylist = () => {
-    uiStore.showMiniPlaylist = false;
-  };
-
   const handleScan = async () => {
     await addFolder();
   };
@@ -109,8 +101,6 @@ export const createPlayerUiShell = ({
     handleVolumeWheel,
     toggleMute,
     togglePlaylist,
-    toggleMiniPlaylist,
-    closeMiniPlaylist,
     handleScan,
     removeSongFromList,
     toggleAlwaysOnTop,

@@ -141,7 +141,6 @@ commands.allow = [
   "restart_app",
   "open_external_program",
   "refresh_folder_songs",
-  "set_mini_boundary_enabled",
   "set_retain_material_on_unfocus",
   "get_window_material_capabilities",
   "apply_transparent_window",

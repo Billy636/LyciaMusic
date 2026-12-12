@@ -72,6 +72,7 @@ export interface AppSettingsPatch
 
 export interface DeprecatedAppSettingsPatch extends AppSettingsPatch {
   minimizeToTray?: boolean;
+  showMiniPlayerIcon?: boolean;
 }
 
 export const normalizeForegroundStyle = (
@@ -175,7 +176,6 @@ export const defaultAppSettings: AppSettings = {
   shortcuts: createDefaultShortcutSettings(),
   showTaskbarPlayer: false,
   showTaskbarPlayerIcon: true,
-  showMiniPlayerIcon: true,
   taskbarBackgroundOpacity: TASKBAR_PLAYER_DEFAULT_BACKGROUND_OPACITY,
   taskbarWindowWidth: 280,
   taskbarTextColor: '#ffffff',
@@ -347,6 +347,7 @@ export const mergeAppSettings = (
 ): AppSettings => {
   const {
     minimizeToTray: _deprecated,
+    showMiniPlayerIcon: _removedIcon,
     libraryMinDurationSeconds,
     ...rest
   } = patch;
@@ -357,8 +358,6 @@ export const mergeAppSettings = (
     ...rest,
     doubleClickCurrentSongToPause: typeof patch.doubleClickCurrentSongToPause === 'boolean'
       ? patch.doubleClickCurrentSongToPause : base.doubleClickCurrentSongToPause,
-    showMiniPlayerIcon: typeof patch.showMiniPlayerIcon === 'boolean'
-      ? patch.showMiniPlayerIcon : base.showMiniPlayerIcon,
     showSongNotification: typeof (patch.showSongNotification ?? base.showSongNotification) === 'boolean'
       ? (patch.showSongNotification ?? base.showSongNotification) : false,
     ...(patch.footer || base.footer ? { footer: normalizeFooterSettings(patch.footer ?? base.footer) } : {}),

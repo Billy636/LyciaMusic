@@ -9,12 +9,10 @@ export const defaultDominantColors = ['transparent', 'transparent', 'transparent
 export const useUiStore = defineStore('ui', () => {
   const sidebarWidth = ref(SIDEBAR_MIN_WIDTH);
   const showPlaylist = ref(false);
-  const showMiniPlaylist = ref(false);
   const showPlayerDetail = ref(false);
   // Keep the selected detail layout through page changes and player remounts.
   const isPlayerCoverFocused = ref(false);
   const showQueue = ref(false);
-  const isMiniMode = ref(false);
   const showVolumePopover = ref(false);
   const skipNextPageTransition = ref(false);
   const startupCompositionMaskVisible = ref(false);
@@ -29,11 +27,9 @@ export const useUiStore = defineStore('ui', () => {
     sidebarWidth,
     setSidebarWidth,
     showPlaylist,
-    showMiniPlaylist,
     showPlayerDetail,
     isPlayerCoverFocused,
     showQueue,
-    isMiniMode,
     showVolumePopover,
     skipNextPageTransition,
     startupCompositionMaskVisible,

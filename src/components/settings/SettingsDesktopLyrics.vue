@@ -1035,7 +1035,7 @@ onUnmounted(() => {
           <div v-if="showLyricsSyncOffsetPanel" class="desktop-setting-expand">
             <div class="desktop-setting-expand-inner">
               <div class="text-xs text-gray-600 dark:text-white/60">
-                正值让歌词更晚显示，负值让歌词更早显示。用于补偿音频输出延迟，默认值为 0 ms。此设置同时影响播放页、桌面歌词、mini 模式及任务栏歌词。
+                正值让歌词更晚显示，负值让歌词更早显示。用于补偿音频输出延迟，默认值为 0 ms。此设置同时影响播放页、桌面歌词及任务栏歌词。
               </div>
 
               <div class="mt-4 flex flex-col gap-4 md:flex-row md:items-center">

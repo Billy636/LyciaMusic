@@ -57,8 +57,6 @@ describe('player action hooks', () => {
         handleVolumeWheel: vi.fn(),
         toggleMute: vi.fn(),
         togglePlaylist: vi.fn(),
-        toggleMiniPlaylist: vi.fn(),
-        closeMiniPlaylist: vi.fn(),
         handleScan: vi.fn(),
         removeSongFromList: vi.fn(),
       },

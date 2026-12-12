@@ -514,7 +514,7 @@ export type ShortcutActionId =
   | 'nextSong'
   | 'volumeUp'
   | 'volumeDown'
-  | 'toggleMiniMode'
+  | 'toggleTaskbarPlayer'
   | 'toggleFavorite'
   | 'addSongHighlight'
   | 'playSongHighlight'
@@ -568,7 +568,6 @@ export interface AppSettings {
   shortcuts: ShortcutSettings;
   showTaskbarPlayer: boolean;
   showTaskbarPlayerIcon: boolean;
-  showMiniPlayerIcon: boolean;
   taskbarBackgroundOpacity: number;
   taskbarWindowWidth: number;
   taskbarTextColor: string;
