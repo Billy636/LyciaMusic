@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vSwitchHover } from '../../features/songNotification/signals';
 import { invoke } from '@tauri-apps/api/core';
 import { emitTo, listen } from '@tauri-apps/api/event';
 import { availableMonitors, getCurrentWindow, primaryMonitor } from '@tauri-apps/api/window';
@@ -501,7 +502,7 @@ onUnmounted(() => {
       <button
         type="button"
         class="taskbar-control"
-        title="上一首"
+        v-switch-hover="['taskbar', 'previous']" title="上一首"
         aria-label="上一首"
         @mousedown.prevent
         @click.stop="sendAction('prev-song')"
@@ -528,7 +529,7 @@ onUnmounted(() => {
       <button
         type="button"
         class="taskbar-control"
-        title="下一首"
+        v-switch-hover="['taskbar', 'next']" title="下一首"
         aria-label="下一首"
         @mousedown.prevent
         @click.stop="sendAction('next-song')"

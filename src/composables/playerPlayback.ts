@@ -1,3 +1,4 @@
+import type { PlaybackSource } from '../features/songNotification/settings';
 import { storeToRefs } from 'pinia';
 import { watch } from 'vue';
 import type { Song } from '../types';
@@ -9,6 +10,7 @@ import { useCoverCache } from './useCoverCache';
 import { useRenderingPower } from './renderingPower';
 
 interface PlaySongOptions {
+  source?: PlaybackSource;
   updateShuffleHistory?: boolean;
   clearShuffleFuture?: boolean;
   preserveQueue?: boolean;
@@ -108,6 +110,7 @@ export const createPlayerPlayback = ({
   let activePlaybackRequest: number | null = null;
   let failedPlaybackId: number | null = null;
   let finishedPlaybackId: number | null = null;
+  let activeSource: PlaybackSource = 'direct';
   let startedPlaybackId: number | null = null;
   let lastStartedSongPath: string | null | undefined;
   const pendingPlaybackErrors = new Map<number, PlaybackErrorPayload>();
@@ -354,6 +357,7 @@ export const createPlayerPlayback = ({
       const songChanged = lastStartedSongPath !== song.path;
       lastStartedSongPath = song.path;
       if (isPlaying.value && songChanged) {
+        playbackStore.songChangeSource = activeSource;
         playbackStore.songChangeRevision += 1;
       }
     } else if (pendingPlayRequest === playRequestId) {
@@ -504,6 +508,7 @@ export const createPlayerPlayback = ({
       });
       if (requestId !== playRequestId || currentSong.value?.path !== song.path) return;
 
+      activeSource = options.source ?? 'direct';
       currentPlaybackId.value = pId;
       pendingPlayRequest = null;
       const pendingError = pendingPlaybackErrors.get(pId);

@@ -1,3 +1,4 @@
+import type { PlaybackSource } from '../features/songNotification/settings';
 import { storeToRefs } from 'pinia';
 
 import { useLyrics } from './lyrics';
@@ -55,6 +56,7 @@ import {
 } from './libraryRemovalCleanup';
 
 interface PlaySongOptions {
+  source?: PlaybackSource;
   updateShuffleHistory?: boolean;
   clearShuffleFuture?: boolean;
   preserveQueue?: boolean;
@@ -590,8 +592,8 @@ function createPlayerCore() {
   const playerLifecycle = createPlayerLifecycle({
     bootstrapLibrary: () => libraryRuntime.bootstrapLibrary(),
     togglePlay,
-    nextSong,
-    prevSong,
+    nextSong: () => nextSong('keyboard'),
+    prevSong: () => prevSong('keyboard'),
     seekTo: time => playerPlayback.seekTo(time),
     handleAutoNext: () => playbackActions.handleAutoNext(),
     applyLibraryScanBatch,
@@ -875,12 +877,12 @@ function createPlayerCore() {
     return playerPlayback.togglePlay();
   }
 
-  function nextSong() {
-    playerQueue.nextSong();
+  function nextSong(source?: PlaybackSource) {
+    playerQueue.nextSong(source);
   }
 
-  function prevSong() {
-    playerQueue.prevSong();
+  function prevSong(source?: PlaybackSource) {
+    playerQueue.prevSong(source);
   }
 
   function init() {
@@ -924,6 +926,7 @@ function createPlayerCore() {
     playSong,
     pauseSong: playbackActions.pauseSong,
     togglePlay,
+    peekSwitchPath: playerQueue.peekSwitchPath,
     nextSong,
     prevSong,
     seekTo: playbackActions.seekTo,

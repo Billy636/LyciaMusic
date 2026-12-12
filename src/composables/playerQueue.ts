@@ -1,3 +1,4 @@
+import type { PlaybackSource } from '../features/songNotification/settings';
 import { storeToRefs } from 'pinia';
 
 import { playbackApi } from '../services/tauri/playbackApi';
@@ -9,6 +10,7 @@ import type { Song } from '../types';
 import { useLibrarySongResolver } from './useLibrarySongResolver';
 
 interface QueuePlaySongOptions {
+  source?: PlaybackSource;
   updateShuffleHistory?: boolean;
   clearShuffleFuture?: boolean;
   preserveQueue?: boolean;
@@ -153,72 +155,43 @@ export const createPlayerQueue = ({
       .catch(() => {});
   };
 
-  const pickRandomPath = (paths: string[]) => {
-    return shuffleCycle.peekNext(paths, currentSong.value?.path);
-  };
-
-  const nextSong = () => {
-    if (tempQueuePaths.value.length > 0) {
-      const [nextPath, ...remainingPaths] = tempQueuePaths.value;
-      tempQueuePaths.value = remainingPaths;
-      if (nextPath) {
-        playPath(nextPath);
-        return;
-      }
+  // Previews use the same candidate without consuming queue or history entries.
+  const resolveTarget = (direction: 'next' | 'previous') => {
+    const next = direction === 'next';
+    if (next && tempQueuePaths.value[0]) {
+      return { kind: 'temporary', path: tempQueuePaths.value[0] } as const;
     }
-
-    const navigationPaths = getNavigationPaths();
-    if (!navigationPaths.length) return;
-
+    const paths = getNavigationPaths();
+    if (!paths.length) return;
+    const current = currentSong.value?.path;
     if (playMode.value === 2) {
-      while (shuffleFuture.length > 0) {
-        const futurePath = shuffleFuture.pop()!;
-        if (navigationPaths.includes(futurePath)) {
-          playPath(futurePath, { clearShuffleFuture: false });
-          return;
+      const stack = next ? shuffleFuture : shuffleHistory;
+      for (let index = stack.length - 1; index >= 0; index--) {
+        if (paths.includes(stack[index])) {
+          return { kind: 'remembered', path: stack[index], stack, index } as const;
         }
       }
-
-      const randomPath = pickRandomPath(navigationPaths);
-      if (randomPath) {
-        playPath(randomPath);
-      }
-      return;
+      return { kind: 'random', path: shuffleCycle.peekNext(paths, current) } as const;
     }
-
-    let index = navigationPaths.indexOf(currentSong.value?.path ?? '');
-    index = (index + 1) % navigationPaths.length;
-    playPath(navigationPaths[index]);
-    preloadAdjacentSongs(navigationPaths, index);
+    const index = (paths.indexOf(current ?? '') + (next ? 1 : -1) + paths.length) % paths.length;
+    return { kind: 'ordered', path: paths[index], paths, index } as const;
   };
 
-  const prevSong = () => {
-    const navigationPaths = getNavigationPaths();
-    if (!navigationPaths.length) return;
-
-    if (playMode.value === 2) {
-      while (shuffleHistory.length > 0) {
-        const previousPath = shuffleHistory.pop()!;
-        if (navigationPaths.includes(previousPath)) {
-          if (currentSong.value) {
-            pushBounded(shuffleFuture, currentSong.value.path);
-          }
-          playPath(previousPath, { updateShuffleHistory: false, clearShuffleFuture: false });
-          return;
-        }
+  const navigate = (direction: 'next' | 'previous', source?: PlaybackSource) => {
+    const target = resolveTarget(direction);
+    if (!target?.path) return;
+    const options: QueuePlaySongOptions = source ? { source } : {};
+    if (target.kind === 'temporary') tempQueuePaths.value = tempQueuePaths.value.slice(1);
+    if (target.kind === 'remembered') {
+      target.stack.length = target.index;
+      options.clearShuffleFuture = false;
+      if (direction === 'previous') {
+        if (currentSong.value) pushBounded(shuffleFuture, currentSong.value.path);
+        options.updateShuffleHistory = false;
       }
-
-      const randomPath = pickRandomPath(navigationPaths);
-      if (randomPath) {
-        playPath(randomPath);
-      }
-      return;
     }
-
-    let index = navigationPaths.indexOf(currentSong.value?.path ?? '');
-    index = (index - 1 + navigationPaths.length) % navigationPaths.length;
-    playPath(navigationPaths[index]);
-    preloadAdjacentSongs(navigationPaths, index);
+    playPath(target.path, options);
+    if (target.kind === 'ordered') preloadAdjacentSongs(target.paths, target.index);
   };
 
   const clearQueue = async () => {
@@ -286,8 +259,9 @@ export const createPlayerQueue = ({
   return {
     resetShuffleState,
     handleBeforePlay,
-    nextSong,
-    prevSong,
+    peekSwitchPath: (direction: 'next' | 'previous') => resolveTarget(direction)?.path,
+    nextSong: (source?: PlaybackSource) => navigate('next', source),
+    prevSong: (source?: PlaybackSource) => navigate('previous', source),
     clearQueue,
     removeSongFromQueue,
     addSongToQueue,

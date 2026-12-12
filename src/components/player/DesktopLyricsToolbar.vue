@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vSwitchHover } from '../../features/songNotification/signals';
 import type { DesktopLyricsAction } from '../../features/desktopLyrics/shared';
 
 const props = withDefaults(
@@ -54,7 +55,7 @@ function emitAction(action: DesktopLyricsAction) {
 
         <span class="desktop-toolbar-divider" aria-hidden="true"></span>
 
-        <button class="desktop-toolbar-button" title="上一首" @click="emitAction({ type: 'prev-song' })">
+        <button class="desktop-toolbar-button" v-switch-hover="['desktopLyrics', 'previous']" title="上一首" @click="emitAction({ type: 'prev-song' })">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-[16px] w-[16px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
             <path stroke-linecap="round" stroke-linejoin="round" d="M7 6v12" />
             <path stroke-linecap="round" stroke-linejoin="round" d="M17 7 9.5 12 17 17V7Z" />
@@ -74,7 +75,7 @@ function emitAction(action: DesktopLyricsAction) {
           </svg>
         </button>
 
-        <button class="desktop-toolbar-button" title="下一首" @click="emitAction({ type: 'next-song' })">
+        <button class="desktop-toolbar-button" v-switch-hover="['desktopLyrics', 'next']" title="下一首" @click="emitAction({ type: 'next-song' })">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-[16px] w-[16px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
             <path stroke-linecap="round" stroke-linejoin="round" d="M17 6v12" />
             <path stroke-linecap="round" stroke-linejoin="round" d="M7 7l7.5 5L7 17V7Z" />

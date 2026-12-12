@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vSwitchHover } from '../../features/songNotification/signals';
 import {
   Check,
   ChevronRight,
@@ -293,14 +294,14 @@ onUnmounted(() => {
       <div class="menu-divider" />
 
       <section class="transport" aria-label="播放控制" @mouseenter="closePlayModeMenu" @focusin="closePlayModeMenu">
-        <button class="transport-button" title="上一首" @click="sendAction('prev-song', { hide: false })">
+        <button class="transport-button" v-switch-hover="['tray', 'previous']" title="上一首" @click="sendAction('prev-song', { hide: false })">
           <SkipBack :size="22" :stroke-width="2.35" />
         </button>
         <button class="transport-button transport-button--play" title="播放/暂停" @click="sendAction('toggle-play', { hide: false })">
           <Pause v-if="isPlaying" :size="24" :stroke-width="2.5" />
           <Play v-else :size="24" :stroke-width="2.5" />
         </button>
-        <button class="transport-button" title="下一首" @click="sendAction('next-song', { hide: false })">
+        <button class="transport-button" v-switch-hover="['tray', 'next']" title="下一首" @click="sendAction('next-song', { hide: false })">
           <SkipForward :size="22" :stroke-width="2.35" />
         </button>
       </section>

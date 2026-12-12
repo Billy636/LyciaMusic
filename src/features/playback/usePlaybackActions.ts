@@ -1,3 +1,4 @@
+import type { PlaybackSource } from '../songNotification/settings';
 import type { Ref } from 'vue';
 
 import type { Song } from '../../types';
@@ -23,7 +24,7 @@ interface PlayerPlaybackApi {
 interface PlayerQueueApi {
   toggleMode: () => void;
   playNext: (song: Song) => void;
-  nextSong: () => void;
+  nextSong: (source?: PlaybackSource) => void;
   prevSong: () => void;
   clearQueue: () => Promise<unknown>;
   removeSongFromQueue: (song: Song) => void;
@@ -62,7 +63,7 @@ export function usePlaybackActions({
       return;
     }
 
-    getPlayerQueue().nextSong();
+    getPlayerQueue().nextSong('auto');
   };
 
   const handleVolume = (event: Event) => playerUiShell.handleVolume(event);

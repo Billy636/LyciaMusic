@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
-import { Captions, ChevronRight, Copy, PaintRoller, PanelLeft, PanelBottom, PanelBottomDashed, Tags } from 'lucide-vue-next';
+import { BellRing, Captions, ChevronRight, Copy, PaintRoller, PanelLeft, PanelBottom, PanelBottomDashed, Tags } from 'lucide-vue-next';
 import { useRoute } from 'vue-router';
 import {
   PERSONALIZATION_PAGE_LABELS,
@@ -24,6 +24,7 @@ import SettingsToolbox from "../components/settings/SettingsToolbox.vue";
 import SettingsDuplicateSongs from "../components/settings/SettingsDuplicateSongs.vue";
 import SettingsAudioOutput from "../components/settings/SettingsAudioOutput.vue";
 import SettingsFooter from '../components/settings/SettingsFooter.vue';
+import SettingsSongNotification from '../components/settings/SettingsSongNotification.vue';
 import SettingsTaskbarPlayer from '../components/settings/SettingsTaskbarPlayer.vue';
 
 const navigation = useSettingsNavigationStore();
@@ -61,6 +62,7 @@ const personalizationPages = [
   { id: 'sidebar', name: PERSONALIZATION_PAGE_LABELS.sidebar, icon: PanelLeft },
   { id: 'footer', name: PERSONALIZATION_PAGE_LABELS.footer, icon: PanelBottom },
   { id: 'desktopLyrics', name: PERSONALIZATION_PAGE_LABELS.desktopLyrics, icon: Captions },
+  { id: 'songCard', name: PERSONALIZATION_PAGE_LABELS.songCard, icon: BellRing },
   { id: 'taskbarPlayer', name: PERSONALIZATION_PAGE_LABELS.taskbarPlayer, icon: PanelBottomDashed },
 ] satisfies { id: PersonalizationPage; name: string; icon: typeof PaintRoller }[];
 
@@ -190,6 +192,7 @@ watch([activeSection, personalizationPage, toolboxPage], ([section, page, toolPa
               <SettingsSidebar v-else-if="personalizationPage === 'sidebar'" />
               <SettingsFooter v-else-if="personalizationPage === 'footer'" />
               <SettingsDesktopLyrics v-else-if="personalizationPage === 'desktopLyrics'" />
+              <SettingsSongNotification v-else-if="personalizationPage === 'songCard'" />
               <SettingsTaskbarPlayer v-else-if="personalizationPage === 'taskbarPlayer'" />
             </div>
           </Transition>

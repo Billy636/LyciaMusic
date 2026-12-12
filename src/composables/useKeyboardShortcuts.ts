@@ -102,8 +102,8 @@ export function useKeyboardShortcuts() {
       await toggleMainWindowVisibility(mainWindow);
     },
     togglePlay: () => togglePlay(),
-    prevSong: () => prevSong(),
-    nextSong: () => nextSong(),
+    prevSong: () => prevSong('keyboard'),
+    nextSong: () => nextSong('keyboard'),
     volumeUp: () => updateVolume(5),
     volumeDown: () => updateVolume(-5),
     toggleTaskbarPlayer: () => {

@@ -267,9 +267,9 @@ export function useTrayMenuEvents(router: Router) {
     unlistenTrayMenu = await listen<TrayMenuAction>(APP_TRAY_MENU_EVENT, (event) => {
       void (async () => {
         await handleTrayMenuAction(event.payload, {
-          prevSong,
+          prevSong: () => prevSong('tray'),
           togglePlay,
-          nextSong,
+          nextSong: () => nextSong('tray'),
           playMode,
           unlockDesktopLyrics: () => { desktopLyricsSettings.isLocked = false; },
           showDesktopLyrics,

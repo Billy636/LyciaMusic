@@ -572,10 +572,10 @@ export function useTaskbarPlayerBridge() {
         await togglePlay();
         break;
       case 'prev-song':
-        prevSong();
+        prevSong('taskbar');
         break;
       case 'next-song':
-        nextSong();
+        nextSong('taskbar');
         break;
       case 'close':
         settings.value.showTaskbarPlayer = false;

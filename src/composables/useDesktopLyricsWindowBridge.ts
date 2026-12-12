@@ -524,10 +524,10 @@ export function useDesktopLyricsWindowBridge() {
         await togglePlay();
         break;
       case 'prev-song':
-        prevSong();
+        prevSong('desktopLyrics');
         break;
       case 'next-song':
-        nextSong();
+        nextSong('desktopLyrics');
         break;
       case 'adjust-offset': {
         const currentOffset = settingsStore.settings.lyricsSyncOffset;

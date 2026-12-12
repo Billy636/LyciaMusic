@@ -1,3 +1,4 @@
+import { normalizeSongCard } from '../songNotification/settings';
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import {
@@ -153,6 +154,7 @@ export const defaultAppSettings: AppSettings = {
   closeToTray: true,
   showDesktopLyrics: false,
   showSongNotification: false,
+  songCard: normalizeSongCard(),
   showQualityBadges: true,
   showSongComments: true,
   doubleClickCurrentSongToPause: false,
@@ -231,6 +233,7 @@ export const normalizeLibraryMinDurationSeconds = (
 
 export const createDefaultAppSettings = (): AppSettings => ({
   ...defaultAppSettings,
+  songCard: normalizeSongCard(),
   customLyricsFonts: [],
   lyrics: createDefaultLyricsSettings(),
   desktopLyrics: createDefaultDesktopLyricsSettings(),
@@ -358,6 +361,7 @@ export const mergeAppSettings = (
     ...rest,
     doubleClickCurrentSongToPause: typeof patch.doubleClickCurrentSongToPause === 'boolean'
       ? patch.doubleClickCurrentSongToPause : base.doubleClickCurrentSongToPause,
+    songCard: normalizeSongCard(patch.songCard ?? base.songCard),
     showSongNotification: typeof (patch.showSongNotification ?? base.showSongNotification) === 'boolean'
       ? (patch.showSongNotification ?? base.showSongNotification) : false,
     ...(patch.footer || base.footer ? { footer: normalizeFooterSettings(patch.footer ?? base.footer) } : {}),

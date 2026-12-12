@@ -32,6 +32,7 @@ export function usePlaybackController() {
     playSong: playbackDomain.playSong,
     pauseSong: playbackDomain.pauseSong,
     togglePlay: playbackDomain.togglePlay,
+    peekSwitchPath: playbackDomain.peekSwitchPath,
     nextSong: playbackDomain.nextSong,
     prevSong: playbackDomain.prevSong,
     seekTo: playbackDomain.seekTo,

@@ -1,3 +1,4 @@
+import type { SongCardSettings } from '../features/songNotification/settings';
 import type { TaskbarContentMode, TaskbarCoverShape, TaskbarLyricEffect } from '../features/taskbarPlayer/shared';
 import type { PlaylistImportData } from '../features/playlistImport/types';
 
@@ -545,6 +546,7 @@ export interface AppSettings {
   closeToTray: boolean;
   showDesktopLyrics: boolean;
   showSongNotification: boolean;
+  songCard: SongCardSettings;
   showQualityBadges: boolean;
   showSongComments: boolean;
   doubleClickCurrentSongToPause: boolean;
