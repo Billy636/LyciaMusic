@@ -35,11 +35,12 @@ pub use library::{
     get_library_song_path_page_for_all_view, get_library_song_paths_by_album,
     get_library_song_paths_by_artist, get_library_song_paths_by_genre, get_library_song_paths_cached,
     get_library_song_paths_for_all_view, get_library_song_paths_for_folder_view,
-    get_library_songs_by_paths, get_library_songs_cached, remove_library_folder, scan_library,
+    get_library_songs_by_paths, get_library_songs_cached, has_pending_artist_credit_reindex,
+    remove_library_folder, scan_library,
 };
 pub use scanner::{
     get_folder_first_song, parse_audio_files, scan_folder_as_playlists, scan_music_folder,
-    scan_music_folder_paths,
+    scan_music_folder_paths, set_song_artist_credits,
 };
 pub use scan_settings::{get_library_scan_settings, set_library_scan_settings};
 pub use search::{get_search_index_batch, get_search_index_status, upsert_search_index_batch};

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vSwitchHover } from '../../features/songNotification/signals';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue';
 import { useRoute } from 'vue-router';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
@@ -26,7 +27,7 @@ import EqualizerPanel from '../player/EqualizerPanel.vue';
 const {
   currentSong, currentCover, isPlaying, volume, currentTime, playMode, showPlaylist, showPlayerDetail,
   togglePlay, nextSong, prevSong, handleVolume, handleVolumeWheel, toggleMute, toggleMode, togglePlaylist,
-  togglePlayerDetail, seekTo, formatDuration,
+  togglePlayerDetail, closePlayerDetail, seekTo, formatDuration,
 } = usePlaybackController();
 const { isFavorite, toggleFavorite } = useLibraryCollections();
 const { showDesktopLyrics, showLyricsPlayerSettingsPanel } = useLyrics();
@@ -273,9 +274,9 @@ const activateAction = async (id: FooterMovableId, event: MouseEvent, fromMenu =
   }
   closePopup();
   switch (id) {
-    case 'previous': await prevSong(); break;
+    case 'previous': await prevSong('main'); break;
     case 'play': await togglePlay(); break;
-    case 'next': await nextSong(); break;
+    case 'next': await nextSong('main'); break;
     case 'favorite': if (currentSong.value) await toggleFavorite(currentSong.value); break;
     case 'mode': toggleMode(); break;
     case 'queue': togglePlaylist(); break;
@@ -441,9 +442,9 @@ onUnmounted(() => {
         <FooterSongInfo :mode="behavior.info" :width="groups.infoWidth" :song="currentSong" :cover="currentCover" :cover-shape="footer.coverShape[scene]"
           :current-time="currentTimeStr" :total-time="totalTimeStr" :expanded="showPlayerDetail"
           :download-label="isCurrentRemoteDownloadActive ? remoteDownloadText : ''"
-          @toggle="handleOpenDetail" />
+          @toggle="handleOpenDetail" @artist-navigate="closePlayerDetail" />
       </div>
-      <FooterActionButton v-for="item in groups.bar" :id="item.id" :key="item.id" class="footer-free-button"
+      <FooterActionButton v-switch-hover="['main', item.id]" v-for="item in groups.bar" :id="item.id" :key="item.id" class="footer-free-button"
         :style="{ left: `${item.x}px`, width: `${item.width}px`, height: `${item.width}px` }"
         :label="actionLabel(item.id)" :active="actionActive(item.id)" :playing="isPlaying"
         :expanded="item.id === 'more' ? popup === 'more' : undefined" :disabled="actionDisabled(item.id)"
@@ -457,7 +458,7 @@ onUnmounted(() => {
         :aria-label="popup === 'equalizer' ? '均衡器' : popup === 'volume' ? '音量' : '更多底栏操作'"
         @pointerdown.stop @mouseenter="clearVolumeTimer" @mouseleave="popup === 'volume' && volumeLeave()" @wheel="popup === 'volume' && actionWheel('volume', $event)">
         <template v-if="popup === 'more'">
-          <FooterActionButton v-for="item in groups.more" :id="item.id" :key="item.id" menu :playing="isPlaying" :label="actionLabel(item.id)" :active="actionActive(item.id)" :expanded="item.id === 'more' ? popup === 'more' : undefined" :disabled="actionDisabled(item.id)" :play-mode="playMode" :volume="volume" :progress-hidden="isProgressHidden" :pinned="isPinned" @activate="activateAction(item.id, $event, true)" />
+          <FooterActionButton v-switch-hover="['main', item.id]" v-for="item in groups.more" :id="item.id" :key="item.id" menu :playing="isPlaying" :label="actionLabel(item.id)" :active="actionActive(item.id)" :expanded="item.id === 'more' ? popup === 'more' : undefined" :disabled="actionDisabled(item.id)" :play-mode="playMode" :volume="volume" :progress-hidden="isProgressHidden" :pinned="isPinned" @activate="activateAction(item.id, $event, true)" />
           <p v-if="!groups.more.length" class="px-3 py-2 text-sm text-gray-500 dark:text-gray-400">暂无更多操作</p>
         </template>
         <template v-else-if="popup === 'volume'">

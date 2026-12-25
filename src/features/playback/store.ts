@@ -1,3 +1,4 @@
+import type { PlaybackSource } from '../songNotification/settings';
 import { computed, ref, shallowRef } from 'vue';
 import { defineStore } from 'pinia';
 
@@ -26,6 +27,7 @@ export const usePlaybackStore = defineStore('playback', () => {
   const playMode = ref(0);
   const isSongLoaded = ref(false);
   const currentPlaybackId = ref(0);
+  const songChangeSource = ref<PlaybackSource>('direct');
   const songChangeRevision = ref(0);
   const playQueuePaths = shallowRef<string[]>([]);
   const tempQueuePaths = shallowRef<string[]>([]);
@@ -235,6 +237,7 @@ export const usePlaybackStore = defineStore('playback', () => {
     playMode,
     isSongLoaded,
     currentPlaybackId,
+    songChangeSource,
     songChangeRevision,
     playQueue,
     playQueuePaths,

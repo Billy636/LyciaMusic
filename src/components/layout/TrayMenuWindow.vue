@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { vSwitchHover } from '../../features/songNotification/signals';
 import {
   Check,
   ChevronRight,
-  Minimize2,
+  LockOpen,
   Music2,
   PanelBottom,
   Pause,
@@ -27,6 +28,7 @@ import {
   TRAY_MENU_READY_EVENT,
   TRAY_MENU_STATE_EVENT,
   TRAY_MENU_SUBMENU_GAP,
+  TRAY_MENU_SUBMENU_WIDTH,
   TRAY_MENU_WINDOW_HEIGHT,
   TRAY_MENU_WINDOW_WIDTH,
   type TrayMenuAction,
@@ -39,7 +41,7 @@ const currentSong = ref<Song | null>(null);
 const isPlaying = ref(false);
 const isDarkTheme = ref(true);
 const playMode = ref(0);
-const isMiniMode = ref(false);
+const desktopLyricsLocked = ref(false);
 const showDesktopLyrics = ref(false);
 const showTaskbarPlayer = ref(false);
 const isPlayModeMenuOpen = ref(false);
@@ -57,6 +59,17 @@ const shellStyleVars: Record<string, string> = {
   '--tray-shell-height': `${TRAY_MENU_WINDOW_HEIGHT}px`,
   '--tray-panel-width': `${TRAY_MENU_PANEL_WIDTH}px`,
   '--tray-submenu-gap': `${TRAY_MENU_SUBMENU_GAP}px`,
+  '--tray-submenu-width': `${TRAY_MENU_SUBMENU_WIDTH}px`,
+};
+
+const menuScale = ref(1);
+const fitMenuToViewport = () => {
+  // WebView 的 CSS 视口可能因显示缩放或页面缩放而小于原生窗口的逻辑尺寸。
+  menuScale.value = Math.min(
+    1,
+    window.innerWidth / TRAY_MENU_WINDOW_WIDTH,
+    window.innerHeight / TRAY_MENU_WINDOW_HEIGHT,
+  );
 };
 
 // 托盘右键后系统可能拒绝本窗口抢占前台，导致收不到失焦事件；
@@ -202,6 +215,9 @@ const handleKeydown = (event: KeyboardEvent) => {
 };
 
 onMounted(async () => {
+  fitMenuToViewport();
+  window.addEventListener('resize', fitMenuToViewport);
+
   try {
     await appWindow.setBackgroundColor([0, 0, 0, 0]);
   } catch (error) {
@@ -216,7 +232,7 @@ onMounted(async () => {
     isPlaying.value = event.payload.isPlaying;
     isDarkTheme.value = event.payload.isDarkTheme;
     playMode.value = event.payload.playMode;
-    isMiniMode.value = event.payload.isMiniMode;
+    desktopLyricsLocked.value = event.payload.desktopLyricsLocked;
     showDesktopLyrics.value = event.payload.showDesktopLyrics;
     showTaskbarPlayer.value = event.payload.showTaskbarPlayer;
     submenuPlacement.value = event.payload.submenuPlacement;
@@ -247,6 +263,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  window.removeEventListener('resize', fitMenuToViewport);
   window.removeEventListener('keydown', handleKeydown);
   clearFocusFallbackTimer();
   unlistenState?.();
@@ -263,7 +280,7 @@ onUnmounted(() => {
       { 'tray-menu-shell--light': !isDarkTheme },
       `tray-menu-shell--submenu-${submenuPlacement}`,
     ]"
-    :style="shellStyleVars"
+    :style="[shellStyleVars, { zoom: menuScale }]"
     @pointerenter="markShellPointerInside(true)"
     @pointerleave="markShellPointerInside(false)"
     @pointerdown.self="hideWindow"
@@ -277,14 +294,14 @@ onUnmounted(() => {
       <div class="menu-divider" />
 
       <section class="transport" aria-label="播放控制" @mouseenter="closePlayModeMenu" @focusin="closePlayModeMenu">
-        <button class="transport-button" title="上一首" @click="sendAction('prev-song', { hide: false })">
+        <button class="transport-button" v-switch-hover="['tray', 'previous']" title="上一首" @click="sendAction('prev-song', { hide: false })">
           <SkipBack :size="22" :stroke-width="2.35" />
         </button>
         <button class="transport-button transport-button--play" title="播放/暂停" @click="sendAction('toggle-play', { hide: false })">
           <Pause v-if="isPlaying" :size="24" :stroke-width="2.5" />
           <Play v-else :size="24" :stroke-width="2.5" />
         </button>
-        <button class="transport-button" title="下一首" @click="sendAction('next-song', { hide: false })">
+        <button class="transport-button" v-switch-hover="['tray', 'next']" title="下一首" @click="sendAction('next-song', { hide: false })">
           <SkipForward :size="22" :stroke-width="2.35" />
         </button>
       </section>
@@ -312,20 +329,17 @@ onUnmounted(() => {
         <ChevronRight class="row-chevron" :size="18" :stroke-width="2.2" />
       </button>
 
-      <button class="menu-row" @mouseenter="closePlayModeMenu" @focus="closePlayModeMenu" @click="sendAction('toggle-mini-player')">
-        <span class="row-icon">
-          <Minimize2 :size="18" :stroke-width="2.15" />
-        </span>
-        <span class="row-label">mini窗口</span>
-        <Check v-if="isMiniMode" class="row-check" :size="16" :stroke-width="2.3" />
-      </button>
-
       <div class="menu-divider" />
 
       <button class="menu-row" @mouseenter="closePlayModeMenu" @focus="closePlayModeMenu" @click="sendAction('toggle-desktop-lyrics')">
         <span class="row-icon row-icon--text">词</span>
         <span class="row-label">桌面歌词</span>
         <Check v-if="showDesktopLyrics" class="row-check" :size="16" :stroke-width="2.3" />
+      </button>
+
+      <button class="menu-row" :disabled="!desktopLyricsLocked" @mouseenter="closePlayModeMenu" @focus="closePlayModeMenu" @click="sendAction('unlock-desktop-lyrics')">
+        <span class="row-icon"><LockOpen :size="16" /></span>
+        <span class="row-label">解锁桌面歌词</span>
       </button>
 
       <button
@@ -543,6 +557,11 @@ onUnmounted(() => {
   line-height: 1;
 }
 
+.menu-row:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .row-label {
   min-width: 0;
   overflow: hidden;
@@ -569,7 +588,7 @@ onUnmounted(() => {
     + var(--transport-height) + var(--divider-span)
   );
   z-index: 5;
-  width: 132px;
+  width: var(--tray-submenu-width);
   overflow: hidden;
   border-radius: 8px;
   background: var(--panel-bg);

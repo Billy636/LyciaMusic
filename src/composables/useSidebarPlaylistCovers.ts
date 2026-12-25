@@ -43,7 +43,7 @@ export function useSidebarPlaylistCovers({
   const calculatePlaylistCovers = async () => {
     const changes = await Promise.all(
       playlists.value.map(async playlist => {
-        if (playlist.songPaths.length > 0) {
+        if (!playlist.customCoverPath && playlist.songPaths.length > 0) {
           return updateCoverIfChanged(playlist.id, playlist.songPaths[0]);
         }
 
@@ -116,7 +116,7 @@ export function useSidebarPlaylistCovers({
   watch(
     () =>
       playlists.value
-        .map(playlist => `${playlist.id}:${playlist.songPaths[0] ?? ''}:${playlist.songPaths.length}`)
+        .map(playlist => `${playlist.id}:${playlist.customCoverPath ?? ''}:${playlist.songPaths[0] ?? ''}:${playlist.songPaths.length}`)
         .join('|'),
     () => {
       schedulePlaylistCoverRefresh();

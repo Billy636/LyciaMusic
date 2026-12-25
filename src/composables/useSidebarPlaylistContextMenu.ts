@@ -7,8 +7,7 @@ interface UseSidebarPlaylistContextMenuOptions {
   ensurePlaylistSelected: (id: string) => void;
   getSongsFromPlaylist: (id: string) => Song[];
   addSongsToQueue: (songs: Song[]) => void;
-  clearQueue: () => Promise<unknown> | unknown;
-  playSong: (song: Song) => Promise<unknown> | unknown;
+  playPlaylist: (playlist: Playlist) => Promise<void>;
   openHomePlaylist: (playlistId: string) => Promise<unknown> | unknown;
   deletePlaylist: (id: string) => void;
   clearSelection: () => void;
@@ -19,8 +18,7 @@ export function useSidebarPlaylistContextMenu({
   ensurePlaylistSelected,
   getSongsFromPlaylist,
   addSongsToQueue,
-  clearQueue,
-  playSong,
+  playPlaylist,
   openHomePlaylist,
   deletePlaylist,
   clearSelection,
@@ -69,14 +67,9 @@ export function useSidebarPlaylistContextMenu({
       return;
     }
 
-    const songs = getSongsFromPlaylist(targetPlaylist.value.id);
-    if (songs.length > 0) {
-      void clearQueue();
-      void openHomePlaylist(targetPlaylist.value.id);
-      setTimeout(() => {
-        void playSong(songs[0]);
-      }, 50);
-    }
+    const playlist = targetPlaylist.value;
+    void openHomePlaylist(playlist.id);
+    void playPlaylist(playlist);
     showContextMenu.value = false;
   };
 

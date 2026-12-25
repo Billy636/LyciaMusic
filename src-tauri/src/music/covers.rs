@@ -5,7 +5,7 @@ use super::types::{FullCoverImageConcurrencyLimit, ThumbnailImageConcurrencyLimi
 use super::utils::normalize_path;
 use crate::database::DbState;
 use crate::remote::cache::{ensure_cached_path, is_remote_uri};
-use image::{codecs::jpeg::JpegEncoder, DynamicImage, ImageFormat};
+use image::{codecs::jpeg::JpegEncoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use lofty::picture::MimeType;
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -41,6 +41,73 @@ pub fn get_cover_cache_dir(app: &AppHandle) -> PathBuf {
         let _ = fs::create_dir_all(&dir);
     }
     dir
+}
+
+// User-selected artwork lives in a subdirectory that song cache cleanup leaves intact.
+fn playlist_cover_dir(app: &AppHandle) -> PathBuf {
+    get_cover_cache_dir(app).join("playlists")
+}
+
+#[tauri::command]
+pub async fn import_playlist_cover(app: AppHandle, image_path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut reader = ImageReader::open(&image_path)
+            .and_then(|reader| reader.with_guessed_format())
+            .map_err(|e| format!("无法读取封面图片：{e}"))?;
+        if !matches!(
+            reader.format(),
+            Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP)
+        ) {
+            return Err("请选择 JPG、PNG 或 WebP 图片".into());
+        }
+        const MAX_DECODED_BYTES: u64 = 256 * 1024 * 1024;
+        let mut limits = image::Limits::default();
+        limits.max_alloc = Some(MAX_DECODED_BYTES);
+        reader.limits(limits);
+        let mut decoder = reader
+            .into_decoder()
+            .map_err(|e| format!("无法解码封面图片：{e}"))?;
+        if decoder.total_bytes() > MAX_DECODED_BYTES {
+            return Err("图片尺寸过大，请选择较小的图片".into());
+        }
+        let orientation = decoder
+            .orientation()
+            .unwrap_or(image::metadata::Orientation::NoTransforms);
+        let mut image =
+            DynamicImage::from_decoder(decoder).map_err(|e| format!("无法解码封面图片：{e}"))?;
+        if image.width().max(image.height()) > FULL_COVER_EDGE_PX {
+            image = image.thumbnail(FULL_COVER_EDGE_PX, FULL_COVER_EDGE_PX);
+        }
+        image.apply_orientation(orientation);
+
+        let dir = playlist_cover_dir(&app);
+        fs::create_dir_all(&dir).map_err(|e| format!("无法创建歌单封面目录：{e}"))?;
+        let path = dir.join(format!("{}.png", uuid::Uuid::new_v4()));
+        persist_image_atomically(&image, ImageFormat::Png, &path)
+            .ok_or_else(|| "无法保存歌单封面".to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn remove_playlist_cover(app: AppHandle, path: String) -> Result<(), String> {
+    let path = Path::new(&path);
+    let dir = playlist_cover_dir(&app);
+    if path.parent() != Some(dir.as_path())
+        || path.extension().and_then(|ext| ext.to_str()) != Some("png")
+        || path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .and_then(|stem| uuid::Uuid::parse_str(stem).ok())
+            .is_none()
+    {
+        return Err("歌单封面路径无效".into());
+    }
+    match fs::remove_file(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        result => result.map_err(|e| e.to_string()),
+    }
 }
 
 #[tauri::command]

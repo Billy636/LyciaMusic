@@ -2,11 +2,13 @@ use super::super::types::{FolderNode, GeneratedFolder, Song};
 use super::super::utils::{
     descendant_like_patterns, describe_scan_io_error, is_dot_prefixed_path, normalize_path,
 };
-use super::diff::{collect_scan_diff_with_rules, load_db_snapshot_for_folder};
-use super::parser::parse_audio_files_internal;
+use super::diff::{collect_scan_diff_with_rules, load_db_snapshot_for_folder, DbSongSnapshot};
+use super::parser::{album_group_key, enrich_album_groups, parse_audio_files_internal};
 use super::progress::ScanProgressReporter;
-use super::repository::apply_scan_changes;
-use super::ScanOptions;
+use super::repository::{apply_artist_credit_edit, apply_scan_changes};
+use super::{
+    normalize_artist_names, resolve_song_artist_names, ScanOptions, LOCAL_METADATA_WRITE_LOCK,
+};
 use crate::database::DbState;
 use crate::music::scan_settings::load_local_rules;
 use rusqlite::{params, OptionalExtension};
@@ -78,6 +80,9 @@ fn scan_single_directory_with_mode(
     options: ScanOptions,
     result_mode: ScanResultMode,
 ) -> Result<ScanDirectoryOutcome, String> {
+    let _metadata_write = LOCAL_METADATA_WRITE_LOCK
+        .lock()
+        .map_err(|error| error.to_string())?;
     #[cfg(debug_assertions)]
     let start_time = std::time::Instant::now();
 
@@ -258,6 +263,110 @@ fn scan_single_directory_with_mode(
         paths,
         song_count,
     })
+}
+
+#[tauri::command]
+pub async fn set_song_artist_credits(
+    path: String,
+    names: Option<Vec<String>>,
+    db_state: State<'_, DbState>,
+) -> Result<Vec<Song>, String> {
+    let db_conn = db_state.conn.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if crate::remote::cache::is_remote_uri(&path) {
+            return Err("仅支持调整本地曲库中的歌曲".to_string());
+        }
+        let path = normalize_path(&path);
+        let folder = Path::new(&path)
+            .parent()
+            .and_then(Path::to_str)
+            .filter(|folder| !folder.is_empty())
+            .ok_or("歌曲位置无效")?;
+        let names = names.map(|names| normalize_artist_names(names.iter().map(String::as_str)));
+        if names.as_ref().is_some_and(Vec::is_empty) {
+            return Err("请至少填写一个歌手名".to_string());
+        }
+
+        let _metadata_write = LOCAL_METADATA_WRITE_LOCK
+            .lock()
+            .map_err(|error| error.to_string())?;
+        let mut conn = db_conn.lock().map_err(|error| error.to_string())?;
+        let mut snapshot = load_db_snapshot_for_folder(&conn, folder)?;
+        let mut edited = snapshot
+            .remove(&path)
+            .ok_or("请先将歌曲加入本地音乐库")?
+            .song;
+        let rules = load_local_rules(&conn, folder)?;
+        edited.artist_credit_override = names;
+        edited.artist_names =
+            resolve_song_artist_names(&edited, rules.settings.split_unspaced_artist_slash);
+        save_edited_album_groups(&mut conn, snapshot, edited, None)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+pub(crate) fn persist_local_song_edit(
+    conn: &mut rusqlite::Connection,
+    song: &mut Song,
+) -> Result<Vec<Song>, String> {
+    let folder = Path::new(&song.path)
+        .parent()
+        .and_then(Path::to_str)
+        .filter(|folder| !folder.is_empty())
+        .ok_or("歌曲位置无效")?;
+    let rules = load_local_rules(conn, folder)?;
+    if song.id.is_none() {
+        song.artist_names =
+            resolve_song_artist_names(song, rules.settings.split_unspaced_artist_slash);
+        enrich_album_groups(std::slice::from_mut(song));
+        return Ok(Vec::new());
+    }
+    let mut snapshot = load_db_snapshot_for_folder(conn, folder)?;
+    let previous = snapshot
+        .remove(&song.path)
+        .filter(|record| record.song.id == song.id)
+        .ok_or("歌曲位置已变化，请重新打开歌曲信息")?
+        .song;
+    if song.artist == previous.artist {
+        song.artist_credit_override
+            .clone_from(&previous.artist_credit_override);
+    }
+    song.artist_names = resolve_song_artist_names(song, rules.settings.split_unspaced_artist_slash);
+    let mut updates = save_edited_album_groups(conn, snapshot, song.clone(), Some(&previous))?;
+    if let Some(index) = updates.iter().position(|edited| edited.path == song.path) {
+        *song = updates.swap_remove(index);
+    }
+    Ok(updates)
+}
+
+fn save_edited_album_groups(
+    conn: &mut rusqlite::Connection,
+    snapshot: HashMap<String, DbSongSnapshot>,
+    edited: Song,
+    previous: Option<&Song>,
+) -> Result<Vec<Song>, String> {
+    let group = album_group_key(&edited);
+    let previous_group = previous.map(album_group_key);
+    let edited_path = edited.path.clone();
+    let mut songs = snapshot
+        .into_values()
+        .map(|entry| entry.song)
+        .filter(|song| {
+            let key = album_group_key(song);
+            key == group || previous_group.as_ref() == Some(&key)
+        })
+        .collect::<Vec<_>>();
+    songs.push(edited);
+    songs.sort_by(|left, right| left.path.cmp(&right.path));
+    let changed = enrich_album_groups(&mut songs);
+    let updates = songs
+        .into_iter()
+        .zip(changed)
+        .filter_map(|(song, changed)| (changed || song.path == edited_path).then_some(song))
+        .collect::<Vec<_>>();
+    apply_artist_credit_edit(conn, &updates)?;
+    Ok(updates)
 }
 
 #[tauri::command]

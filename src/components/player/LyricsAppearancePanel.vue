@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { open } from '@tauri-apps/plugin-dialog';
-import { AlignLeft, ArrowLeft, ChevronRight, Languages, Move, Palette, Pin, RotateCcw, Sparkles, Timer, Trash2, Type, X } from 'lucide-vue-next';
+import { AlignLeft, ArrowLeft, ChevronRight, Columns2, Languages, Move, Palette, Pin, RotateCcw, Sparkles, Timer, Trash2, Type, X } from 'lucide-vue-next';
 import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue';
 import {
   DEFAULT_LYRICS_BLUR_STRENGTH,
@@ -40,15 +40,17 @@ import { LYRICS_READING_ORDER_OPTIONS, resolveLyricsReadingOrder } from '../../c
 import { usePlayer } from '../../composables/player';
 import { useThemeSettings } from '../../composables/useThemeSettings';
 import { usePlaybackStore } from '../../features/playback/store';
-import { normalizePlayerBackgroundSettings } from '../../features/settings/playerBackground';
+import { normalizePlayerBackgroundSettings, PLAYER_BACKGROUND_MODE_LABELS } from '../../features/settings/playerBackground';
 import { useSettingsStore } from '../../features/settings/store';
 import LyricsAppearanceRange from './LyricsAppearanceRange.vue';
 import LyricsBackgroundControl from './LyricsBackgroundControl.vue';
 import LyricsReadingOrderControl from './LyricsReadingOrderControl.vue';
 import { useLyricsAppearanceDraft, type LyricsAppearanceDraft } from './useLyricsAppearanceDraft';
 import { useLyricsAppearancePopover, type LyricsAppearanceSection } from './useLyricsAppearancePopover';
+import type { usePlayerBackgroundImage } from './usePlayerBackgroundImage';
 import './playerSidePanel.css';
 
+defineProps<{ backgroundImage: ReturnType<typeof usePlayerBackgroundImage> }>();
 const emit = defineEmits<{ preview: [draft: Required<LyricsAppearanceDraft>] }>();
 const { lyricsSettings, showLyricsPlayerSettingsPanel } = useLyrics();
 const { showPlayerDetail } = usePlayer();
@@ -87,7 +89,12 @@ const PLAYER_RENDER_MODE_OPTIONS: Array<{ value: LyricsPlayerRenderMode; label: 
   { value: 'amll', label: 'AMLL' },
   { value: 'light', label: '轻量' },
 ];
+const PAGE_STYLES = [
+  { value: 'original', label: '原版' },
+  { value: 'immersive', label: '沉浸式' },
+] as const;
 const SECTIONS = [
+  { id: 'pageStyle', label: '播放页样式', icon: Columns2 },
   { id: 'layout', label: '排版', icon: AlignLeft },
   { id: 'typography', label: '字体与字号', icon: Type },
   { id: 'position', label: '间距与位置', icon: Move },
@@ -128,7 +135,16 @@ const lyricsSyncOffsetMs = computed({
 const lyricsSyncOffsetLabel = computed(() => (
   `${lyricsSyncOffsetMs.value > 0 ? '+' : ''}${lyricsSyncOffsetMs.value} ms`
 ));
+const backgroundLabel = computed(() => {
+  const { playerBackgroundMode: mode, playerBackgroundPalette: palette } = playerBackground.value;
+  const label = PLAYER_BACKGROUND_MODE_LABELS[mode];
+  if (mode === 'soft' || mode === 'gradient') {
+    return `${label} · ${{ indigo: '靛蓝', rose: '暖霞', teal: '青川', cover: '跟随封面' }[palette]}`;
+  }
+  return label;
+});
 const summaries = computed<Record<LyricsAppearanceSection, string>>(() => ({
+  pageStyle: lyricsSettings.playerPageStyle === 'immersive' ? '沉浸式' : '原版',
   layout: isVerticalWriting.value
     ? `竖排 · ${lyricsSettings.playerVerticalScrollDirection === 'left' ? '向左' : '向右'}` : '横排',
   typography: `${selectedFontLabel.value} · ${Math.round(draft.playerFontScale * 100)}%`,
@@ -136,8 +152,7 @@ const summaries = computed<Record<LyricsAppearanceSection, string>>(() => ({
   subtitles: subtitlesLabel.value,
   effects: `${isVerticalWriting.value ? '竖排' : lyricsSettings.playerRenderMode === 'amll' ? 'AMLL' : '轻量'}${(isVerticalWriting.value || lyricsSettings.playerRenderMode === 'amll') && lyricsSettings.enableBlur ? ` · 模糊 ${Math.round(draft.blurStrength * 100)}%` : ''}`,
   sync: `${lyricsSyncOffsetLabel.value} · 全局`,
-  background: playerBackground.value.playerBackgroundMode === 'original' ? '原背景'
-    : `${playerBackground.value.playerBackgroundMode === 'soft' ? '柔光流动' : '静态渐变'} · ${{ indigo: '靛蓝', rose: '暖霞', teal: '青川', cover: '跟随封面' }[playerBackground.value.playerBackgroundPalette]}`,
+  background: backgroundLabel.value,
 }));
 
 function setPlayerAlignment(value: LyricsPlayerAlignment) {
@@ -303,7 +318,12 @@ onUnmounted(() => {
           <button type="button" class="player-side-panel__icon-button" aria-label="关闭当前选项" @click="closePopover(true)"><X :size="16" /></button>
         </header>
         <div :key="activeSection" class="appearance-popover-scroll appearance-section-content" data-lyrics-popover-scroll :style="popoverScrollStyle">
-          <div v-if="activeSection === 'layout'" class="appearance-controls appearance-layout-controls">
+          <div v-if="activeSection === 'pageStyle'" class="appearance-options" role="group" aria-label="播放页样式">
+            <button v-for="style in PAGE_STYLES" :key="style.value" type="button"
+              :aria-pressed="style.value === (lyricsSettings.playerPageStyle ?? 'original')"
+              @click="lyricsSettings.playerPageStyle = style.value">{{ style.label }}</button>
+          </div>
+          <div v-else-if="activeSection === 'layout'" class="appearance-controls appearance-layout-controls">
             <div class="appearance-control-group">
               <span class="appearance-control-label">排版方向</span>
               <div class="appearance-options" role="group" aria-label="排版方向">
@@ -387,6 +407,10 @@ onUnmounted(() => {
                 <button v-for="option in PLAYER_RENDER_MODE_OPTIONS" :key="option.value" type="button" :aria-pressed="lyricsSettings.playerRenderMode === option.value" @click="setPlayerRenderMode(option.value)">{{ option.label }}</button>
               </div>
             </div>
+            <div class="appearance-switch-row">
+              <span id="lyrics-touch-seek-label" class="appearance-control-label">触屏双击歌词跳转</span>
+              <button type="button" role="switch" aria-labelledby="lyrics-touch-seek-label" :aria-checked="!!lyricsSettings.touchDoubleTapSeek" class="appearance-switch" @click="settingsStore.patchSettings({ lyrics: { touchDoubleTapSeek: !lyricsSettings.touchDoubleTapSeek } })"><span></span></button>
+            </div>
             <div v-if="isVerticalWriting || lyricsSettings.playerRenderMode === 'amll'">
               <div class="appearance-switch-row">
                 <span id="lyrics-blur-label" class="appearance-control-label">歌词模糊效果</span>
@@ -435,9 +459,9 @@ onUnmounted(() => {
               >
             </div>
             <p class="appearance-sync-description">正值让歌词延后，负值让歌词提前。用于补偿音频输出延迟，默认 0 ms。</p>
-            <p class="appearance-sync-description">全局生效：播放页、桌面歌词、mini 模式及任务栏歌词。</p>
+            <p class="appearance-sync-description">全局生效：播放页、桌面歌词及任务栏歌词。</p>
           </div>
-          <LyricsBackgroundControl v-else-if="activeSection === 'background'" />
+          <LyricsBackgroundControl v-else-if="activeSection === 'background'" :background-image="backgroundImage" @edit="pinPopover" />
         </div>
       </section>
     </transition>

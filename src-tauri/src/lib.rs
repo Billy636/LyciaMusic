@@ -52,10 +52,11 @@ use music::{
     get_search_index_batch, get_search_index_status, get_sidebar_folders, get_sidebar_hierarchy,
     get_song_cover, get_song_cover_thumbnail, get_song_detail, get_song_lyrics,
     get_song_lyrics_for_edit, get_song_lyrics_source, get_song_runtime_metadata,
-    is_directory, move_file_to_folder, move_folder_to_folder, move_music_file, parse_audio_files, remove_library_folder,
-    refresh_song_metadata, remove_sidebar_folder, save_artist_avatar, save_song_info, save_song_lyrics,
-    scan_folder_as_playlists, scan_library, scan_music_folder, scan_music_folder_paths, show_in_folder,
-    upsert_search_index_batch,
+    has_pending_artist_credit_reindex, is_directory, move_file_to_folder, move_folder_to_folder,
+    move_music_file, parse_audio_files, refresh_song_metadata, remove_library_folder,
+    remove_sidebar_folder, save_artist_avatar, save_song_info, save_song_lyrics,
+    scan_folder_as_playlists, scan_library, scan_music_folder, scan_music_folder_paths,
+    set_song_artist_credits, show_in_folder, upsert_search_index_batch,
 };
 use player::{
     get_audio_visualizer_samples, get_current_output_device, get_output_devices,
@@ -90,7 +91,7 @@ use toolbox::{
 
 #[cfg(target_os = "windows")]
 use toolbox::{append_webview2_browser_arg, should_disable_gpu_for_startup};
-use window_boundary::{set_mini_boundary_enabled, set_retain_material_on_unfocus};
+use window_boundary::set_retain_material_on_unfocus;
 use window_fullscreen::set_immersive_fullscreen;
 use window_material::{apply_transparent_window, get_window_material_capabilities};
 use window_theme::set_dark_mode_for_window;
@@ -133,7 +134,7 @@ pub fn run() {
             app.handle().plugin(
                 tauri_plugin_window_state::Builder::default()
                     .with_filename(state_path.to_string_lossy())
-                    .with_denylist(&["desktop-lyrics", "mini-player", "taskbar-player", "tray-menu", "song-notification"])
+                    .with_denylist(&["desktop-lyrics", "taskbar-player", "tray-menu", "song-notification"])
                     .build(),
             )?;
             for config in &app.config().app.windows {
@@ -147,6 +148,8 @@ pub fn run() {
             playlist_import::read_playlist_source,
             playlist_import::match_playlist_tracks,
             playlist_import::prepare_playlist_paths,
+            music::covers::import_playlist_cover,
+            music::covers::remove_playlist_cover,
             playlist_import::configure_playlist_files,
             playlist_import::export_playlist_m3u8,
             desktop_lyrics::native_desktop_lyrics_open,
@@ -168,6 +171,7 @@ pub fn run() {
             get_song_lyrics_for_edit,
             save_song_lyrics,
             save_song_info,
+            set_song_artist_credits,
             refresh_song_metadata,
             get_song_detail,
             get_song_runtime_metadata,
@@ -242,6 +246,7 @@ pub fn run() {
             clear_remote_cache,
             list_remote_directory,
             scan_library,
+            has_pending_artist_credit_reindex,
             get_library_hierarchy,
             get_folder_children,
             // Deprecated compatibility commands for legacy sidebar_folders.
@@ -282,7 +287,6 @@ pub fn run() {
             open_external_program,
             file_exists,
             refresh_folder_songs,
-            set_mini_boundary_enabled,
             set_retain_material_on_unfocus,
             get_window_material_capabilities,
             apply_transparent_window,

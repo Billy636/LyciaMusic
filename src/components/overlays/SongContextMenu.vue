@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import './songMenu.css';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, type CSSProperties, type ComponentPublicInstance } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -7,7 +8,7 @@ import { useHomeNavigation } from '../../composables/useHomeNavigation';
 import { usePlayerViewState } from '../../composables/usePlayerViewState';
 import { useToast } from '../../composables/toast';
 import { useLibraryCollections } from '../../features/collections/useLibraryCollections';
-import { getSongAlbumKey, getSongArtistNames } from '../../features/library/playerLibraryViewShared';
+import { getSongAlbumKey, getSongArtistNavigationNames } from '../../features/library/playerLibraryViewShared';
 import { useSongInfoDialog } from '../../composables/useSongInfoDialog';
 import type { Song } from '../../types';
 
@@ -290,33 +291,8 @@ const isMeaningfulMetadataValue = (value: string | undefined) => {
   return normalized !== '' && normalized.toLowerCase() !== 'unknown';
 };
 
-const normalizeArtistOptions = (artists: string[] = []) =>
-  artists
-    .map(name => name.trim())
-    .filter(isMeaningfulMetadataValue)
-    .filter((name, index, list) => list.indexOf(name) === index);
-
-const resolveArtistSubmenuOptions = (song: Song) => {
-  const effectiveArtists = normalizeArtistOptions(song.effective_artist_names);
-  if (effectiveArtists.length > 1) {
-    return effectiveArtists;
-  }
-
-  const artistNames = normalizeArtistOptions(song.artist_names);
-  if (artistNames.length > 1) {
-    return artistNames;
-  }
-
-  return [];
-};
-
-const resolvePrimaryArtistName = (song: Song) =>
-  getSongArtistNames(song)
-    .map(name => name.trim())
-    .find(isMeaningfulMetadataValue) || '';
-
 const artistSubmenuOptions = computed(() =>
-  props.song ? resolveArtistSubmenuOptions(props.song) : [],
+  props.song ? getSongArtistNavigationNames(props.song) : [],
 );
 
 const hasArtistSubmenu = computed(() => artistSubmenuOptions.value.length > 1);
@@ -326,13 +302,6 @@ watch(artistSubmenuOptions, (options) => {
     showArtistSubmenu.value = false;
   }
 });
-
-const hasArtistMetadata = (song: Song) =>
-  Boolean(
-    resolvePrimaryArtistName(song)
-    || song.artist_names.some(isMeaningfulMetadataValue)
-    || song.effective_artist_names.some(isMeaningfulMetadataValue),
-  );
 
 const hasAlbumMetadata = (song: Song) =>
   isMeaningfulMetadataValue(song.album)
@@ -384,11 +353,6 @@ const openArtistSubmenu = () => {
 };
 
 const navigateToArtist = (artistName: string) => {
-  if (!isMeaningfulMetadataValue(artistName)) {
-    showToast('当前歌曲缺少歌手信息', 'info');
-    return;
-  }
-
   void openHomeArtist(artistName);
   emit('close');
 };
@@ -427,7 +391,7 @@ const handleAction = (action: SongMenuAction) => {
 
   switch (action) {
     case 'play':
-      void playSong(props.song);
+      void playSong(props.song, props.isPlaylistView ? { playlistId: filterCondition.value } : undefined);
       break;
     case 'playNext':
       playNext(props.song);
@@ -441,8 +405,9 @@ const handleAction = (action: SongMenuAction) => {
     case 'addToPlaylist':
       emit('add-to-playlist');
       break;
-    case 'viewArtist':
-      if (!hasArtistMetadata(props.song)) {
+    case 'viewArtist': {
+      const [artistName] = artistSubmenuOptions.value;
+      if (!artistName) {
         showToast('当前歌曲缺少歌手信息', 'info');
         break;
       }
@@ -450,8 +415,9 @@ const handleAction = (action: SongMenuAction) => {
         openArtistSubmenu();
         return;
       }
-      navigateToArtist(resolvePrimaryArtistName(props.song));
+      navigateToArtist(artistName);
       return;
+    }
     case 'viewAlbum':
       if (!hasAlbumMetadata(props.song)) {
         showToast('当前歌曲缺少专辑信息', 'info');
@@ -495,7 +461,7 @@ const setViewArtistTriggerRef = (element: Element | ComponentPublicInstance | nu
       <div
         v-if="visible"
         ref="menuRef"
-        class="fixed z-[9999] min-w-[220px] select-none rounded-[18px] border border-white/65 bg-white/78 py-1.5 text-sm text-gray-700 shadow-[0_20px_45px_rgba(15,23,42,0.16),0_6px_18px_rgba(15,23,42,0.08)] backdrop-blur-[22px] supports-[backdrop-filter]:bg-white/72"
+        class="song-menu-surface fixed z-[9999] min-w-[220px] select-none rounded-[18px] border py-1.5 text-sm"
         :style="menuStyle"
         @contextmenu.prevent
       >
@@ -508,13 +474,13 @@ const setViewArtistTriggerRef = (element: Element | ComponentPublicInstance | nu
           <div
             v-else
             class="song-menu-item flex cursor-pointer items-center px-4 py-2.5 transition-colors"
-            :class="entry.danger ? 'text-[#EC4141] hover:text-[#d73a3a]' : ''"
+            :class="entry.danger ? 'text-red-700 dark:text-red-300' : ''"
             :style="{ '--menu-item-delay': `${entry.motionIndex * 14}ms` }"
             :ref="entry.key === 'viewArtist' ? setViewArtistTriggerRef : undefined"
             @mouseenter="handleEntryMouseEnter(entry.key)"
             @click="handleAction(entry.key)"
           >
-            <div class="mr-3 flex h-5 w-5 shrink-0 items-center justify-center text-[#6b778c]">
+            <div class="mr-3 flex h-5 w-5 shrink-0 items-center justify-center">
               <svg
                 xmlns="http://www.w3.org/2000/svg"
                 class="h-5 w-5"
@@ -537,7 +503,7 @@ const setViewArtistTriggerRef = (element: Element | ComponentPublicInstance | nu
             <span class="min-w-0 flex-1 truncate">{{ entry.label }}</span>
             <div
               v-if="entry.key === 'viewArtist' && hasArtistSubmenu"
-              class="ml-3 flex h-4 w-4 shrink-0 items-center justify-center text-[#8b97aa]"
+              class="ml-3 flex h-4 w-4 shrink-0 items-center justify-center"
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -561,7 +527,7 @@ const setViewArtistTriggerRef = (element: Element | ComponentPublicInstance | nu
       <div
         v-if="visible && showArtistSubmenu && hasArtistSubmenu"
         ref="artistSubmenuRef"
-        class="fixed z-[10000] min-w-[200px] max-w-[280px] select-none rounded-[18px] border border-white/65 bg-white/78 py-1.5 text-sm text-gray-700 shadow-[0_20px_45px_rgba(15,23,42,0.16),0_6px_18px_rgba(15,23,42,0.08)] backdrop-blur-[22px] supports-[backdrop-filter]:bg-white/72"
+        class="song-menu-surface fixed z-[10000] min-w-[200px] max-w-[280px] select-none rounded-[18px] border py-1.5 text-sm"
         :style="artistSubmenuStyle"
         @contextmenu.prevent
       >
@@ -582,16 +548,6 @@ const setViewArtistTriggerRef = (element: Element | ComponentPublicInstance | nu
 .song-menu-item {
   margin: 0 0.375rem;
   border-radius: 12px;
-}
-
-.song-menu-item:hover {
-  background: rgba(15, 23, 42, 0.055);
-}
-
-.song-menu-divider {
-  height: 1px;
-  margin: 0.34rem 0.85rem;
-  background: linear-gradient(90deg, rgba(148, 163, 184, 0), rgba(148, 163, 184, 0.34), rgba(148, 163, 184, 0));
 }
 
 .song-menu-pop-enter-active,

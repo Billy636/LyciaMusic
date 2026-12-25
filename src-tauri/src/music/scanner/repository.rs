@@ -185,9 +185,12 @@ fn apply_insert_batch(
                 cue_start_offset,
                 cue_end_offset,
                 comment,
-                genre
+                genre,
+                tagged_artist_names,
+                tagged_album_artist,
+                artist_credit_override
              )
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31)
              ON CONFLICT(path) DO UPDATE SET
                 title = excluded.title,
                 artist = excluded.artist,
@@ -215,7 +218,10 @@ fn apply_insert_batch(
                 cue_start_offset = excluded.cue_start_offset,
                 cue_end_offset = excluded.cue_end_offset,
                 comment = excluded.comment,
-                genre = excluded.genre",
+                genre = excluded.genre,
+                tagged_artist_names = excluded.tagged_artist_names,
+                tagged_album_artist = excluded.tagged_album_artist,
+                artist_credit_override = excluded.artist_credit_override",
             )
             .map_err(|error| error.to_string())?;
 
@@ -254,7 +260,16 @@ fn apply_insert_batch(
                     song.cue_start_offset.map(|v| v as i64),
                     song.cue_end_offset.map(|v| v as i64),
                     &song.comment,
-                    &song.genre
+                    &song.genre,
+                    song.tagged_artist_names
+                        .as_deref()
+                        .map(serialize_string_list)
+                        .transpose()?,
+                    &song.tagged_album_artist,
+                    song.artist_credit_override
+                        .as_deref()
+                        .map(serialize_string_list)
+                        .transpose()?
                 ])
                 .map_err(|error| format!("insert failed for '{}': {}", song.path, error))?;
         }
@@ -319,7 +334,10 @@ fn apply_update_batch(
                  cue_start_offset = ?25,
                  cue_end_offset = ?26,
                  comment = ?27,
-                 genre = ?28
+                 genre = ?28,
+                 tagged_artist_names = ?29,
+                 tagged_album_artist = ?30,
+                 artist_credit_override = ?31
               WHERE path = ?23",
             )
             .map_err(|error| error.to_string())?;
@@ -359,7 +377,16 @@ fn apply_update_batch(
                     song.cue_start_offset.map(|v| v as i64),
                     song.cue_end_offset.map(|v| v as i64),
                     &song.comment,
-                    &song.genre
+                    &song.genre,
+                    song.tagged_artist_names
+                        .as_deref()
+                        .map(serialize_string_list)
+                        .transpose()?,
+                    &song.tagged_album_artist,
+                    song.artist_credit_override
+                        .as_deref()
+                        .map(serialize_string_list)
+                        .transpose()?
                 ])
                 .map_err(|error| format!("update failed for '{}': {}", song.path, error))?;
         }
@@ -400,6 +427,15 @@ fn cleanup_unused_artists(conn: &mut rusqlite::Connection) {
         [],
     )
     .ok();
+}
+
+pub(super) fn apply_artist_credit_edit(
+    conn: &mut rusqlite::Connection,
+    songs: &[Song],
+) -> Result<(), String> {
+    apply_update_batch(conn, songs, &mut HashMap::new())?;
+    cleanup_unused_artists(conn);
+    Ok(())
 }
 
 pub(crate) fn apply_scan_changes(

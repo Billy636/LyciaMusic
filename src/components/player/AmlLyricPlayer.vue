@@ -127,6 +127,8 @@ onMounted(() => {
   syncCoordinateSize();
   player = isVerticalWriting.value ? new VerticalAmlLyricPlayer(stage) : new AdjustableBlurAmlLyricPlayer();
   const element = player.getElement();
+  // AMLL handles touch scrolling and inertia inside its own viewport.
+  element.style.touchAction = 'none';
   element.style.width = '100%';
   element.style.height = '100%';
   stage.appendChild(element);

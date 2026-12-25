@@ -1,3 +1,4 @@
+import { normalizeSongCard } from '../songNotification/settings';
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import {
@@ -72,6 +73,7 @@ export interface AppSettingsPatch
 
 export interface DeprecatedAppSettingsPatch extends AppSettingsPatch {
   minimizeToTray?: boolean;
+  showMiniPlayerIcon?: boolean;
 }
 
 export const normalizeForegroundStyle = (
@@ -134,6 +136,7 @@ export const defaultSidebarSettings: SidebarSettings = {
 export const defaultAudioSettings: AudioSettings = {
   outputMode: 'shared',
   playbackFadeEnabled: true,
+  trackIntervalSeconds: 0,
   volumeBalance: {
     enabled: false,
     gainOffsetDb: 0,
@@ -151,6 +154,7 @@ export const defaultAppSettings: AppSettings = {
   closeToTray: true,
   showDesktopLyrics: false,
   showSongNotification: false,
+  songCard: normalizeSongCard(),
   showQualityBadges: true,
   showSongComments: true,
   doubleClickCurrentSongToPause: false,
@@ -174,7 +178,6 @@ export const defaultAppSettings: AppSettings = {
   shortcuts: createDefaultShortcutSettings(),
   showTaskbarPlayer: false,
   showTaskbarPlayerIcon: true,
-  showMiniPlayerIcon: true,
   taskbarBackgroundOpacity: TASKBAR_PLAYER_DEFAULT_BACKGROUND_OPACITY,
   taskbarWindowWidth: 280,
   taskbarTextColor: '#ffffff',
@@ -230,6 +233,7 @@ export const normalizeLibraryMinDurationSeconds = (
 
 export const createDefaultAppSettings = (): AppSettings => ({
   ...defaultAppSettings,
+  songCard: normalizeSongCard(),
   customLyricsFonts: [],
   lyrics: createDefaultLyricsSettings(),
   desktopLyrics: createDefaultDesktopLyricsSettings(),
@@ -320,6 +324,9 @@ export const mergeAudioSettings = (
   return {
     ...base,
     outputMode: nextOutputMode,
+    trackIntervalSeconds: typeof patch.trackIntervalSeconds === 'number' && Number.isFinite(patch.trackIntervalSeconds)
+      ? Math.min(15, Math.max(0, Math.round(patch.trackIntervalSeconds)))
+      : base.trackIntervalSeconds ?? 0,
     playbackFadeEnabled: typeof patch.playbackFadeEnabled === 'boolean'
       ? patch.playbackFadeEnabled : base.playbackFadeEnabled ?? true,
     volumeBalance: {
@@ -343,6 +350,7 @@ export const mergeAppSettings = (
 ): AppSettings => {
   const {
     minimizeToTray: _deprecated,
+    showMiniPlayerIcon: _removedIcon,
     libraryMinDurationSeconds,
     ...rest
   } = patch;
@@ -353,8 +361,7 @@ export const mergeAppSettings = (
     ...rest,
     doubleClickCurrentSongToPause: typeof patch.doubleClickCurrentSongToPause === 'boolean'
       ? patch.doubleClickCurrentSongToPause : base.doubleClickCurrentSongToPause,
-    showMiniPlayerIcon: typeof patch.showMiniPlayerIcon === 'boolean'
-      ? patch.showMiniPlayerIcon : base.showMiniPlayerIcon,
+    songCard: normalizeSongCard(patch.songCard ?? base.songCard),
     showSongNotification: typeof (patch.showSongNotification ?? base.showSongNotification) === 'boolean'
       ? (patch.showSongNotification ?? base.showSongNotification) : false,
     ...(patch.footer || base.footer ? { footer: normalizeFooterSettings(patch.footer ?? base.footer) } : {}),

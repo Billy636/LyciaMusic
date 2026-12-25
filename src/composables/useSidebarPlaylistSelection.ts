@@ -1,4 +1,4 @@
-import { ref, type Ref } from 'vue';
+import { computed, ref, watch, type Ref } from 'vue';
 
 import type { Playlist } from '../types';
 
@@ -17,6 +17,24 @@ export function useSidebarPlaylistSelection({
 }: UseSidebarPlaylistSelectionOptions) {
   const selectedPlaylistIds = ref<Set<string>>(new Set());
   const lastSelectedPlaylistId = ref<string | null>(null);
+  const shortcutIds = computed(() => playlists.value.map(playlist => playlist.id));
+  const allShortcutsSelected = computed(() =>
+    shortcutIds.value.length > 0 && shortcutIds.value.every(id => selectedPlaylistIds.value.has(id)),
+  );
+
+  watch(shortcutIds, ids => {
+    for (const id of selectedPlaylistIds.value) {
+      if (!ids.includes(id)) selectedPlaylistIds.value.delete(id);
+    }
+    if (lastSelectedPlaylistId.value && !ids.includes(lastSelectedPlaylistId.value)) {
+      lastSelectedPlaylistId.value = null;
+    }
+  });
+
+  const toggleAllShortcuts = () => {
+    selectedPlaylistIds.value = allShortcutsSelected.value ? new Set() : new Set(shortcutIds.value);
+    lastSelectedPlaylistId.value = null;
+  };
 
   const selectSinglePlaylist = (id: string) => {
     selectedPlaylistIds.value.clear();
@@ -63,13 +81,15 @@ export function useSidebarPlaylistSelection({
   };
 
   const handleBackgroundClick = () => {
-    if (currentViewMode.value === 'playlist' && filterCondition.value) {
+    if (currentViewMode.value === 'playlist' && shortcutIds.value.includes(filterCondition.value)) {
       selectSinglePlaylist(filterCondition.value);
     }
   };
 
   return {
     selectedPlaylistIds,
+    allShortcutsSelected,
+    toggleAllShortcuts,
     lastSelectedPlaylistId,
     ensurePlaylistSelected,
     handlePlaylistClick,

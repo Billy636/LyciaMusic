@@ -237,7 +237,7 @@ const handleClearCaches = async () => {
         <div class="p-4 flex items-center justify-between border-b border-[var(--settings-divider)] last:border-0 hover:bg-white/40 dark:hover:bg-white/10 transition-colors">
           <div>
             <div class="text-sm font-medium text-gray-800 dark:text-gray-200">切歌提示</div>
-            <div class="mt-1 text-xs app-text-secondary">切换歌曲时在桌面右下角显示</div>
+            <div class="mt-1 text-xs app-text-secondary">切换歌曲时显示桌面卡片，可在「个性化 → 切歌卡片」中调整</div>
           </div>
           <button
             type="button"

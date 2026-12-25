@@ -340,6 +340,7 @@ fn preparation_consumer(
         None | Some("default") => "default",
         Some("global-background") => "global-background",
         Some("custom-skin-preview") => "custom-skin-preview",
+        Some("player-background") => "player-background",
         Some(_) => return Err("背景图片请求来源无效".to_string()),
     };
     Ok(PreparationConsumer {

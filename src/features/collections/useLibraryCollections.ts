@@ -80,11 +80,11 @@ export function useLibraryCollections() {
     collectionsStore.clearFavorites();
   };
 
-  const addToHistory = async (song: Song) => {
+  const addToHistory = async (song: Song, playlistId?: string) => {
     collectionsStore.addRecentSong(song);
     playerStorage.remove(LEGACY_PLAYER_HISTORY_KEY);
 
-    historyApi.addToHistory(song.path).catch(error => {
+    historyApi.addToHistory(song.path, playlistId).catch(error => {
       console.warn('add_to_history failed:', error);
     });
   };

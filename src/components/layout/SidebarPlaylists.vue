@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useCustomPlaylistCover } from '../../composables/useCustomPlaylistCover';
 
 import type { Playlist } from '../../types';
 
@@ -26,6 +27,7 @@ interface Props {
 }
 
 const props = defineProps<Props>();
+const { getCustomCoverUrl, markCustomCoverFailed } = useCustomPlaylistCover();
 
 const emit = defineEmits<{
   (event: 'update:isOpen', value: boolean): void;
@@ -77,7 +79,7 @@ const getPlaylistCover = (playlistId: string) => {
             :data-playlist-id="list.id"
             :data-playlist-name="list.name"
             :aria-current="activeId === list.id ? 'page' : undefined"
-            class="playlist-drop-target px-3 py-2 mx-2 rounded-md cursor-pointer flex items-center transition-all duration-300 group relative border-t-2 border-transparent border-b-2 select-none active:scale-[0.98] [touch-action:none]"
+            class="playlist-drop-target px-3 py-2 mx-2 rounded-md cursor-pointer flex items-center transition-all duration-300 group relative border-t-2 border-transparent border-b-2 select-none active:scale-[0.98] touch-pan-y"
             :class="[
               selectedPlaylistIds.has(list.id) || activeId === list.id ? 'bg-black/10 dark:bg-white/10 text-black dark:text-white font-medium shadow-sm translate-x-1' : 'hover:bg-black/5 dark:hover:bg-white/5 text-gray-600 dark:text-gray-300 hover:translate-x-1',
               (dragState.active && dragState.type === 'playlist' && dragState.data?.id === list.id) ? 'opacity-50 bg-gray-100 dark:bg-white/5' : '',
@@ -88,7 +90,8 @@ const getPlaylistCover = (playlistId: string) => {
             ]"
           >
             <div class="w-9 h-9 rounded bg-gray-200/50 border border-gray-100/50 shrink-0 overflow-hidden mr-3 flex items-center justify-center transition-transform duration-300 group-hover:scale-110">
-              <img v-if="getPlaylistCover(list.id)" :src="getPlaylistCover(list.id)" class="w-full h-full object-cover" :alt="`${list.name}封面`" draggable="false" />
+              <img v-if="getCustomCoverUrl(list.customCoverPath)" :key="list.customCoverPath" :src="getCustomCoverUrl(list.customCoverPath)" class="w-full h-full object-cover" :alt="`${list.name}封面`" draggable="false" @error="markCustomCoverFailed(list.customCoverPath)" />
+              <img v-else-if="getPlaylistCover(list.id)" :src="getPlaylistCover(list.id)" class="w-full h-full object-cover" :alt="`${list.name}封面`" draggable="false" />
               <svg v-else xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-gray-400 dark:text-white/40" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" /></svg>
             </div>
             <div class="flex-1 min-w-0 flex flex-col justify-center">
@@ -96,6 +99,7 @@ const getPlaylistCover = (playlistId: string) => {
               <span v-if="dragState.active && dragState.type === 'song' && dragState.targetPlaylist?.id === list.id" class="mt-0.5 text-[10px] text-[#EC4141]">松开以添加</span>
               <span v-else class="mt-0.5 text-[10px] app-text-secondary">{{ list.songPaths.length }} 首</span>
             </div>
+            <span data-playlist-drag-handle class="hidden touch-none cursor-grab px-2 text-gray-400 [@media(any-pointer:coarse)]:inline-block" @click.stop title="拖动歌单排序">☰</span>
             <span v-if="dragState.active && dragState.type === 'song' && dragState.targetPlaylist?.id === list.id" class="ml-1 shrink-0 text-lg text-[#EC4141]" aria-hidden="true">＋</span>
             <svg v-if="pinnedIds.includes(list.id)" xmlns="http://www.w3.org/2000/svg" class="ml-1 h-3 w-3 shrink-0 text-[#EC4141]/80" fill="none" viewBox="0 0 24 24" stroke="currentColor" role="img" aria-label="已置顶"><title>已置顶</title><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 9V4l1-1V2H7v1l1 1v5l-2 3v1h12v-1l-2-3M12 13v9" /></svg>
           </li>

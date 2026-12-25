@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { usePlayer } from '../../composables/player';
 import { useLibraryStore } from '../../features/library/store';
+import { useSettings } from '../../features/settings/useSettings';
 import { isRemoteSong } from '../../utils/remoteSong';
 import ModernModal from '../common/ModernModal.vue';
 import { useLibrarySongWindowCache } from '../../composables/useLibrarySongWindowCache';
@@ -15,11 +16,13 @@ const {
   showPlaylist,
   showPlayerDetail,
   togglePlaylist,
+  togglePlay,
   playSong,
   formatDuration,
   clearQueue,
   removeSongFromQueue,
 } = usePlayer();
+const { settings } = useSettings();
 const { libraryDataVersion } = storeToRefs(useLibraryStore());
 const { ensureWindow, getSongAt, clearSongWindowCache } = useLibrarySongWindowCache();
 const { loadSong } = useLibrarySongResolver();
@@ -30,8 +33,23 @@ const scrollTop = ref(0);
 const containerHeight = ref(600);
 const QUEUE_ROW_HEIGHT = 69;
 const QUEUE_OVERSCAN = 10;
+const DOUBLE_CLICK_MS = 260;
+let pendingReplay: ReturnType<typeof setTimeout> | null = null;
+
+const cancelReplay = () => {
+  if (pendingReplay === null) return;
+  clearTimeout(pendingReplay);
+  pendingReplay = null;
+};
+
+watch(
+  [showPlaylist, () => currentSong.value?.path, () => settings.value.doubleClickCurrentSongToPause],
+  cancelReplay,
+  { flush: 'sync' },
+);
 
 const handleClearClick = () => {
+  cancelReplay();
   showClearModal.value = true;
 };
 
@@ -41,6 +59,7 @@ const confirmClear = () => {
 };
 
 const handleRemove = (song: any, e: Event) => {
+  cancelReplay();
   e.stopPropagation();
   removeSongFromQueue(song);
 };
@@ -96,6 +115,23 @@ const handleQueueScroll = (event: Event) => {
 };
 
 const handlePlayPath = async (path: string) => {
+  // Only defer replay of the current track so a double click preserves its position.
+  if (settings.value.doubleClickCurrentSongToPause && currentSong.value?.path === path) {
+    if (pendingReplay !== null) {
+      cancelReplay();
+      return togglePlay();
+    }
+    pendingReplay = setTimeout(() => {
+      pendingReplay = null;
+      const current = currentSong.value;
+      if (showPlaylist.value && current?.path === path) {
+        void playSong(current, { preserveQueue: true });
+      }
+    }, DOUBLE_CLICK_MS);
+    return;
+  }
+
+  cancelReplay();
   const song = await loadSong(path);
   if (song) {
     await playSong(song, { preserveQueue: true });
@@ -161,6 +197,7 @@ onMounted(() => {
   window.addEventListener('mousedown', handleClickOutside);
 });
 onUnmounted(() => {
+  cancelReplay();
   window.removeEventListener('resize', updateContainerHeight);
   window.removeEventListener('keydown', handleQueueKeydown);
   window.removeEventListener('mousedown', handleClickOutside);

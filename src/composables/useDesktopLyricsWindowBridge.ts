@@ -353,12 +353,17 @@ export function useDesktopLyricsWindowBridge() {
       showRomaji: lyricsSettings.showRomaji,
       isAlwaysOnTop: desktopLyricsSettings.isAlwaysOnTop,
       alwaysShowShadowBackground: desktopLyricsSettings.alwaysShowShadowBackground,
+      backgroundShape: desktopLyricsSettings.backgroundShape,
+      backgroundColorMode: desktopLyricsSettings.backgroundColorMode,
+      customBackgroundColor: desktopLyricsSettings.customBackgroundColor,
+      backgroundOpacity: desktopLyricsSettings.backgroundOpacity,
       autoHideWhenFullscreen: desktopLyricsSettings.autoHideWhenFullscreen,
       autoHideWhenPaused: desktopLyricsSettings.autoHideWhenPaused,
       showDoubleLine: desktopLyricsSettings.showDoubleLine,
       overflowMode: desktopLyricsSettings.overflowMode ?? 'scroll',
       enableWordEffect: desktopLyricsSettings.enableWordEffect,
       isLocked: desktopLyricsSettings.isLocked,
+      showUnlockButton: desktopLyricsSettings.showUnlockButton,
       persistLock: desktopLyricsSettings.persistLock,
       colorScheme: desktopLyricsSettings.colorScheme,
       customPlayedColor: desktopLyricsSettings.customPlayedColor,
@@ -523,10 +528,10 @@ export function useDesktopLyricsWindowBridge() {
         await togglePlay();
         break;
       case 'prev-song':
-        prevSong();
+        prevSong('desktopLyrics');
         break;
       case 'next-song':
-        nextSong();
+        nextSong('desktopLyrics');
         break;
       case 'adjust-offset': {
         const currentOffset = settingsStore.settings.lyricsSyncOffset;
@@ -738,12 +743,17 @@ export function useDesktopLyricsWindowBridge() {
       () => lyricsSettings.showRomaji,
       () => desktopLyricsSettings.isAlwaysOnTop,
       () => desktopLyricsSettings.alwaysShowShadowBackground,
+      () => desktopLyricsSettings.backgroundShape,
+      () => desktopLyricsSettings.backgroundColorMode,
+      () => desktopLyricsSettings.customBackgroundColor,
+      () => desktopLyricsSettings.backgroundOpacity,
       () => desktopLyricsSettings.autoHideWhenFullscreen,
       () => desktopLyricsSettings.autoHideWhenPaused,
       () => desktopLyricsSettings.showDoubleLine,
       () => desktopLyricsSettings.overflowMode,
       () => desktopLyricsSettings.enableWordEffect,
       () => desktopLyricsSettings.isLocked,
+      () => desktopLyricsSettings.showUnlockButton,
       () => desktopLyricsSettings.persistLock,
       () => desktopLyricsSettings.centerHorizontally,
       () => desktopLyricsSettings.colorScheme,

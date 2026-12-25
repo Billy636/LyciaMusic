@@ -45,10 +45,8 @@ const makeFavoriteCacheKey = (
 const makeRecentCacheKey = (
   recentSongs: HistoryItem[],
   query: string,
-  sortMode: BackendLocalSortMode,
 ) => [
   'recent',
-  sortMode,
   query,
   serializeHistoryItems(recentSongs),
 ].join('\u0001');
@@ -121,17 +119,15 @@ export function useLibraryCollectionSongPathCache() {
   const loadRecentSongPaths = async ({
     recentSongs,
     query = '',
-    sortMode,
   }: {
     recentSongs: HistoryItem[];
     query?: string;
-    sortMode: BackendLocalSortMode;
   }) => {
     if (recentSongs.length === 0) {
       return [];
     }
 
-    const cacheKey = makeRecentCacheKey(recentSongs, query, sortMode);
+    const cacheKey = makeRecentCacheKey(recentSongs, query);
     return loadWithCache(cacheKey, () =>
       tauriInvoke('get_recent_song_paths_view', {
         recentEntries: recentSongs.map(item => ({
@@ -139,7 +135,6 @@ export function useLibraryCollectionSongPathCache() {
           playedAt: item.playedAt,
         })),
         query,
-        sortMode,
       }),
     );
   };

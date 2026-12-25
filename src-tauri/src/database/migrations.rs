@@ -35,6 +35,16 @@ fn migrate_library_folders(conn: &Connection) -> Result<(), String> {
 
 fn migrate_song_columns(conn: &Connection) -> Result<(), String> {
     let columns = get_table_columns(conn, "songs")?;
+    for column in [
+        "tagged_artist_names",
+        "tagged_album_artist",
+        "artist_credit_override",
+    ] {
+        if !columns.iter().any(|existing| existing == column) {
+            conn.execute(&format!("ALTER TABLE songs ADD COLUMN {column} TEXT"), [])
+                .map_err(|error| error.to_string())?;
+        }
+    }
 
     if !columns.iter().any(|column| column == "bitrate") {
         conn.execute("ALTER TABLE songs ADD COLUMN bitrate INTEGER", [])
@@ -270,6 +280,22 @@ fn normalize_song_added_at(conn: &Connection) -> Result<(), String> {
 
 fn migrate_play_history(conn: &Connection) -> Result<(), String> {
     let columns = get_table_columns(conn, "play_history")?;
+
+    // Older events have no reliable playlist provenance. Leave them unassigned.
+    if !columns.iter().any(|column| column == "source_playlist_id") {
+        conn.execute(
+            "ALTER TABLE play_history ADD COLUMN source_playlist_id TEXT",
+            [],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_recent_playlist
+         ON play_history(source_playlist_id, played_at DESC, id DESC)
+         WHERE event = 'recent' AND source_playlist_id IS NOT NULL",
+        [],
+    )
+    .map_err(|e| e.to_string())?;
 
     if !columns.iter().any(|column| column == "played_seconds") {
         conn.execute(

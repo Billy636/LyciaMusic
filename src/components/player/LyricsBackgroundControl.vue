@@ -1,27 +1,40 @@
 <script setup lang="ts">
-import { computed, useId } from 'vue';
-import { Check } from 'lucide-vue-next';
+import { computed, ref, useId } from 'vue';
+import { Check, ImageIcon } from 'lucide-vue-next';
 import { useThemeSettings } from '../../composables/useThemeSettings';
 import {
   normalizePlayerBackgroundSettings,
+  PLAYER_BACKGROUND_MODE_LABELS,
+  PLAYER_IMAGE_BLUR,
+  PLAYER_IMAGE_BRIGHTNESS,
   type PlayerBackgroundSettings,
 } from '../../features/settings/playerBackground';
+import type { usePlayerBackgroundImage } from './usePlayerBackgroundImage';
+import LyricsAppearanceRange from './LyricsAppearanceRange.vue';
+import CustomSkinModal from '../settings/CustomSkinModal.vue';
 
 type BackgroundMode = PlayerBackgroundSettings['playerBackgroundMode'];
 type BackgroundPalette = PlayerBackgroundSettings['playerBackgroundPalette'];
 
 const { theme, patchTheme } = useThemeSettings();
+const props = defineProps<{ backgroundImage: ReturnType<typeof usePlayerBackgroundImage> }>();
+const emit = defineEmits<{ edit: [] }>();
 const background = computed(() => normalizePlayerBackgroundSettings(theme.value));
-const hasPalette = computed(() => background.value.playerBackgroundMode !== 'original');
-const hasMotion = computed(() => background.value.playerBackgroundMode === 'soft');
+const selectedMode = computed(() => background.value.playerBackgroundMode);
+const imageOptions = computed(() => background.value.playerBackgroundImageOptions);
+const editingImage = ref(false);
+const imageName = computed(() => background.value.playerBackgroundImagePath.split(/[\\/]/).pop());
+const hasPalette = computed(() => selectedMode.value === 'soft' || selectedMode.value === 'gradient');
+const hasMotion = computed(() => selectedMode.value === 'soft');
 const controlId = useId();
 const modeLabelId = `${controlId}-mode`;
 const paletteLabelId = `${controlId}-palette`;
 const motionLabelId = `${controlId}-motion`;
-const modes: readonly { value: BackgroundMode; label: string; description: string }[] = [
-  { value: 'original', label: '原背景', description: '沿用当前播放页效果' },
-  { value: 'soft', label: '柔光流动', description: '柔和光晕，舒缓流动' },
-  { value: 'gradient', label: '静态渐变', description: '安静的双色渐变' },
+const modes: readonly { value: BackgroundMode; description: string }[] = [
+  { value: 'original', description: '沿用当前播放页效果' },
+  { value: 'soft', description: '柔和光晕，舒缓流动' },
+  { value: 'gradient', description: '安静的双色渐变' },
+  { value: 'custom', description: '选择本地图片作为背景' },
 ];
 const palettes: readonly { value: BackgroundPalette; label: string; swatch: string }[] = [
   { value: 'indigo', label: '靛蓝', swatch: 'linear-gradient(135deg, #527b87, #505882, #705578)' },
@@ -31,7 +44,11 @@ const palettes: readonly { value: BackgroundPalette; label: string; swatch: stri
 ];
 
 function setMode(mode: BackgroundMode) {
-  if (mode !== background.value.playerBackgroundMode) patchTheme({ playerBackgroundMode: mode });
+  if (mode === 'custom' && !background.value.playerBackgroundImagePath) {
+    void props.backgroundImage.selectImage();
+  } else if (mode !== selectedMode.value) {
+    patchTheme({ playerBackgroundMode: mode });
+  }
 }
 
 function setPalette(palette: BackgroundPalette) {
@@ -53,22 +70,60 @@ function toggleMotion() {
           :key="mode.value"
           type="button"
           class="appearance-background-mode"
-          :aria-pressed="background.playerBackgroundMode === mode.value"
+          :aria-pressed="selectedMode === mode.value"
+          :disabled="backgroundImage.busy.value"
           @click="setMode(mode.value)"
         >
           <span class="appearance-background-preview" :data-mode="mode.value" aria-hidden="true">
-            <span class="appearance-background-preview-cover"></span>
-            <span class="appearance-background-preview-lines"><i></i><i></i><i></i></span>
+            <template v-if="mode.value === 'custom'">
+              <img v-if="backgroundImage.src.value" :src="backgroundImage.src.value" alt="" draggable="false" />
+              <ImageIcon v-else :size="18" :stroke-width="1.5" />
+            </template>
+            <template v-else>
+              <span class="appearance-background-preview-cover"></span>
+              <span class="appearance-background-preview-lines"><i></i><i></i><i></i></span>
+            </template>
           </span>
           <span class="appearance-background-mode-copy">
-            <span class="appearance-background-mode-label">{{ mode.label }}</span>
-            <span class="appearance-background-mode-description">{{ mode.description }}</span>
+            <span class="appearance-background-mode-label">{{ PLAYER_BACKGROUND_MODE_LABELS[mode.value] }}</span>
+            <span class="appearance-background-mode-description" :title="mode.value === 'custom' ? imageName : undefined">
+              {{ (mode.value === 'custom' && imageName) || mode.description }}
+            </span>
           </span>
           <span class="appearance-background-check" aria-hidden="true">
-            <Check v-if="background.playerBackgroundMode === mode.value" :size="14" />
+            <Check v-if="selectedMode === mode.value" :size="14" />
           </span>
         </button>
       </div>
+      <button
+        v-if="selectedMode === 'custom'"
+        type="button"
+        class="appearance-background-change"
+        :disabled="backgroundImage.busy.value"
+        @click="emit('edit'); editingImage = true"
+      >
+        编辑或更换图片
+      </button>
+      <p v-if="backgroundImage.busy.value" class="appearance-background-status" role="status">正在选择或加载图片…</p>
+      <p v-else-if="backgroundImage.error.value" class="appearance-background-status appearance-background-error" role="alert">
+        {{ backgroundImage.error.value }}
+      </p>
+    </div>
+
+    <div v-if="selectedMode === 'custom'" class="appearance-control-group appearance-control-group--divided">
+      <LyricsAppearanceRange
+        label="模糊度"
+        format="pixels"
+        v-bind="PLAYER_IMAGE_BLUR"
+        :model-value="imageOptions.blur"
+        @update:model-value="patchTheme({ playerBackgroundImageOptions: { ...imageOptions, blur: $event } })"
+      />
+      <LyricsAppearanceRange
+        label="背景亮度"
+        v-bind="PLAYER_IMAGE_BRIGHTNESS"
+        :model-value="imageOptions.opacity"
+        @update:model-value="patchTheme({ playerBackgroundImageOptions: { ...imageOptions, opacity: $event } })"
+      />
     </div>
 
     <Transition name="appearance-background-reveal">
@@ -116,6 +171,7 @@ function toggleMotion() {
       </div>
     </Transition>
   </section>
+  <CustomSkinModal v-if="editingImage" target="player" @close="editingImage = false" />
 </template>
 
 <style scoped>
@@ -125,19 +181,24 @@ function toggleMotion() {
 .appearance-control-label { color: rgb(255 255 255 / 82%); font-size: 13px; font-weight: 500; }
 .appearance-background-modes { display: flex; flex-direction: column; gap: 6px; }
 .appearance-background-mode,
-.appearance-background-palette { display: flex; min-width: 0; align-items: center; border: 1px solid rgb(255 255 255 / 10%); border-radius: 12px; background: rgb(255 255 255 / 3%); color: rgb(255 255 255 / 55%); text-align: left; transition: color 160ms, background-color 160ms, border-color 160ms; }
+.appearance-background-palette,
+.appearance-background-change { display: flex; min-width: 0; align-items: center; border: 1px solid rgb(255 255 255 / 10%); border-radius: 12px; background: rgb(255 255 255 / 3%); color: rgb(255 255 255 / 55%); text-align: left; transition: color 160ms, background-color 160ms, border-color 160ms; }
 .appearance-background-mode { min-height: 62px; gap: 10px; padding: 8px 10px; }
 .appearance-background-mode:hover,
-.appearance-background-palette:hover { background: rgb(255 255 255 / 7%); color: white; }
+.appearance-background-palette:hover,
+.appearance-background-change:hover:not(:disabled) { background: rgb(255 255 255 / 7%); color: white; }
 .appearance-background-mode[aria-pressed="true"],
 .appearance-background-palette[aria-pressed="true"] { border-color: rgb(255 255 255 / 22%); background: rgb(255 255 255 / 13%); color: white; }
 .appearance-background-mode-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; }
 .appearance-background-mode-label { font-size: 12px; font-weight: 500; }
 .appearance-background-mode-description { color: rgb(255 255 255 / 45%); font-size: 10px; line-height: 1.4; }
+.appearance-background-mode-description[title] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .appearance-background-check { display: flex; width: 14px; flex-shrink: 0; align-items: center; justify-content: center; color: rgb(255 255 255 / 90%); }
 .appearance-background-preview { position: relative; display: block; width: 64px; height: 42px; flex-shrink: 0; overflow: hidden; border: 1px solid rgb(255 255 255 / 10%); border-radius: 7px; background: radial-gradient(ellipse at 15% 20%, #7393a4, transparent 68%), radial-gradient(ellipse at 82% 85%, #655a8b, transparent 75%), #34485f; }
 .appearance-background-preview[data-mode="original"] { background: radial-gradient(ellipse at 15% 22%, #9b887b, transparent 70%), radial-gradient(ellipse at 80% 80%, #777378, transparent 70%), #38414d; }
 .appearance-background-preview[data-mode="gradient"] { background: linear-gradient(125deg, #5f7991, #414768 55%, #38324d); }
+.appearance-background-preview[data-mode="custom"] { display: grid; place-items: center; background: rgb(255 255 255 / 8%); color: rgb(255 255 255 / 70%); }
+.appearance-background-preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .appearance-background-preview-cover { position: absolute; top: 12px; left: 8px; width: 17px; height: 18px; border-radius: 3px; background: linear-gradient(145deg, #dcd3c4, #a9b8b2); box-shadow: 0 2px 5px rgb(0 0 0 / 15%); }
 .appearance-background-preview-lines { position: absolute; top: 14px; left: 33px; right: 7px; display: grid; gap: 4px; }
 .appearance-background-preview-lines i { height: 2px; border-radius: 2px; background: rgb(255 255 255 / 40%); }
@@ -147,6 +208,10 @@ function toggleMotion() {
 .appearance-background-palette { min-height: 40px; gap: 7px; padding: 7px 9px; font-size: 11px; }
 .appearance-background-palette > span:nth-child(2) { flex: 1; white-space: nowrap; }
 .appearance-background-swatch { width: 22px; height: 22px; flex-shrink: 0; border: 1px solid rgb(255 255 255 / 15%); border-radius: 50%; }
+.appearance-background-change { justify-content: center; min-height: 40px; padding: 7px 9px; font-size: 12px; }
+.appearance-background-mode:disabled, .appearance-background-change:disabled { cursor: wait; }
+.appearance-background-status { color: rgb(255 255 255 / 62%); font-size: 11px; line-height: 1.5; }
+.appearance-background-error { color: #fecaca; }
 .appearance-background-reveal { display: grid; grid-template-rows: 1fr; opacity: 1; }
 .appearance-background-reveal-content { min-height: 0; overflow: hidden; }
 .appearance-background-reveal-enter-active,
@@ -161,14 +226,16 @@ function toggleMotion() {
 .appearance-switch[aria-checked="true"] .appearance-switch-track > span { transform: translateX(14px); }
 .appearance-background-mode:focus-visible,
 .appearance-background-palette:focus-visible,
+.appearance-background-change:focus-visible,
 .appearance-switch:focus-visible { outline: 2px solid rgb(255 255 255 / 70%); outline-offset: -2px; }
 @media (pointer: coarse) {
-  .appearance-background-palette { min-height: 44px; }
+  .appearance-background-palette, .appearance-background-change { min-height: 44px; }
   .appearance-switch { width: 44px; height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .appearance-background-mode,
   .appearance-background-palette,
+  .appearance-background-change,
   .appearance-switch-track,
   .appearance-switch-track > span,
   .appearance-background-reveal-enter-active,

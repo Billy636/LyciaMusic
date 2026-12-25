@@ -162,6 +162,14 @@ onScopeDispose(() => { browseGeneration++; });
           <p v-if="!validFormats" class="scan-error" role="alert">{{ cueAvailable ? '请至少选择一种音频格式，CUE 需搭配对应的音源格式' : '请至少选择一种音频格式' }}</p>
         </fieldset>
 
+        <label v-if="source.kind === 'local'" class="flex items-start gap-2 py-2 text-sm">
+          <input type="checkbox" class="mt-0.5 accent-[#EC4141]" :checked="modelValue.splitUnspacedArtistSlash" :disabled="disabled"
+            @change="patch({ splitUnspacedArtistSlash: ($event.target as HTMLInputElement).checked })">
+          <span>兼容无空格斜杠分隔的歌手
+            <small class="block opacity-70">开启后，王力宏/章子怡会拆成两位。AC/DC 这类名称可在歌曲信息里纠正。</small>
+          </span>
+        </label>
+
         <div class="scan-directory-heading"><span>排除的文件夹</span><button type="button" class="scan-add-directory" :disabled="disabled" @click="chooseDirectory"><Plus :size="14" aria-hidden="true" />添加文件夹</button></div>
         <div class="scan-directory-list">
           <div v-for="directory in modelValue.excludedDirectories" :key="directory" class="scan-directory-row"><Folder :size="17" aria-hidden="true" /><span :title="directory">{{ directory.replace(/\/$/, '') }}/</span><button type="button" :disabled="disabled" :aria-label="`移除 ${directory} 的排除规则`" @click="patch({ excludedDirectories: modelValue.excludedDirectories.filter(value => value !== directory) })"><X :size="16" aria-hidden="true" /></button></div>

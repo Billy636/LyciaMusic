@@ -34,7 +34,13 @@ const sortOptions: Array<{ value: AlbumSortMode; label: string }> = [
   { value: 'count_asc', label: '歌曲最少' },
 ];
 const currentSortLabel = computed(() => sortOptions.find(option => option.value === albumSortMode.value)?.label);
-const isNameSort = computed(() => albumSortMode.value === 'name' || albumSortMode.value === 'name_desc');
+const albumGroupField = computed(() => {
+  switch (albumSortMode.value) {
+    case 'name': case 'name_desc': return 'name';
+    case 'artist': case 'artist_desc': return 'artist';
+    default: return null;
+  }
+});
 const containerRef = ref<HTMLElement | null>(null);
 const containerScrollTop = ref(0);
 const containerHeight = ref(720);
@@ -195,8 +201,11 @@ const albumSections = computed(() => {
     items: Array<{ album: AlbumListItem }>;
   }> = [];
 
+  const field = albumGroupField.value;
+  if (!field) return sections;
+
   filteredAlbumList.value.forEach((album) => {
-    const key = getAlphabetIndexKey(album.name);
+    const key = getAlphabetIndexKey(album[field]);
     const lastSection = sections[sections.length - 1];
 
     if (!lastSection || lastSection.key !== key) {
@@ -301,7 +310,7 @@ const groupedAlbumVirtualState = computed(() => {
 });
 
 const stickyAlbumHeader = computed(() => {
-  if (!isNameSort.value) {
+  if (!albumGroupField.value) {
     return null;
   }
 
@@ -367,7 +376,7 @@ const flatAlbumVirtualState = computed(() => {
 });
 
 const visibleAlbumCoverPaths = computed(() => {
-  if (isNameSort.value) {
+  if (albumGroupField.value) {
     return groupedAlbumVirtualState.value.rows.flatMap((row) => {
       if (row.type !== 'items') {
         return [];
@@ -560,7 +569,6 @@ onUnmounted(() => {
                 <svg v-if="albumSortMode === option.value" aria-hidden="true" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>
               </button>
             </div>
-            <p class="px-4 pt-2 pb-3 border-t border-gray-100 dark:border-white/10 text-xs leading-relaxed text-gray-500 dark:text-gray-400">艺人排序：按专辑所属艺人的名字排列，同一艺人的专辑放在一起。</p>
           </div>
         </div>
       </div>
@@ -582,7 +590,7 @@ onUnmounted(() => {
       </div>
     </header>
 
-    <section ref="containerRef" class="albums-scroll-container flex-1 overflow-y-auto px-4 pb-4 pt-2 md:px-6 md:pb-6 md:pt-3 lg:px-8 lg:pb-8 lg:pt-3 custom-scrollbar relative z-0" @scroll="handleContainerScroll">
+    <section ref="containerRef" class="touch-pan-y overscroll-y-contain albums-scroll-container flex-1 overflow-y-auto px-4 pb-4 pt-2 md:px-6 md:pb-6 md:pt-3 lg:px-8 lg:pb-8 lg:pt-3 custom-scrollbar relative z-0" @scroll="handleContainerScroll">
       <div
         v-if="stickyAlbumHeader"
         class="pointer-events-none sticky top-0 z-20"
@@ -601,7 +609,7 @@ onUnmounted(() => {
 
       <Transition name="search-refresh">
       <div
-        v-if="isNameSort"
+        v-if="albumGroupField"
         :key="`album-grouped-${searchQuery.trim()}`"
         :style="{ paddingTop: groupedAlbumVirtualState.paddingTop, paddingBottom: groupedAlbumVirtualState.paddingBottom }"
       >

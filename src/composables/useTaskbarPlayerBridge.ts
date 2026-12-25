@@ -11,7 +11,7 @@ import { usePlayer } from './player';
 import { useLyrics } from './lyrics';
 import { useThemeSettings } from './useThemeSettings';
 import { toggleMainWindowVisibility } from './mainWindowVisibility';
-import { APP_SHOW_MAIN_EVENT } from '../features/miniPlayer/shared';
+import { isPlayerDetailFullscreen } from './playerDetailFullscreen';
 import { useSettings } from '../features/settings/useSettings';
 import { createTaskbarPlaybackClockTracker } from '../features/taskbarPlayer/lyrics';
 import {
@@ -312,7 +312,6 @@ export function useTaskbarPlayerBridge() {
     currentSong,
     currentTime,
     isPlaying,
-    isMiniMode,
     togglePlay,
     prevSong,
     nextSong,
@@ -324,6 +323,8 @@ export function useTaskbarPlayerBridge() {
   const isTaskbarPlayerVisible = ref(false);
   const unlisteners: Array<() => void> = [];
   let checkTimer: number | null = null;
+  let checkingVisibility = false;
+  let pendingVisibilityCheck = false;
   let lastGeometryFallbackAt = 0;
   let isMainWindowClosing = false;
   let updateSequence = 0;
@@ -429,25 +430,14 @@ export function useTaskbarPlayerBridge() {
   const openTaskbarPlayerWindow = async () => {
     const targetWindow = await ensureTaskbarPlayerWindow();
     await waitForTaskbarPlayerReady();
-    
-    // 对齐最新几何坐标并置顶
-    await stabilizeTaskbarWindowGeometry(targetWindow);
+    if (!settings.value.showTaskbarPlayer) return;
 
-    await emitStateToTaskbarPlayer();
-    await emitTo(TASKBAR_PLAYER_WINDOW_LABEL, TASKBAR_PLAYER_VISIBILITY_EVENT, { visible: true });
-    await targetWindow.show();
-    // Install immediately after showing so Shell interactions are guarded while
-    // geometry and lyric state finish synchronizing.
+    // The guard skips hidden windows and is ready when the player first appears.
     await invoke<boolean>('install_taskbar_zorder_guard').then((installed) => {
       if (!installed) console.warn('Taskbar player z-order guard could not find its window.');
     }).catch((err) => {
       console.warn('Failed to install taskbar z-order guard:', err);
     });
-    await stabilizeTaskbarWindowGeometry(targetWindow);
-    lastGeometryFallbackAt = Date.now();
-    isTaskbarPlayerVisible.value = true;
-    // Lyrics may have finished loading during the initial state/show handshake.
-    await emitStateToTaskbarPlayer();
 
     // Tauri 2 官方 API 缩放更改监听绑定
     if (unlistenScaleChange) {
@@ -461,8 +451,9 @@ export function useTaskbarPlayerBridge() {
       return null;
     });
 
-    // 启动全屏防遮挡及秒级位置自愈轮询
-    startCheckLoop();
+    if (!settings.value.showTaskbarPlayer || checkTimer !== null) return;
+    checkTimer = window.setInterval(checkTaskbarPlayerVisibility, TASKBAR_FULLSCREEN_CHECK_INTERVAL_MS);
+    await checkTaskbarPlayerVisibility();
   };
 
   const destroyTaskbarPlayerWindow = async () => {
@@ -502,32 +493,49 @@ export function useTaskbarPlayerBridge() {
     }
   };
 
-  // 全屏切换保持秒级响应；较重的托盘几何查询只做低频兜底，DPI 变化仍由事件立即处理。
-  const startCheckLoop = () => {
-    if (checkTimer) return;
+  const checkTaskbarPlayerVisibility = async () => {
+    if (checkTimer === null) return;
+    pendingVisibilityCheck = true;
+    if (checkingVisibility) return;
 
-    checkTimer = window.setInterval(async () => {
-      const targetWindow = await getTaskbarPlayerWindow();
-      if (!targetWindow || !settings.value.showTaskbarPlayer) return;
+    checkingVisibility = true;
+    try {
+      while (pendingVisibilityCheck && checkTimer !== null && settings.value.showTaskbarPlayer) {
+        pendingVisibilityCheck = false;
+        const timer = checkTimer;
+        const isActive = () => checkTimer === timer && settings.value.showTaskbarPlayer;
 
-      try {
-        const state = await invoke<{ isFullscreen: boolean }>('get_foreground_fullscreen_state');
-        if (state.isFullscreen) {
-          if (isTaskbarPlayerVisible.value) {
-            await emitTo(TASKBAR_PLAYER_WINDOW_LABEL, TASKBAR_PLAYER_VISIBILITY_EVENT, { visible: false });
-            await targetWindow.hide();
-            isTaskbarPlayerVisible.value = false;
-            cancelPlaybackSync();
-          }
-        } else {
-          if (!isTaskbarPlayerVisible.value) {
-            // 对齐一次坐标并显示
+        try {
+          const targetWindow = await getTaskbarPlayerWindow();
+          if (!targetWindow || !isActive()) continue;
+
+          // The foreground check deliberately excludes LyciaMusic's own windows.
+          const foreground = isPlayerDetailFullscreen.value ? null
+            : await invoke<{ isFullscreen: boolean }>('get_foreground_fullscreen_state');
+          if (!isActive()) continue;
+
+          if (isPlayerDetailFullscreen.value || foreground?.isFullscreen) {
+            if (isTaskbarPlayerVisible.value) {
+              await targetWindow.hide();
+              if (!isActive()) continue;
+              isTaskbarPlayerVisible.value = false;
+              cancelPlaybackSync();
+              await emitTo(TASKBAR_PLAYER_WINDOW_LABEL, TASKBAR_PLAYER_VISIBILITY_EVENT, { visible: false });
+            }
+          } else if (!isTaskbarPlayerVisible.value) {
             await stabilizeTaskbarWindowGeometry(targetWindow);
             await emitStateToTaskbarPlayer();
-            await emitTo(TASKBAR_PLAYER_WINDOW_LABEL, TASKBAR_PLAYER_VISIBILITY_EVENT, { visible: true });
+            if (!isActive() || isPlayerDetailFullscreen.value) continue;
+
             await targetWindow.show();
-            await stabilizeTaskbarWindowGeometry(targetWindow);
+            if (!isActive()) continue;
             isTaskbarPlayerVisible.value = true;
+            if (isPlayerDetailFullscreen.value) continue;
+
+            await emitTo(TASKBAR_PLAYER_WINDOW_LABEL, TASKBAR_PLAYER_VISIBILITY_EVENT, { visible: true });
+            await stabilizeTaskbarWindowGeometry(targetWindow);
+            lastGeometryFallbackAt = Date.now();
+            // Lyrics may have finished loading during the show handshake.
             await emitStateToTaskbarPlayer();
           } else if (
             !isTaskbarPlayerDragging
@@ -537,15 +545,19 @@ export function useTaskbarPlayerBridge() {
             lastGeometryFallbackAt = Date.now();
             void stabilizeTaskbarWindowGeometry(targetWindow);
           }
+        } catch (error) {
+          console.warn('Failed to update taskbar player visibility:', error);
         }
-      } catch (error) {
-        console.warn('Failed in check loop:', error);
       }
-    }, TASKBAR_FULLSCREEN_CHECK_INTERVAL_MS);
+    } finally {
+      checkingVisibility = false;
+    }
   };
 
+  watch(isPlayerDetailFullscreen, checkTaskbarPlayerVisibility);
+
   const stopCheckLoop = () => {
-    if (checkTimer) {
+    if (checkTimer !== null) {
       window.clearInterval(checkTimer);
       checkTimer = null;
     }
@@ -554,20 +566,16 @@ export function useTaskbarPlayerBridge() {
   const handleAction = async (action: TaskbarPlayerAction) => {
     switch (action.type) {
       case 'toggle-main-window':
-        if (isMiniMode.value) {
-          await emitTo('main', APP_SHOW_MAIN_EVENT);
-          break;
-        }
         await toggleMainWindowVisibility(mainWindow);
         break;
       case 'toggle-play':
         await togglePlay();
         break;
       case 'prev-song':
-        prevSong();
+        prevSong('taskbar');
         break;
       case 'next-song':
-        nextSong();
+        nextSong('taskbar');
         break;
       case 'close':
         settings.value.showTaskbarPlayer = false;

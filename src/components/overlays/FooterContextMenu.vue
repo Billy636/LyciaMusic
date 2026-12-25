@@ -1,14 +1,16 @@
 <script setup lang="ts">
+import './songMenu.css';
 import { onMounted, onUnmounted, ref, computed, watch, nextTick, type Component } from 'vue';
 import { useRouter } from 'vue-router';
-import { Disc3, Folder, Info, Plus, RefreshCw, UserRound } from 'lucide-vue-next';
+import { ChevronDown, Disc3, Folder, Info, Plus, RefreshCw, UserRound } from 'lucide-vue-next';
 
 import { usePlayer } from '../../composables/player';
 import { useHomeNavigation } from '../../composables/useHomeNavigation';
 import { useSongInfoDialog } from '../../composables/useSongInfoDialog';
 import { useToast } from '../../composables/toast';
 import { useAddToPlaylistDialog } from '../../features/collections/addToPlaylistDialog';
-import { getSongAlbumKey, getSongArtistNames } from '../../features/library/playerLibraryViewShared';
+import { getSongAlbumKey, getSongArtistNavigationNames } from '../../features/library/playerLibraryViewShared';
+import { usePlaybackController } from '../../features/playback/usePlaybackController';
 import type { Song } from '../../types';
 import { isRemoteSong } from '../../utils/remoteSong';
 
@@ -34,6 +36,7 @@ const props = defineProps<{
 const emit = defineEmits(['close']);
 
 const { openInFinder, refreshSongMetadata } = usePlayer();
+const { closePlayerDetail } = usePlaybackController();
 const { openAddToPlaylistDialog } = useAddToPlaylistDialog();
 const { openSongInfo } = useSongInfoDialog();
 const { showToast } = useToast();
@@ -41,6 +44,8 @@ const router = useRouter();
 const { openHomeArtist, openHomeAlbum } = useHomeNavigation(router);
 const menuRef = ref<HTMLElement | null>(null);
 const isRefreshingSongInfo = ref(false);
+const artistNames = computed(() => props.song ? getSongArtistNavigationNames(props.song) : []);
+const showArtistChoices = ref(false);
 
 // 存储菜单尺寸
 const menuSize = ref({ width: 0, height: 0 });
@@ -56,7 +61,7 @@ const menuEntries: FooterMenuEntry[] = [
 ];
 
 // 当菜单显示时，立即测量其尺寸
-watch(() => props.visible, async (newVal) => {
+watch([() => props.visible, showArtistChoices, artistNames], async ([newVal]) => {
   if (newVal) {
     await nextTick();
     if (menuRef.value) {
@@ -66,6 +71,10 @@ watch(() => props.visible, async (newVal) => {
       };
     }
   }
+});
+
+watch([() => props.visible, () => props.song?.path], () => {
+  showArtistChoices.value = false;
 });
 
 const menuStyle = computed(() => {
@@ -109,10 +118,11 @@ const isMeaningfulMetadataValue = (value: string | undefined) => {
   return normalized !== '' && normalized.toLowerCase() !== 'unknown';
 };
 
-const resolvePrimaryArtistName = (song: Song) =>
-  getSongArtistNames(song)
-    .map(name => name.trim())
-    .find(isMeaningfulMetadataValue) || '';
+const navigateToArtist = (name: string) => {
+  closePlayerDetail();
+  void openHomeArtist(name);
+  emit('close');
+};
 
 const hasAlbumMetadata = (song: Song) =>
   isMeaningfulMetadataValue(song.album)
@@ -149,14 +159,17 @@ const handleAction = (action: FooterMenuAction) => {
       openAddToPlaylistDialog(props.song.path);
       break;
     case 'viewArtist': {
-      const artistName = resolvePrimaryArtistName(props.song);
+      const [artistName] = artistNames.value;
       if (!artistName) {
         showToast('当前歌曲缺少歌手信息', 'info');
         break;
       }
-
-      void openHomeArtist(artistName);
-      break;
+      if (artistNames.value.length > 1) {
+        showArtistChoices.value = !showArtistChoices.value;
+        return;
+      }
+      navigateToArtist(artistName);
+      return;
     }
     case 'viewAlbum':
       if (!hasAlbumMetadata(props.song)) {
@@ -186,27 +199,34 @@ const handleAction = (action: FooterMenuAction) => {
     <div 
       v-if="visible" 
       ref="menuRef"
-      class="fixed z-[9999] bg-white/80 backdrop-blur-2xl rounded-lg shadow-xl border border-gray-100/50 py-1.5 text-sm text-gray-700 min-w-[210px] animate-in fade-in zoom-in-95 duration-75 select-none"
+      class="song-menu-surface fixed z-[9999] rounded-lg border py-1.5 text-sm w-[210px] max-h-[calc(100vh-16px)] overflow-y-auto animate-in fade-in zoom-in-95 duration-75 select-none"
       :style="menuStyle"
       @contextmenu.prevent
     >
       <template v-for="entry in menuEntries" :key="entry.key">
         <div
           v-if="entry.type === 'divider'"
-          class="my-1 h-px bg-gray-200/70"
+          class="song-menu-divider"
         ></div>
-        <div
-          v-else
-          @click="handleAction(entry.key)"
-          class="px-4 py-2.5 hover:bg-gray-100 cursor-pointer flex items-center group transition-colors"
-          :class="entry.key === 'refreshSongInfo' && isRefreshingSongInfo ? 'pointer-events-none opacity-50' : ''"
-          :aria-disabled="entry.key === 'refreshSongInfo' && isRefreshingSongInfo"
-        >
-          <div class="w-5 h-5 mr-3 flex items-center justify-center text-gray-500 group-hover:text-gray-800">
-            <component :is="entry.icon" class="w-5 h-5" :stroke-width="1.8" />
-          </div>
-          <span>{{ entry.label }}</span>
-        </div>
+        <template v-else>
+          <button type="button"
+            class="song-menu-item flex w-full items-center px-4 py-2.5 text-left transition-colors disabled:opacity-50"
+            :disabled="entry.key === 'refreshSongInfo' && isRefreshingSongInfo"
+            :aria-expanded="entry.key === 'viewArtist' && artistNames.length > 1 ? showArtistChoices : undefined"
+            @click="handleAction(entry.key)"
+          >
+            <component :is="entry.icon" class="mr-3 h-5 w-5 shrink-0" :stroke-width="1.8" />
+            <span>{{ entry.label }}</span>
+            <ChevronDown v-if="entry.key === 'viewArtist' && artistNames.length > 1"
+              class="ml-auto h-4 w-4 transition-transform" :class="{ 'rotate-180': showArtistChoices }" aria-hidden="true" />
+          </button>
+          <template v-if="entry.key === 'viewArtist' && showArtistChoices">
+            <button v-for="name in artistNames" :key="name" type="button" :title="name"
+              class="song-menu-item block w-full truncate py-2 pl-12 pr-4 text-left"
+              @click="navigateToArtist(name)"
+            >{{ name }}</button>
+          </template>
+        </template>
       </template>
     </div>
   </Teleport>

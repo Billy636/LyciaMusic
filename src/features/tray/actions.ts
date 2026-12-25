@@ -22,7 +22,7 @@ export type TrayMenuAction =
   | 'play-mode-list-loop'
   | 'play-mode-single-loop'
   | 'play-mode-shuffle'
-  | 'toggle-mini-player'
+  | 'unlock-desktop-lyrics'
   | 'toggle-desktop-lyrics'
   | 'toggle-taskbar-player'
   | 'open-settings'
@@ -38,7 +38,7 @@ export interface TrayMenuStatePayload {
   isPlaying: boolean;
   isDarkTheme: boolean;
   playMode: number;
-  isMiniMode: boolean;
+  desktopLyricsLocked: boolean;
   showDesktopLyrics: boolean;
   showTaskbarPlayer: boolean;
   submenuPlacement: TrayMenuSubmenuPlacement;
@@ -49,7 +49,7 @@ export interface TrayMenuActionDeps {
   togglePlay: () => void | Promise<unknown>;
   nextSong: () => void;
   playMode: Ref<number>;
-  isMiniMode: Ref<boolean>;
+  unlockDesktopLyrics: () => void;
   showDesktopLyrics: Ref<boolean>;
   showTaskbarPlayer: Ref<boolean>;
   revealMainWindow: () => Promise<unknown>;
@@ -83,14 +83,9 @@ export async function handleTrayMenuAction(action: TrayMenuAction, deps: TrayMen
     case 'play-mode-shuffle':
       deps.playMode.value = 2;
       break;
-    case 'toggle-mini-player': {
-      const nextIsMiniMode = !deps.isMiniMode.value;
-      deps.isMiniMode.value = nextIsMiniMode;
-      if (!nextIsMiniMode) {
-        await deps.revealMainWindow();
-      }
+    case 'unlock-desktop-lyrics':
+      deps.unlockDesktopLyrics();
       break;
-    }
     case 'toggle-desktop-lyrics':
       deps.showDesktopLyrics.value = !deps.showDesktopLyrics.value;
       break;
@@ -98,7 +93,6 @@ export async function handleTrayMenuAction(action: TrayMenuAction, deps: TrayMen
       deps.showTaskbarPlayer.value = !deps.showTaskbarPlayer.value;
       break;
     case 'open-settings':
-      deps.isMiniMode.value = false;
       await deps.openSettings();
       await deps.revealMainWindow();
       break;

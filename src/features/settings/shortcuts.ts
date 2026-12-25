@@ -12,7 +12,7 @@ export const shortcutActionOrder: ShortcutActionId[] = [
   'nextSong',
   'volumeUp',
   'volumeDown',
-  'toggleMiniMode',
+  'toggleTaskbarPlayer',
   'toggleFavorite',
   'addSongHighlight',
   'playSongHighlight',
@@ -27,7 +27,7 @@ export const shortcutActionLabels: Record<ShortcutActionId, string> = {
   nextSong: '下一首',
   volumeUp: '音量加',
   volumeDown: '音量减',
-  toggleMiniMode: 'mini/完整模式',
+  toggleTaskbarPlayer: '任务栏播控',
   toggleFavorite: '喜欢歌曲',
   addSongHighlight: '添加/更新高潮点',
   playSongHighlight: '跳到主高潮并播放',
@@ -57,7 +57,7 @@ const createShortcutBindingMap = (bindings: ShortcutBindingMap): ShortcutBinding
   nextSong: cloneShortcutBinding(bindings.nextSong),
   volumeUp: cloneShortcutBinding(bindings.volumeUp),
   volumeDown: cloneShortcutBinding(bindings.volumeDown),
-  toggleMiniMode: cloneShortcutBinding(bindings.toggleMiniMode),
+  toggleTaskbarPlayer: cloneShortcutBinding(bindings.toggleTaskbarPlayer),
   toggleFavorite: cloneShortcutBinding(bindings.toggleFavorite),
   addSongHighlight: cloneShortcutBinding(bindings.addSongHighlight),
   playSongHighlight: cloneShortcutBinding(bindings.playSongHighlight),
@@ -72,7 +72,7 @@ export const defaultLocalShortcutBindings: ShortcutBindingMap = {
   nextSong: createShortcutBinding('ArrowRight', { ctrl: true }),
   volumeUp: createShortcutBinding('ArrowUp', { ctrl: true }),
   volumeDown: createShortcutBinding('ArrowDown', { ctrl: true }),
-  toggleMiniMode: createShortcutBinding('KeyM', { ctrl: true }),
+  toggleTaskbarPlayer: createShortcutBinding('KeyM', { ctrl: true }),
   toggleFavorite: createShortcutBinding('KeyL', { ctrl: true }),
   addSongHighlight: createShortcutBinding('KeyM'),
   playSongHighlight: createShortcutBinding('KeyM', { shift: true }),
@@ -87,7 +87,7 @@ export const defaultGlobalShortcutBindings: ShortcutBindingMap = {
   nextSong: createShortcutBinding('ArrowRight', { ctrl: true, alt: true }),
   volumeUp: createShortcutBinding('ArrowUp', { ctrl: true, alt: true }),
   volumeDown: createShortcutBinding('ArrowDown', { ctrl: true, alt: true }),
-  toggleMiniMode: createShortcutBinding('KeyM', { ctrl: true, alt: true }),
+  toggleTaskbarPlayer: null,
   toggleFavorite: createShortcutBinding('KeyL', { ctrl: true, alt: true }),
   addSongHighlight: null,
   playSongHighlight: null,
@@ -123,6 +123,7 @@ const normalizeShortcutBinding = (value: unknown): ShortcutBinding | null => {
 const normalizeShortcutBindingMap = (
   value: unknown,
   fallback: ShortcutBindingMap,
+  scope: 'local' | 'global',
 ): ShortcutBindingMap => {
   const next = createShortcutBindingMap(fallback);
 
@@ -131,6 +132,14 @@ const normalizeShortcutBindingMap = (
   }
 
   const candidate = value as Partial<Record<ShortcutActionId, ShortcutBinding | null>>;
+
+  // Keep user bindings and explicit unbindings when upgrading older settings.
+  if (!('toggleTaskbarPlayer' in value) && 'toggleMiniMode' in value) {
+    const legacy = normalizeShortcutBinding(value.toggleMiniMode);
+    const oldGlobalDefault = createShortcutBinding('KeyM', { ctrl: true, alt: true });
+    next.toggleTaskbarPlayer = scope === 'global' && areShortcutBindingsEqual(legacy, oldGlobalDefault)
+      ? null : legacy;
+  }
 
   for (const actionId of shortcutActionOrder) {
     if (!(actionId in candidate)) {
@@ -160,8 +169,8 @@ export const normalizeShortcutSettings = (value: unknown): ShortcutSettings => {
     useSystemMediaKeys: typeof candidate.useSystemMediaKeys === 'boolean'
       ? candidate.useSystemMediaKeys
       : defaults.useSystemMediaKeys,
-    local: normalizeShortcutBindingMap(candidate.local, defaults.local),
-    global: normalizeShortcutBindingMap(candidate.global, defaults.global),
+    local: normalizeShortcutBindingMap(candidate.local, defaults.local, 'local'),
+    global: normalizeShortcutBindingMap(candidate.global, defaults.global, 'global'),
   };
 };
 
@@ -182,11 +191,11 @@ export const mergeShortcutSettings = (
   next.useSystemMediaKeys = patch.useSystemMediaKeys ?? normalizedBase.useSystemMediaKeys;
   next.local = {
     ...createShortcutBindingMap(normalizedBase.local),
-    ...normalizeShortcutBindingMap(patch.local, normalizedBase.local),
+    ...normalizeShortcutBindingMap(patch.local, normalizedBase.local, 'local'),
   };
   next.global = {
     ...createShortcutBindingMap(normalizedBase.global),
-    ...normalizeShortcutBindingMap(patch.global, normalizedBase.global),
+    ...normalizeShortcutBindingMap(patch.global, normalizedBase.global, 'global'),
   };
 
   return next;

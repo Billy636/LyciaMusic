@@ -14,16 +14,18 @@ import {
   type CustomBackgroundMediaType,
 } from '../../composables/customBackgroundMedia';
 import { useCustomBackgroundPreviewState } from '../../composables/customBackgroundPreviewState';
-import { calculateCoverGeometry } from '../../composables/useThemeBackgroundGeometry';
+import { backgroundRenderScale, calculateBackgroundTransform, calculateCoverGeometry } from '../../composables/useThemeBackgroundGeometry';
 import { useRenderingPower } from '../../composables/renderingPower';
 
+const props = withDefaults(defineProps<{ target?: 'home' | 'player' }>(), { target: 'home' });
 const emit = defineEmits(['close']);
+const dialog = ref<HTMLDialogElement | null>(null);
 const {
   preview,
   handleSelectMedia,
   handleCancel: discardThemeDraft,
   handleSave: applyThemeDraft,
-} = useCustomThemeModal();
+} = useCustomThemeModal(props.target);
 const { setCustomBackgroundPreviewOpen } = useCustomBackgroundPreviewState();
 const { isMainWindowLowPower } = useRenderingPower();
 const mediaError = ref('');
@@ -139,8 +141,10 @@ const imageNaturalWidth = ref(preview.value.imageWidth || 0);
 const imageNaturalHeight = ref(preview.value.imageHeight || 0);
 
 // 模糊安全膨胀（防漏底保守化）
-const blurCompensation = computed(() => Math.min(0.08, (preview.value.blur || 0) * 0.002));
-const renderScale = computed(() => Math.max(1.0, (preview.value.scale || 1.0) + blurCompensation.value));
+const renderScale = computed(() => backgroundRenderScale(preview.value.scale, preview.value.blur));
+const previewBlur = computed(() => props.target === 'player'
+  ? preview.value.blur * viewportWidth.value / Math.max(1, window.innerWidth)
+  : preview.value.blur);
 
 // 共享几何尺寸计算
 const viewportGeometry = computed(() => {
@@ -156,7 +160,7 @@ const viewportGeometry = computed(() => {
 const canDrag = computed(() => {
   if (!preview.value.imagePath || !viewportGeometry.value || viewportWidth.value <= 0 || viewportHeight.value <= 0) return false;
 
-  const safeScale = Math.max(1.0, (preview.value.scale || 1.0) + blurCompensation.value);
+  const safeScale = renderScale.value;
   const scaledImgW = viewportGeometry.value.width * safeScale;
   const scaledImgH = viewportGeometry.value.height * safeScale;
 
@@ -168,6 +172,7 @@ const canDrag = computed(() => {
 
 // 探测大背景的宽高比以对齐几何
 const getActualBackgroundRatio = () => {
+  if (props.target === 'player') return window.innerWidth / window.innerHeight;
   const bgEl = document.querySelector('[data-global-background]');
   if (bgEl) {
     const rect = bgEl.getBoundingClientRect();
@@ -203,30 +208,12 @@ const updateViewportSize = () => {
 
 // --- 精密防漏底边界 Clamp 函数 ---
 const getClampedTranslation = (tx: number, ty: number, scale = preview.value.scale) => {
-  if (!viewportGeometry.value) {
-    return { tx: 0, ty: 0 };
-  }
-
-  const safeScale = Math.max(1.0, scale + blurCompensation.value);
-  const scaledImgW = viewportGeometry.value.width * safeScale;
-  const scaledImgH = viewportGeometry.value.height * safeScale;
-
-  // 根据物理公式，平移最大像素限制为 (S * W_img - W) / 2
-  const maxTxPx = Math.max(0, (scaledImgW - viewportWidth.value) / 2);
-  const maxTyPx = Math.max(0, (scaledImgH - viewportHeight.value) / 2);
-
-  // 转换比例值为像素
-  const txPx = tx * viewportWidth.value;
-  const tyPx = ty * viewportHeight.value;
-
-  // 物理 Clamp 限幅
-  const clampedTxPx = Math.max(-maxTxPx, Math.min(maxTxPx, txPx));
-  const clampedTyPx = Math.max(-maxTyPx, Math.min(maxTyPx, tyPx));
-
-  return {
-    tx: clampedTxPx / viewportWidth.value,
-    ty: clampedTyPx / viewportHeight.value,
-  };
+  const width = viewportWidth.value;
+  const height = viewportHeight.value;
+  if (!width || !height) return { tx: 0, ty: 0 };
+  const offset = calculateBackgroundTransform(width, height, viewportGeometry.value,
+    backgroundRenderScale(scale, preview.value.blur), tx, ty);
+  return { tx: offset.tx / width, ty: offset.ty / height };
 };
 
 // --- 拖拽与缩放事件同步 Inline 处理 ---
@@ -331,7 +318,7 @@ const handleWheel = (e: WheelEvent) => {
 
 // --- 低频安全补偿 Clamp 触发器 ---
 watch(
-  [viewportWidth, viewportHeight, imageNaturalWidth, imageNaturalHeight, () => preview.value.scale],
+  [viewportWidth, viewportHeight, imageNaturalWidth, imageNaturalHeight, renderScale],
   () => {
     if (viewportWidth.value <= 0 || viewportHeight.value <= 0) return;
     const clamped = getClampedTranslation(preview.value.translateX || 0, preview.value.translateY || 0);
@@ -359,6 +346,13 @@ const applyMediaMetadata = async (path: string, mediaType: CustomBackgroundMedia
     // Re-prepare the same selection before publishing a deleted cache path.
     if (cacheVersion !== customBackgroundCacheResetVersion.value) {
       return applyMediaMetadata(path, mediaType);
+    }
+    if (props.target === 'player') {
+      const image = new Image();
+      image.src = convertFileSrc(prepared.displayPath);
+      await image.decode();
+      if (!isCurrentRequest()) return false;
+      if (cacheVersion !== customBackgroundCacheResetVersion.value) return applyMediaMetadata(path, mediaType);
     }
     previewDisplayPath.value = prepared.displayPath;
     previewImageRevision.value = cacheVersion;
@@ -397,6 +391,7 @@ watch(customBackgroundCacheResetVersion, async () => {
 });
 
 onMounted(async () => {
+  dialog.value?.showModal();
   setCustomBackgroundPreviewOpen(true);
   updateViewportSize();
   window.addEventListener('resize', updateViewportSize);
@@ -468,11 +463,11 @@ const handleSelectNewMedia = async () => {
 
 <template>
   <Teleport to="body">
-    <div class="fixed inset-0 z-[10000] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-[120ms]">
+    <dialog ref="dialog" aria-labelledby="skin-editor-title" class="fixed inset-0 z-[10000] m-0 flex h-full max-h-none w-full max-w-none items-center justify-center border-0 bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-[120ms]" @mousedown.stop @keydown.tab.stop @keydown.esc.stop.prevent="handleCancel" @cancel.prevent="handleCancel">
       <div class="flex max-h-[calc(100vh-2rem)] w-full max-w-[500px] flex-col overflow-hidden rounded-2xl border border-white/20 bg-black/40 text-white shadow-2xl backdrop-blur-md">
         <div class="flex items-center justify-between border-b border-white/10 px-6 py-4">
           <div class="flex items-center gap-3">
-            <span class="text-base font-bold">自定义皮肤</span>
+            <span id="skin-editor-title" class="text-base font-bold">{{ target === 'player' ? '编辑播放页背景' : '自定义皮肤' }}</span>
             <button
               @click="handleSelectNewMedia"
               :disabled="isPreparingMedia"
@@ -484,7 +479,7 @@ const handleSelectNewMedia = async () => {
               <span>选择背景文件</span>
             </button>
           </div>
-          <button @click="handleCancel" class="text-white/50 transition hover:text-white">
+          <button aria-label="关闭" @click="handleCancel" class="text-white/50 transition hover:text-white">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
               <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
             </svg>
@@ -517,7 +512,7 @@ const handleSelectNewMedia = async () => {
                   height: `${viewportHeight}px`
                 }"
               >
-                <div v-if="preview.imagePath" class="absolute inset-0">
+                <div v-if="preview.imagePath" class="absolute inset-0" :class="{ 'bg-black': target === 'player' }">
                   <!-- 物理双层解耦图片布局 -->
                   <div
                     v-if="viewportGeometry"
@@ -546,7 +541,7 @@ const handleSelectNewMedia = async () => {
                         objectFit: 'fill',
                         transform: `translate3d(${(preview.translateX || 0) * viewportWidth}px, ${(preview.translateY || 0) * viewportHeight}px, 0) scale(${renderScale})`,
                         transformOrigin: 'center center',
-                        filter: `blur(${preview.blur}px)`,
+                        filter: `blur(${previewBlur}px)`,
                         opacity: preview.opacity ?? 1.0,
                       }"
                       @canplay="syncPreviewVideoPlayback"
@@ -561,7 +556,7 @@ const handleSelectNewMedia = async () => {
                         height: '100%',
                         transform: `translate3d(${(preview.translateX || 0) * viewportWidth}px, ${(preview.translateY || 0) * viewportHeight}px, 0) scale(${renderScale})`,
                         transformOrigin: 'center center',
-                        filter: `blur(${preview.blur}px)`,
+                        filter: `blur(${previewBlur}px)`,
                         opacity: preview.opacity ?? 1.0,
                       }"
                     />
@@ -594,7 +589,7 @@ const handleSelectNewMedia = async () => {
                   v-if="preview.imagePath"
                   class="absolute right-2 top-2 z-20 rounded bg-black/60 px-1.5 py-0.5 text-[9px] font-medium tracking-wider text-white/40 backdrop-blur-sm transition-opacity duration-300 group-hover:opacity-0"
                 >
-                  软件背景区域
+                  {{ target === 'player' ? '播放页背景区域' : '软件背景区域' }}
                 </div>
 
                 <!-- 字体及预览文字层，z-index: 30，移入虚线 Viewport 内部以保证真实预览对比度 -->
@@ -608,7 +603,7 @@ const handleSelectNewMedia = async () => {
                         class="text-[10px] font-medium uppercase tracking-[0.2em]"
                         :class="isDarkForeground ? 'text-black/45' : 'text-white/60'"
                       >
-                        字体预览
+                        {{ target === 'player' ? '歌词预览' : '字体预览' }}
                       </div>
                       <div
                         class="mt-1 truncate text-base font-bold"
@@ -620,11 +615,12 @@ const handleSelectNewMedia = async () => {
                         class="mt-1 truncate text-[12px]"
                         :class="isDarkForeground ? 'text-black/65' : 'text-white/72'"
                       >
-                        浅色和深色字体会直接预览在这里
+                        {{ target === 'player' ? '拖动图片调整位置，滚轮缩放' : '浅色和深色字体会直接预览在这里' }}
                       </div>
                     </div>
 
                     <div
+                      v-if="target === 'home'"
                       class="shrink-0 text-[11px] font-semibold"
                       :class="isDarkForeground ? 'text-black/70' : 'text-white/85'"
                     >
@@ -661,6 +657,7 @@ const handleSelectNewMedia = async () => {
                 </div>
                 <input
                   v-model.number="preview.blur"
+                  aria-label="模糊度"
                   type="range"
                   min="0"
                   max="50"
@@ -676,6 +673,7 @@ const handleSelectNewMedia = async () => {
                 </div>
                 <input
                   v-model.number="preview.maskAlpha"
+                  aria-label="遮罩浓度"
                   type="range"
                   min="0"
                   max="1"
@@ -691,6 +689,7 @@ const handleSelectNewMedia = async () => {
                 </div>
                 <input
                   v-model.number="preview.opacity"
+                  aria-label="背景亮度"
                   type="range"
                   min="0.1"
                   max="1"
@@ -706,6 +705,7 @@ const handleSelectNewMedia = async () => {
                 </div>
                 <input
                   v-model.number="preview.scale"
+                  aria-label="画面缩放"
                   type="range"
                   min="1"
                   max="2.0"
@@ -716,9 +716,10 @@ const handleSelectNewMedia = async () => {
 
               <div class="space-y-2">
                 <div class="flex items-center justify-between text-xs text-white/60">
-                  <span>字体颜色</span>
+                  <span>{{ target === 'player' ? '遮罩颜色' : '字体颜色' }}</span>
                 </div>
-                <div class="flex gap-1 rounded-lg bg-white/10 p-1">
+                <input v-if="target === 'player'" v-model="preview.maskColor" type="color" aria-label="遮罩颜色" />
+                <div v-else class="flex gap-1 rounded-lg bg-white/10 p-1">
                   <button
                     v-for="option in foregroundOptions"
                     :key="option.value"
@@ -747,7 +748,7 @@ const handleSelectNewMedia = async () => {
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   </Teleport>
 </template>
 

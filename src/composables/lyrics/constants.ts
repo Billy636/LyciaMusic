@@ -57,7 +57,7 @@ export const DEFAULT_DESKTOP_TEXT_SHADOW_STRENGTH = 0;
 export const MIN_DESKTOP_TEXT_SHADOW_STRENGTH = 0;
 export const MAX_DESKTOP_TEXT_SHADOW_STRENGTH = 100;
 export const DEFAULT_DESKTOP_TEXT_STROKE_COLOR = '#000000';
-export const DEFAULT_DESKTOP_TEXT_STROKE_DEPTH = 0;
+export const DEFAULT_DESKTOP_TEXT_STROKE_DEPTH = 50;
 export const MIN_DESKTOP_TEXT_STROKE_DEPTH = 0;
 export const MAX_DESKTOP_TEXT_STROKE_DEPTH = 100;
 
@@ -124,6 +124,8 @@ export const defaultLyricsSettings: LyricsSettings = {
   blurStrength: DEFAULT_LYRICS_BLUR_STRENGTH,
   readingOrder: DEFAULT_LYRICS_READING_ORDER,
   readingOrderOverrides: {},
+  playerPageStyle: 'original',
+  touchDoubleTapSeek: false,
   playerRenderMode: DEFAULT_PLAYER_RENDER_MODE,
   playerWritingMode: DEFAULT_PLAYER_WRITING_MODE,
   playerVerticalScrollDirection: DEFAULT_PLAYER_VERTICAL_SCROLL_DIRECTION,
@@ -139,12 +141,17 @@ export const defaultLyricsSettings: LyricsSettings = {
 export const defaultDesktopLyricsSettings: DesktopLyricsSettings = {
   isAlwaysOnTop: false,
   alwaysShowShadowBackground: false,
+  backgroundShape: 'square',
+  backgroundColorMode: 'dark',
+  customBackgroundColor: '#101018',
+  backgroundOpacity: 42,
   autoHideWhenFullscreen: true,
   autoHideWhenPaused: false,
   showDoubleLine: false,
   overflowMode: 'scroll',
   enableWordEffect: true,
   isLocked: false,
+  showUnlockButton: false,
   persistLock: false,
   centerHorizontally: false,
   colorScheme: 'auto',
@@ -349,6 +356,8 @@ export function normalizeLyricsSettingsPatch(patch: Partial<LyricsSettings>): Ly
       : defaultLyricsSettings.showRomaji,
     readingOrder: normalizeLyricsReadingOrder(patch.readingOrder),
     readingOrderOverrides: normalizeLyricsReadingOrderOverrides(patch.readingOrderOverrides),
+    playerPageStyle: patch.playerPageStyle === 'immersive' ? 'immersive' : 'original',
+    touchDoubleTapSeek: patch.touchDoubleTapSeek === true,
     playerRenderMode: normalizeLyricsPlayerRenderMode(patch.playerRenderMode),
     playerWritingMode: normalizeLyricsPlayerWritingMode(patch.playerWritingMode),
     playerVerticalScrollDirection: normalizeLyricsVerticalScrollDirection(patch.playerVerticalScrollDirection),
@@ -383,6 +392,13 @@ export function normalizeDesktopLyricsSettingsPatch(
     alwaysShowShadowBackground: typeof patch.alwaysShowShadowBackground === 'boolean'
       ? patch.alwaysShowShadowBackground
       : defaultDesktopLyricsSettings.alwaysShowShadowBackground,
+    backgroundShape: patch.backgroundShape === 'rounded' || patch.backgroundShape === 'pill'
+      ? patch.backgroundShape : defaultDesktopLyricsSettings.backgroundShape,
+    backgroundColorMode: patch.backgroundColorMode === 'light' || patch.backgroundColorMode === 'custom'
+      ? patch.backgroundColorMode : defaultDesktopLyricsSettings.backgroundColorMode,
+    customBackgroundColor: normalizeHexColor(patch.customBackgroundColor, defaultDesktopLyricsSettings.customBackgroundColor),
+    backgroundOpacity: typeof patch.backgroundOpacity === 'number' && Number.isFinite(patch.backgroundOpacity)
+      ? Math.max(0, Math.min(100, Math.round(patch.backgroundOpacity))) : defaultDesktopLyricsSettings.backgroundOpacity,
     autoHideWhenFullscreen: typeof patch.autoHideWhenFullscreen === 'boolean'
       ? patch.autoHideWhenFullscreen
       : defaultDesktopLyricsSettings.autoHideWhenFullscreen,
@@ -399,6 +415,7 @@ export function normalizeDesktopLyricsSettingsPatch(
     isLocked: typeof patch.isLocked === 'boolean'
       ? patch.isLocked
       : defaultDesktopLyricsSettings.isLocked,
+    showUnlockButton: patch.showUnlockButton === true,
     persistLock: typeof patch.persistLock === 'boolean'
       ? patch.persistLock
       : defaultDesktopLyricsSettings.persistLock,

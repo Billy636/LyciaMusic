@@ -43,6 +43,9 @@ const filteredGroups = computed(() => {
 });
 const pageCount = computed(() => Math.max(1, Math.ceil(filteredGroups.value.length / pageSize)));
 const visibleGroups = computed(() => filteredGroups.value.slice((page.value - 1) * pageSize, page.value * pageSize));
+const allRedundantSelected = computed(() => filteredGroups.value.length > 0 && filteredGroups.value.every(group =>
+  group.songs.filter(song => !store.selectedPaths.has(song.path)).length === 1,
+));
 const hiddenSelectionCount = computed(() => {
   if (!query.value.trim()) return 0;
   const matchingPaths = new Set(filteredGroups.value.flatMap(group => group.songs.map(song => song.path)));
@@ -107,7 +110,7 @@ async function audition(candidate: DuplicateSong) {
         album_artist: '', album_key: '', is_various_artists_album: false,
         collapse_artist_credits: false, source_type: 'local',
       };
-      await player.playSong(song, { preserveQueue: true });
+      await player.playSong(song, { preserveQueue: true, playlistId: null });
     }
   } catch (error) { showToast(`试听失败：${errorMessage(error)}`, 'error'); }
   finally { playing.value = false; }
@@ -302,7 +305,15 @@ async function applyDelete() {
     </section>
 
     <footer v-if="store.hasScanned && store.activeGroups.length" class="selection-bar">
-      <div class="selection-summary"><span>已选 <strong>{{ store.selectedSongs.length }}</strong> 个文件<span class="selection-bytes app-text-secondary">{{ formatBytes(store.selectedBytes) }}</span></span><button type="button" class="text-button app-text-secondary" :disabled="locked || !store.selectedSongs.length" @click="store.clearSelection()">清空选择</button><span v-if="hiddenSelectionCount" class="hidden-selection-note app-text-secondary">含 {{ hiddenSelectionCount }} 个搜索范围外的已选项</span></div>
+      <div class="selection-summary">
+        <button type="button" class="secondary-button" :aria-pressed="allRedundantSelected" :disabled="locked || !filteredGroups.length"
+          title="选择当前筛选结果中的冗余版本，每组保留一份" @click="store.setGroupsSelected(filteredGroups, !allRedundantSelected)">
+          {{ allRedundantSelected ? '取消全选' : '全选冗余项' }}
+        </button>
+        <span>已选 <strong>{{ store.selectedSongs.length }}</strong> 个文件<span class="selection-bytes app-text-secondary">{{ formatBytes(store.selectedBytes) }}</span></span>
+        <button type="button" class="text-button app-text-secondary" :disabled="locked || !store.selectedSongs.length" @click="store.clearSelection()">清空选择</button>
+        <span v-if="hiddenSelectionCount" class="hidden-selection-note app-text-secondary">含 {{ hiddenSelectionCount }} 个搜索范围外的已选项</span>
+      </div>
       <div class="selection-actions">
         <button type="button" class="primary-button move-button" :disabled="locked || !store.selectedSongs.length" :aria-busy="store.applyingAction === 'move'" @click="chooseDestination"><LoaderCircle v-if="store.applyingAction === 'move'" :size="17" class="animate-spin" aria-hidden="true" /><FolderOpen v-else :size="17" aria-hidden="true" />{{ store.applyingAction === 'move' ? '正在移动…' : '移动到文件夹' }}<ArrowRight v-if="store.applyingAction !== 'move'" :size="15" aria-hidden="true" /></button>
         <button type="button" class="delete-button" :disabled="locked || !store.selectedSongs.length" :aria-busy="store.applyingAction === 'delete'" title="永久删除已勾选的文件，需核对并确认，不会进入回收站" @click="requestDelete"><LoaderCircle v-if="store.applyingAction === 'delete'" :size="17" class="animate-spin" aria-hidden="true" /><Trash2 v-else :size="17" aria-hidden="true" />{{ store.applyingAction === 'delete' ? '正在删除…' : '删除所选' }}</button>

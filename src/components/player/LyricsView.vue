@@ -52,20 +52,43 @@ const emptyStateText = computed(() => {
   return 'No synchronized lyrics';
 });
 
+let directInput = false;
+let tapId = 0;
+let previousTap: { song: string | undefined; time: number; at: number; id: number } | null = null;
+function beginPointer(event: PointerEvent) {
+  directInput = event.pointerType === 'touch' || event.pointerType === 'pen';
+  tapId++;
+}
+function acceptLineTap(time: number) {
+  if (!directInput || !lyricsSettings.touchDoubleTapSeek) return true;
+  const song = currentSong.value?.path;
+  const at = performance.now();
+  if (previousTap?.id === tapId) return false;
+  if (previousTap && previousTap.song === song && previousTap.time === time
+    && previousTap.id + 1 === tapId && at - previousTap.at <= 450) {
+    previousTap = null;
+    return true;
+  }
+  previousTap = { song, time, at, id: tapId };
+  return false;
+}
+
 async function handleLineClick(event: LyricLineMouseEvent) {
   const lineStartTimeMs = getAmlLineSourceStartTime(event.line.getLine());
+  if (!acceptLineTap(lineStartTimeMs)) return;
   amlPlayerRef.value?.syncSeekLayout(lineStartTimeMs, event.lineIndex);
   const targetSeconds = getPlaybackSeekSecondsForAmlLine(lineStartTimeMs, audioDelay.value);
   await playAt(targetSeconds);
 }
 
 async function handleLightLineClick(line: LyricLine) {
+  if (!acceptLineTap(line.time * 1000)) return;
   await playAt(Math.max(0, line.time + audioDelay.value));
 }
 </script>
 
 <template>
-  <div class="group/lyrics-view relative h-full min-h-0 w-full min-w-0">
+  <div @pointerdown.capture="beginPointer" @keydown.capture="directInput = false" class="group/lyrics-view relative h-full min-h-0 w-full min-w-0">
     <div
       v-if="amllLines.length > 0"
       class="lyrics-mask-shell h-full min-h-0 w-full min-w-0"

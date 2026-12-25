@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
-import { Captions, ChevronRight, Copy, PaintRoller, PanelLeft, PanelBottom, PanelBottomDashed, Tags } from 'lucide-vue-next';
+import { BellRing, Captions, ChevronRight, Copy, PaintRoller, PanelLeft, PanelBottom, PanelBottomDashed, Tags } from 'lucide-vue-next';
 import { useRoute } from 'vue-router';
 import {
   PERSONALIZATION_PAGE_LABELS,
@@ -24,6 +24,7 @@ import SettingsToolbox from "../components/settings/SettingsToolbox.vue";
 import SettingsDuplicateSongs from "../components/settings/SettingsDuplicateSongs.vue";
 import SettingsAudioOutput from "../components/settings/SettingsAudioOutput.vue";
 import SettingsFooter from '../components/settings/SettingsFooter.vue';
+import SettingsSongNotification from '../components/settings/SettingsSongNotification.vue';
 import SettingsTaskbarPlayer from '../components/settings/SettingsTaskbarPlayer.vue';
 
 const navigation = useSettingsNavigationStore();
@@ -61,6 +62,7 @@ const personalizationPages = [
   { id: 'sidebar', name: PERSONALIZATION_PAGE_LABELS.sidebar, icon: PanelLeft },
   { id: 'footer', name: PERSONALIZATION_PAGE_LABELS.footer, icon: PanelBottom },
   { id: 'desktopLyrics', name: PERSONALIZATION_PAGE_LABELS.desktopLyrics, icon: Captions },
+  { id: 'songCard', name: PERSONALIZATION_PAGE_LABELS.songCard, icon: BellRing },
   { id: 'taskbarPlayer', name: PERSONALIZATION_PAGE_LABELS.taskbarPlayer, icon: PanelBottomDashed },
 ] satisfies { id: PersonalizationPage; name: string; icon: typeof PaintRoller }[];
 
@@ -128,7 +130,7 @@ watch([activeSection, personalizationPage, toolboxPage], ([section, page, toolPa
       class="z-10 flex shrink-0 flex-col border-r border-white/20 p-4 dark:border-white/5"
       :style="{ width: 'var(--app-sidebar-width)' }"
     >
-      <nav aria-label="设置分类" class="custom-scrollbar flex-1 space-y-1.5 overflow-y-auto overflow-x-hidden">
+      <nav aria-label="设置分类" class="touch-pan-y overscroll-y-contain custom-scrollbar flex-1 space-y-1.5 overflow-y-auto overflow-x-hidden">
         <button
           v-for="tab in tabs"
           :key="tab.id"
@@ -150,7 +152,7 @@ watch([activeSection, personalizationPage, toolboxPage], ([section, page, toolPa
 
     <main
       ref="contentRef"
-      class="custom-scrollbar relative h-full min-w-0 flex-1 overflow-y-auto px-6 py-4"
+      class="touch-pan-y overscroll-y-contain custom-scrollbar relative h-full min-w-0 flex-1 overflow-y-auto px-6 py-4"
     >
       <Transition name="settings-section" mode="out-in" @before-enter="resetContentScroll">
       <div :key="activeSection" :class="[
@@ -190,6 +192,7 @@ watch([activeSection, personalizationPage, toolboxPage], ([section, page, toolPa
               <SettingsSidebar v-else-if="personalizationPage === 'sidebar'" />
               <SettingsFooter v-else-if="personalizationPage === 'footer'" />
               <SettingsDesktopLyrics v-else-if="personalizationPage === 'desktopLyrics'" />
+              <SettingsSongNotification v-else-if="personalizationPage === 'songCard'" />
               <SettingsTaskbarPlayer v-else-if="personalizationPage === 'taskbarPlayer'" />
             </div>
           </Transition>

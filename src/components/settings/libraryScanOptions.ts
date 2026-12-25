@@ -39,7 +39,7 @@ export function defaultLibraryScanSettings(kind: LibraryScanSource['kind']): Lib
 }
 
 export function copyLibraryScanSettings(settings: LibraryScanSettings): LibraryScanSettings {
-  return { includedExtensions: [...settings.includedExtensions], readCue: settings.readCue, excludedDirectories: [...settings.excludedDirectories] };
+  return { ...settings, includedExtensions: [...settings.includedExtensions], excludedDirectories: [...settings.excludedDirectories] };
 }
 
 export function hasLibraryScanFormats(settings: LibraryScanSettings, kind: LibraryScanSource['kind']) {
@@ -48,6 +48,7 @@ export function hasLibraryScanFormats(settings: LibraryScanSettings, kind: Libra
 
 export function scanSettingsEqual(left: LibraryScanSettings, right: LibraryScanSettings) {
   return left.readCue === right.readCue
+    && !!left.splitUnspacedArtistSlash === !!right.splitUnspacedArtistSlash
     && left.includedExtensions.length === right.includedExtensions.length
     && left.includedExtensions.every(extension => right.includedExtensions.includes(extension))
     && left.excludedDirectories.length === right.excludedDirectories.length

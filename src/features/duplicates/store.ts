@@ -206,6 +206,20 @@ export const useDuplicateSongsStore = defineStore('duplicate-songs', () => {
     ));
   }
 
+  function setGroupsSelected(targetGroups: DuplicateGroup[], selected: boolean) {
+    if (isApplying.value || isScanning.value) return;
+    const next = new Set(selectedPaths.value);
+    for (const group of targetGroups) {
+      // 组内已按音质排序，优先保留用户尚未勾选的最高音质版本。
+      const retainedPath = group.songs.find(song => !next.has(song.path))?.path ?? group.recommendedPath;
+      for (const song of group.songs) {
+        if (selected && song.path !== retainedPath) next.add(song.path);
+        else next.delete(song.path);
+      }
+    }
+    selectedPaths.value = next;
+  }
+
   function clearSelection() {
     if (isApplying.value) return;
     selectedPaths.value = new Set();
@@ -276,6 +290,7 @@ export const useDuplicateSongsStore = defineStore('duplicate-songs', () => {
     retain,
     toggleSong,
     selectRecommended,
+    setGroupsSelected,
     clearSelection,
     ignoreGroup,
     restoreIgnored,

@@ -70,7 +70,7 @@ export function useLibraryCurrentViewSongs({
 }: UseLibraryCurrentViewSongsOptions) {
   const libraryStore = useLibraryStore();
   const { includeSubfolders } = useFolderSongScope(currentFolderFilter);
-  const { searchRevision, currentArtistBrowseMode } = storeToRefs(useNavigationStore());
+  const { searchRevision, currentArtistBrowseMode, recentTab } = storeToRefs(useNavigationStore());
 
   const allViewLoading = ref(false);
   const allViewUseCanonicalFallback = ref(false);
@@ -91,7 +91,6 @@ export function useLibraryCurrentViewSongs({
   const detailViewSongPaths = ref<string[]>([]);
   const genreViewSongPaths = ref<string[]>([]);
   const favoriteSearchHasMore = ref(false);
-  const recentSearchHasMore = ref(false);
   const folderSearchHasMore = ref(false);
   const playlistSearchHasMore = ref(false);
   const detailSearchHasMore = ref(false);
@@ -104,6 +103,17 @@ export function useLibraryCurrentViewSongs({
   let detailViewRequestId = 0;
   let genreViewRequestId = 0;
   const canonicalPathSet = computed(() => new Set(canonicalSongPaths.value));
+  const currentPlaylistPaths = computed(() => playlists.value.find(item => item.id === filterCondition.value)
+    ?.songPaths.filter(path => canonicalPathSet.value.has(path)) ?? []);
+
+  const loadCompletePlaylistPaths = async (paths: string[], query: string, sortMode: PlaylistSortMode) => {
+    const matches = await loadFavoriteSongPaths({
+      favoritePaths: paths, query, sortMode: sortMode === 'custom' ? 'title' : sortMode,
+    });
+    if (sortMode !== 'custom') return matches;
+    const matchedPaths = new Set(matches);
+    return paths.filter(path => matchedPaths.has(path));
+  };
 
   watch(
     [
@@ -333,66 +343,26 @@ export function useLibraryCurrentViewSongs({
     { deep: true, immediate: true },
   );
 
+  // Recent history is capped at 200 tracks. The library sort and custom drag
+  // order do not apply here, including while searching and selecting all.
   watch(
-    [
-      currentViewMode,
-      recentSongs,
-      searchQuery,
-      localSortMode,
-      canonicalSongPaths,
-      searchRevision,
-    ],
-    async ([viewMode, items, query, sortMode]) => {
+    [currentViewMode, recentTab, recentSongs, searchQuery, canonicalSongPaths, searchRevision],
+    async ([viewMode, tab, items, query]) => {
       const requestId = ++recentViewRequestId;
-
-      if (viewMode !== 'recent') {
+      if (viewMode !== 'recent' || tab !== 'songs' || !items.length) {
         recentViewSongPaths.value = [];
-        recentSearchHasMore.value = false;
         return;
       }
-
-      if (items.length === 0) {
-        recentViewSongPaths.value = [];
-        recentSearchHasMore.value = false;
-        return;
-      }
-
       try {
-        if (query.trim() && sortMode !== 'custom') {
-          const nextPaths = await tauriInvoke('get_recent_song_paths_view', {
-            recentEntries: items.map(item => ({ songPath: item.path, playedAt: item.playedAt })),
-            query,
-            sortMode,
-            offset: 0,
-            limit: 256,
-          });
-          if (requestId === recentViewRequestId) {
-            recentViewSongPaths.value = nextPaths;
-            recentSearchHasMore.value = nextPaths.length === 256;
-          }
-          return;
-        }
-        recentSearchHasMore.value = false;
-        const nextPaths = await loadRecentSongPaths({
-          recentSongs: items,
-          query,
-          sortMode: sortMode === 'custom' ? 'title' : sortMode,
-        });
-
-        if (requestId !== recentViewRequestId) {
-          return;
-        }
-
-        recentViewSongPaths.value = nextPaths;
-      } catch {
-        if (requestId !== recentViewRequestId) {
-          return;
-        }
-
+        const paths = await loadRecentSongPaths({ recentSongs: items, query });
+        if (requestId === recentViewRequestId) recentViewSongPaths.value = paths;
+      } catch (error) {
+        if (requestId !== recentViewRequestId) return;
         recentViewSongPaths.value = [];
+        console.warn('Failed to load recent tracks', error);
       }
     },
-    { deep: true, immediate: true },
+    { immediate: true },
   );
 
   watch(
@@ -472,8 +442,7 @@ export function useLibraryCurrentViewSongs({
         return;
       }
 
-      const playlist = playlists.value.find(item => item.id === filterCondition.value);
-      const paths = playlist?.songPaths.filter(path => canonicalPathSet.value.has(path)) ?? [];
+      const paths = currentPlaylistPaths.value;
       if (paths.length === 0) {
         playlistViewSongPaths.value = [];
         playlistSearchHasMore.value = false;
@@ -496,16 +465,9 @@ export function useLibraryCurrentViewSongs({
           return;
         }
         playlistSearchHasMore.value = false;
-        const resolvedPaths = await loadFavoriteSongPaths({
-          favoritePaths: paths,
-          query,
-          sortMode: sortMode === 'custom' ? 'title' : sortMode,
-        });
+        const resolvedPaths = await loadCompletePlaylistPaths(paths, query, sortMode);
         if (requestId === playlistViewRequestId) {
-          const resolvedPathSet = new Set(resolvedPaths);
-          playlistViewSongPaths.value = sortMode === 'custom'
-            ? paths.filter(path => resolvedPathSet.has(path))
-            : resolvedPaths;
+          playlistViewSongPaths.value = resolvedPaths;
         }
       } catch {
         if (requestId === playlistViewRequestId) {
@@ -731,9 +693,7 @@ export function useLibraryCurrentViewSongs({
       }
 
       if (currentViewMode.value === 'recent') {
-        return localSortMode.value === 'custom'
-          ? applyCustomPathOrder(recentViewSongPaths.value, localCustomOrder.value)
-          : recentViewSongPaths.value;
+        return recentViewSongPaths.value;
       }
 
       if (currentViewMode.value === 'all') {
@@ -825,11 +785,7 @@ export function useLibraryCurrentViewSongs({
     }
 
     if (currentViewMode.value === 'recent') {
-      if (localSortMode.value !== 'custom') {
-        return recentViewSongPaths.value;
-      }
-
-      return applyCustomPathOrder(recentViewSongPaths.value, localCustomOrder.value);
+      return recentViewSongPaths.value;
     }
 
     if (currentViewMode.value === 'favorites') {
@@ -930,18 +886,6 @@ export function useLibraryCurrentViewSongs({
           favoriteViewSongPaths.value = [...favoriteViewSongPaths.value, ...paths];
           favoriteSearchHasMore.value = paths.length === 256;
         }
-      } else if (viewMode === 'recent' && recentSearchHasMore.value && localSortMode.value !== 'custom') {
-        const paths = await tauriInvoke('get_recent_song_paths_view', {
-          recentEntries: recentSongs.value.map(item => ({ songPath: item.path, playedAt: item.playedAt })),
-          query,
-          sortMode: localSortMode.value,
-          offset: recentViewSongPaths.value.length,
-          limit: 256,
-        });
-        if (query === searchQuery.value && viewMode === currentViewMode.value) {
-          recentViewSongPaths.value = [...recentViewSongPaths.value, ...paths];
-          recentSearchHasMore.value = paths.length === 256;
-        }
       } else if (viewMode === 'folder' && folderSearchHasMore.value && folderSortMode.value !== 'custom') {
         const requestId = folderViewRequestId;
         const folderPath = currentFolderFilter.value;
@@ -1009,16 +953,72 @@ export function useLibraryCurrentViewSongs({
     if (!searchQuery.value.trim()) return false;
     if (currentViewMode.value === 'all') return allViewSongPaths.value.length < allSearchTotal.value;
     if (currentViewMode.value === 'favorites') return favoriteSearchHasMore.value;
-    if (currentViewMode.value === 'recent') return recentSearchHasMore.value;
+    if (currentViewMode.value === 'recent') return false;
     if (currentViewMode.value === 'folder') return folderSearchHasMore.value;
     if (currentViewMode.value === 'playlist') return playlistSearchHasMore.value;
     if (currentViewMode.value === 'artist' || currentViewMode.value === 'album') return detailSearchHasMore.value;
     return false;
   });
 
+  // SongTable pages search results. Batch operations need the matching paths
+  // without forcing those rows (or their metadata) into the rendered list.
+  const loadCompleteCurrentViewSongPaths = async (): Promise<string[]> => {
+    const query = searchQuery.value;
+    const view = currentViewMode.value;
+    const sortMode = localSortMode.value === 'custom' ? 'title' : localSortMode.value;
+    const filter = filterCondition.value;
+    if (view === 'playlist') {
+      return loadCompletePlaylistPaths(currentPlaylistPaths.value, query, playlistSortMode.value);
+    }
+    if (view === 'folder') {
+      const sort = folderSortMode.value;
+      if (sort === 'custom' && !query.trim()) return currentFolderSongPaths.value;
+      const paths = await loadFolderViewSongPaths({
+        folderPath: currentFolderFilter.value, query,
+        sortMode: sort === 'custom' ? 'title' : sort, includeSubfolders: includeSubfolders.value,
+      });
+      return sort === 'custom' ? applyCustomPathOrder(paths, currentFolderSongPaths.value) : paths;
+    }
+    if (view === 'album') {
+      if (!filter) return [];
+      const sort = albumDetailSortMode.value;
+      if (sort === 'track_number' || sort === 'track_number_desc') {
+        return query.trim()
+          ? tauriInvoke('get_library_song_paths_for_all_view', { albumFilter: filter, query, sortMode: sort })
+          : loadAlbumSongPaths(filter, sort);
+      }
+      return loadAllViewSongPaths({ albumFilter: filter, query, sortMode: sort });
+    }
+
+    let paths: string[];
+    if (view === 'favorites') {
+      const detailFilter = favTab.value === 'songs' ? null : favDetailFilter.value;
+      if (favTab.value !== 'songs' && !detailFilter) return [];
+      paths = await loadFavoriteSongPaths({ favoritePaths: favoriteSongPaths.value, query, sortMode, detailFilter });
+    } else if (view === 'recent') {
+      return recentTab.value === 'songs' ? loadRecentSongPaths({ recentSongs: recentSongs.value, query }) : [];
+    } else if (view === 'artist' || view === 'all') {
+      if (view === 'artist' && !filter) return [];
+      paths = await loadAllViewSongPaths({
+        query, sortMode,
+        artistFilter: view === 'artist' ? filter : localMusicTab.value === 'artist' ? currentArtistFilter.value : '',
+        albumFilter: view === 'all' && localMusicTab.value === 'album' ? currentAlbumFilter.value : '',
+        albumArtist: view === 'artist' && currentArtistBrowseMode.value === 'albumArtist',
+      });
+      if (view === 'artist' && !query.trim()) return paths;
+      if (view === 'all' && !query.trim() && localSortMode.value !== 'custom') {
+        return paths.filter(path => canonicalPathSet.value.has(path));
+      }
+    } else {
+      return currentViewSongPaths.value;
+    }
+    return localSortMode.value === 'custom' ? applyCustomPathOrder(paths, localCustomOrder.value) : paths;
+  };
+
   return {
     currentViewSongPaths,
     currentViewSongs,
+    loadCompleteCurrentViewSongPaths,
     loadMoreCurrentSearchResults,
     hasMoreCurrentSearchResults,
     currentSearchResultTotal: computed(() => (

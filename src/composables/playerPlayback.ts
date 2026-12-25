@@ -1,3 +1,4 @@
+import type { PlaybackSource } from '../features/songNotification/settings';
 import { storeToRefs } from 'pinia';
 import { watch } from 'vue';
 import type { Song } from '../types';
@@ -8,7 +9,11 @@ import { useUiStore } from '../shared/stores/ui';
 import { useCoverCache } from './useCoverCache';
 import { useRenderingPower } from './renderingPower';
 
-interface PlaySongOptions {
+export interface PlaySongOptions {
+  // An explicit null bypasses queue attribution for temporary tracks and auditions.
+  playlistId?: string | null;
+  replaceQueueOrigin?: boolean;
+  source?: PlaybackSource;
   updateShuffleHistory?: boolean;
   clearShuffleFuture?: boolean;
   preserveQueue?: boolean;
@@ -37,7 +42,7 @@ export interface PlaybackStartedPayload {
 interface CreatePlayerPlaybackDeps {
   getDisplaySongPaths?: () => string[];
   getDisplaySongList?: () => Song[];
-  addToHistory: (song: Song) => void | Promise<void>;
+  addToHistory: (song: Song, playlistId?: string) => void | Promise<void>;
   loadLyrics: () => void | Promise<void>;
   handleAutoNext: () => void;
   onPlaybackError?: (message: string) => void;
@@ -108,6 +113,12 @@ export const createPlayerPlayback = ({
   let activePlaybackRequest: number | null = null;
   let failedPlaybackId: number | null = null;
   let finishedPlaybackId: number | null = null;
+  let queueOrigin: { id: string; paths: Set<string> } | undefined;
+  let activePlaylistId: string | undefined;
+  const stopQueueOriginWatcher = watch(playQueuePaths, paths => {
+    if (!paths.length) queueOrigin = undefined;
+  }, { flush: 'sync' });
+  let activeSource: PlaybackSource = 'direct';
   let startedPlaybackId: number | null = null;
   let lastStartedSongPath: string | null | undefined;
   const pendingPlaybackErrors = new Map<number, PlaybackErrorPayload>();
@@ -200,7 +211,16 @@ export const createPlayerPlayback = ({
     return paths;
   };
 
+  let trackIntervalTimer: ReturnType<typeof setTimeout> | null = null;
+  const cancelTrackInterval = () => {
+    if (trackIntervalTimer !== null) {
+      clearTimeout(trackIntervalTimer);
+      trackIntervalTimer = null;
+    }
+  };
+
   const stopPlaybackRuntime = () => {
+    cancelTrackInterval();
     runtimeGeneration += 1;
     if (progressTimerId !== null) {
       clearTimeout(progressTimerId);
@@ -313,8 +333,23 @@ export const createPlayerPlayback = ({
     if (!currentSong.value || payload.playbackId <= 0) return;
     if (payload.playbackId === currentPlaybackId.value) {
       if (!isPlaying.value || finishedPlaybackId === payload.playbackId) return;
+      if (activePlaybackRequest !== playRequestId) return;
       finishedPlaybackId = payload.playbackId;
-      handleAutoNext();
+      const seconds = settingsStore.settings.audio.trackIntervalSeconds ?? 0;
+      if (seconds === 0) {
+        handleAutoNext();
+        return;
+      }
+      stopPlaybackRuntime();
+      flushPlaySession();
+      reanchorPlaybackClock(currentSong.value.duration || currentTime.value);
+      const path = currentSong.value.path;
+      trackIntervalTimer = setTimeout(() => {
+        trackIntervalTimer = null;
+        if (isPlaying.value && currentSong.value?.path === path && currentPlaybackId.value === payload.playbackId) {
+          handleAutoNext();
+        }
+      }, seconds * 1000);
     } else if (pendingPlayRequest === playRequestId) {
       pendingPlaybackFinished.add(payload.playbackId);
     }
@@ -327,9 +362,11 @@ export const createPlayerPlayback = ({
       if (activePlaybackRequest !== playRequestId || !isSongLoaded.value
         || failedPlaybackId === payload.playbackId || startedPlaybackId === payload.playbackId) return;
       startedPlaybackId = payload.playbackId;
+      void addToHistory(song, activePlaylistId);
       const songChanged = lastStartedSongPath !== song.path;
       lastStartedSongPath = song.path;
       if (isPlaying.value && songChanged) {
+        playbackStore.songChangeSource = activeSource;
         playbackStore.songChangeRevision += 1;
       }
     } else if (pendingPlayRequest === playRequestId) {
@@ -340,6 +377,7 @@ export const createPlayerPlayback = ({
 
   const playSong = async (song: Song, options: PlaySongOptions = {}) => {
     playbackIntentId += 1;
+    cancelTrackInterval();
     const requestId = ++playRequestId;
     const resolvedSong = resolveSongForPlayback
       ? await resolveSongForPlayback(song).catch(() => song)
@@ -453,7 +491,14 @@ export const createPlayerPlayback = ({
     accumulatedTime = 0;
     sessionStartTime = null;
 
-    addToHistory(song);
+    if (options.playlistId) {
+      queueOrigin = { id: options.playlistId, paths: new Set(playQueuePaths.value) };
+    } else if ((!preserveQueue && !options.insertAfterCurrent) || options.replaceQueueOrigin) {
+      queueOrigin = undefined;
+    }
+    const playlistId = options.playlistId === undefined && preserveQueue
+      ? (queueOrigin?.paths.has(song.path) ? queueOrigin.id : undefined)
+      : options.playlistId ?? undefined;
 
     const audioFilePath = song.cue_source_path || song.path;
     const startOffsetMs = cueStartOffset + Math.round(resumeTime * 1000);
@@ -480,6 +525,8 @@ export const createPlayerPlayback = ({
       });
       if (requestId !== playRequestId || currentSong.value?.path !== song.path) return;
 
+      activePlaylistId = playlistId;
+      activeSource = options.source ?? 'direct';
       currentPlaybackId.value = pId;
       pendingPlayRequest = null;
       const pendingError = pendingPlaybackErrors.get(pId);
@@ -494,7 +541,7 @@ export const createPlayerPlayback = ({
       }
       isSongLoaded.value = true;
       if (pendingFinished) {
-        if (pendingStarted) lastStartedSongPath = song.path;
+        if (pendingStarted) handlePlaybackStarted({ playbackId: pId });
         handlePlaybackFinished({ playbackId: pId });
         return;
       }
@@ -551,6 +598,11 @@ export const createPlayerPlayback = ({
 
     if (isPlaying.value) {
       await pauseSong();
+      return;
+    }
+
+    if (finishedPlaybackId === currentPlaybackId.value) {
+      handleAutoNext();
       return;
     }
 
@@ -675,16 +727,18 @@ export const createPlayerPlayback = ({
     pendingPlaybackFinished.clear();
     pendingPlaybackStarted.clear();
     stopPowerModeWatcher();
+    stopQueueOriginWatcher();
   };
 
   const stopPowerModeWatcher = watch(isMainWindowLowPower, () => {
-    if (currentSong.value && isPlaying.value && !isSeeking) {
+    if (currentSong.value && isPlaying.value && !isSeeking && trackIntervalTimer === null) {
       startPlaybackRuntime();
     }
   });
 
   return {
     getPlayRequestId: () => playRequestId,
+    cancelTrackInterval,
     flushPlaySession,
     playSong,
     pauseSong,

@@ -555,6 +555,17 @@ unsafe fn run(
     let mut previous_interaction = (false, false, None);
     let mut previous_flags = None;
     let mut recovery_count = 0;
+    let mut last_switch_hover = None;
+    let mut set_switch_hover = |direction: Option<&'static str>| {
+        if direction != last_switch_hover {
+            last_switch_hover = direction;
+            let _ = app.emit_to(
+                "main",
+                "song-notification:hover",
+                serde_json::json!({"source":"desktopLyrics","direction":direction}),
+            );
+        }
+    };
     let mut last_cursor = POINT::default();
     let mut cursor_moved_at = Instant::now();
     let mut previous_opacity = 1.;
@@ -598,6 +609,7 @@ unsafe fn run(
                 break;
             }
             if message.message == WM_QUIT {
+                set_switch_hover(None);
                 return Ok(());
             }
             let _ = TranslateMessage(&message);
@@ -606,7 +618,10 @@ unsafe fn run(
         // The sender is bounded in frequency (400ms playback); coalesce state within this tick.
         for command in receiver.try_iter() {
             match command {
-                Command::Close => return Ok(()),
+                Command::Close => {
+                    set_switch_hover(None);
+                    return Ok(());
+                }
                 Command::Reveal => {
                     reveal_until = Instant::now() + Duration::from_millis(1200);
                     dirty = true;
@@ -675,7 +690,12 @@ unsafe fn run(
         let y = (cursor.y - bounds.y) as f32 / scale;
         let width = bounds.width as f32 / scale;
         let over = x >= 0. && y >= 0. && x < width && y < bounds.height as f32 / scale;
-        let hover = toolbar_hit(x, y, width, state.settings.is_locked);
+        let toolbar_enabled = !state.settings.is_locked || state.settings.show_unlock_button;
+        let hover = if toolbar_enabled {
+            toolbar_hit(x, y, width, state.settings.is_locked)
+        } else {
+            None
+        };
         for event in events {
             match event {
                 WindowEvent::Click => {
@@ -808,7 +828,13 @@ unsafe fn run(
         }
         display_position.observe(bounds);
         let toolbar_state = toolbar_interaction(state.settings.is_locked, over, hover, revealed);
-        let toolbar = toolbar_state.visible;
+        let toolbar = toolbar_state.visible && (!state.settings.is_locked || state.settings.show_unlock_button);
+        let switch_hover = match hover {
+            Some(1) if toolbar && !hidden => Some("previous"),
+            Some(3) if toolbar && !hidden => Some("next"),
+            _ => None,
+        };
+        set_switch_hover(switch_hover);
         let surface = state.settings.always_show_shadow_background
             || (!state.settings.is_locked && (over || revealed));
         let interaction = (toolbar, surface, hover);
@@ -823,7 +849,7 @@ unsafe fn run(
                 toolbar,
             })
         });
-        let transparent = toolbar_state.click_through;
+        let transparent = toolbar_state.click_through || (state.settings.is_locked && !state.settings.show_unlock_button);
         let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
         let desired = if transparent {
             style | WS_EX_TRANSPARENT.0

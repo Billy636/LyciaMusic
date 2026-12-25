@@ -19,8 +19,8 @@ export const createPlayerHistoryFavorites = ({
     libraryCollections.toggleFavorite(song.path);
   };
 
-  const addToHistory = async (song: Song) => {
-    await libraryCollections.addToHistory(song);
+  const addToHistory = async (song: Song, playlistId?: string) => {
+    await libraryCollections.addToHistory(song, playlistId);
   };
 
   const removeFromHistory = async (songPaths: string[]) => {

@@ -1,0 +1,25 @@
+.song-menu-surface {
+  --song-menu-hover: rgb(15 23 42 / 7%);
+  color: #1f2937;
+  border-color: rgb(15 23 42 / 15%);
+  background-color: #fff;
+  box-shadow: 0 12px 36px rgb(0 0 0 / 20%);
+}
+
+.dark .song-menu-surface {
+  --song-menu-hover: rgb(255 255 255 / 10%);
+  color: #f1f5f9;
+  border-color: rgb(255 255 255 / 16%);
+  background-color: #242428;
+}
+
+.song-menu-item:hover,
+.song-menu-item:focus-visible {
+  background-color: var(--song-menu-hover);
+}
+
+.song-menu-divider {
+  height: 1px;
+  margin: 0.34rem 0.85rem;
+  background: linear-gradient(90deg, rgba(148, 163, 184, 0), rgba(148, 163, 184, 0.34), rgba(148, 163, 184, 0));
+}

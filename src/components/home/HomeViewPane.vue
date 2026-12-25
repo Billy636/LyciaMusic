@@ -24,6 +24,7 @@ interface Props {
   isManagementMode: boolean;
   activeRootPath: string;
   selectedCount: number;
+  canCancelSelectAll: boolean;
   folderTree: FolderNode[];
   currentFolderFilter: string;
   playlistDetail: PlaylistDetail | null;
@@ -48,6 +49,7 @@ const emit = defineEmits<{
   (event: 'update:selectedPaths', value: Set<string>): void;
   (event: 'playAll'): void;
   (event: 'batchPlay'): void;
+  (event: 'selectAll'): void;
   (event: 'showAddToPlaylist'): void;
   (event: 'batchDelete'): void;
   (event: 'folderBatchDelete'): void;
@@ -106,6 +108,7 @@ const songTableMemoryScopeKey = computed(() =>
     <div :key="localViewMode === 'genre' ? 'genre' : viewTransitionKey" class="flex flex-1 flex-col min-h-0 min-w-0">
       <HomeHeaderPanel
         :localViewMode="localViewMode"
+        :hasSongs="localSongPaths.length > 0"
         :isBatchMode="isBatchMode"
         :isManagementMode="isManagementMode"
         :activeRootPath="activeRootPath"
@@ -130,11 +133,15 @@ const songTableMemoryScopeKey = computed(() =>
         @rootDeleteFolder="(path) => $emit('rootDeleteFolder', path)"
         @activeRootChange="$emit('activeRootChange', $event)"
         @renamePlaylist="$emit('renamePlaylist')"
+        :canCancelSelectAll="canCancelSelectAll"
+        @selectAll="$emit('selectAll')"
         @refreshAll="$emit('refreshAll')"
       />
 
       <HomeContentPanel
         :localViewMode="localViewMode"
+        :canCancelSelectAll="canCancelSelectAll"
+        @selectAll="$emit('selectAll')"
         :isBatchMode="isBatchMode"
         :isManagementMode="isManagementMode"
         :artistActiveTab="artistActiveTab"

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, computed, watch, nextTick } from 'vue';
+import { ListChecks } from 'lucide-vue-next';
 
 const props = defineProps<{
   visible: boolean;
@@ -7,9 +8,10 @@ const props = defineProps<{
   y: number;
   playlistName: string;
   selectedCount?: number;
+  allSelected: boolean;
 }>();
 
-const emit = defineEmits(['close', 'play', 'addToQueue', 'delete', 'cancel']);
+const emit = defineEmits(['close', 'play', 'addToQueue', 'toggleAll', 'delete', 'cancel']);
 
 const menuRef = ref<HTMLElement | null>(null);
 
@@ -99,6 +101,11 @@ const itemClass = "px-4 py-2.5 hover:bg-gray-100 dark:hover:bg-white/10 cursor-p
       </div>
 
       <div class="h-[1px] bg-gray-100 dark:bg-white/10 my-1"></div>
+
+      <button type="button" :class="[itemClass, 'w-full']" :aria-pressed="allSelected" @click="emit('toggleAll')">
+        <ListChecks :size="20" class="mr-3 text-gray-500 dark:text-white/60" aria-hidden="true" />
+        <span>{{ allSelected ? '取消全选' : '全选快捷歌单' }}</span>
+      </button>
 
       <div @click="emit('delete')" class="px-4 py-2.5 hover:bg-gray-100 dark:hover:bg-white/10 cursor-pointer text-[#EC4141] flex items-center group transition-colors">
         <div class="w-5 h-5 mr-3 flex items-center justify-center text-[#EC4141]">

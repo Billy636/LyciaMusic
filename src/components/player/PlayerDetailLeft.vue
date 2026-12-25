@@ -14,6 +14,7 @@ import { useCoverRotation } from './useCoverRotation';
 
 const props = defineProps<{
   isExpanded?: boolean;
+  immersiveArtwork?: boolean;
   isResizingWindow?: boolean;
   isCoverFocused?: boolean;
   isFocusTransitioning?: boolean;
@@ -26,7 +27,8 @@ const mainHasCover = computed(() => ['cover', 'song', 'both'].includes(footer.va
 // Without a main-page thumbnail, keep the cover at its large-cover geometry
 // even when collapsed: only opacity changes, never a flight from empty space.
 const usesLargeCoverLayout = computed(() => !!props.isExpanded || !mainHasCover.value);
-const isCircleCover = computed(() => footer.value.coverShape[usesLargeCoverLayout.value ? 'detail' : 'main'] === 'circle');
+const edgeToEdge = computed(() => props.immersiveArtwork && props.isExpanded && !props.isCoverFocused);
+const isCircleCover = computed(() => !edgeToEdge.value && footer.value.coverShape[usesLargeCoverLayout.value ? 'detail' : 'main'] === 'circle');
 const isCoverFocusMove = ref(false);
 watch([() => !!props.isExpanded, () => !!props.isCoverFocused], ([expanded, focused], [wasExpanded, wasFocused]) => {
   // Only an in-page layout toggle uses the focus timing. A remembered layout
@@ -231,6 +233,7 @@ useCoverRotation(rotationSurfaceRef, reflectionRotationRef,
   () => isPlaying.value && !isMainWindowLowPower.value
     && (!!props.isExpanded || (mainHasCover.value && footerCoverVisible.value)), 700);
 useCoverTilt(detailCoverRef, tiltSurfaceRef, () => !!props.isExpanded
+  && !edgeToEdge.value
   && !props.isResizingWindow
   && !showContextMenu.value
   && !isMainWindowLowPower.value
@@ -251,6 +254,7 @@ defineExpose({ detailCoverRef });
       :aria-pressed="!!props.isCoverFocused"
       :aria-label="props.isCoverFocused ? '恢复封面与歌词布局' : '居中欣赏封面，隐藏歌词'"
       :class="[
+        edgeToEdge ? 'shared-cover--edge-to-edge' : '',
         usesLargeCoverLayout ? 'top-[45%] left-[calc(75px+18%)] -translate-x-1/2 -translate-y-1/2 w-[clamp(220px,45vh,580px)]' : 'top-[calc(100vh-64px)] left-[16px] translate-x-0 translate-y-0 w-12',
         isCircleCover ? 'rounded-[50%]' : usesLargeCoverLayout ? 'rounded-2xl' : 'rounded-lg',
         props.isExpanded ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none',
@@ -272,7 +276,7 @@ defineExpose({ detailCoverRef });
         ref="tiltSurfaceRef"
         class="cover-tilt-surface relative w-full h-full rounded-[inherit] pointer-events-none"
         :style="{
-          boxShadow: props.isExpanded && isPlaying
+          boxShadow: edgeToEdge ? 'none' : props.isExpanded && isPlaying
             ? `0 30px 60px -12px rgba(0,0,0,0.6), 0 18px 36px -18px rgba(0,0,0,0.7), 0 0 80px -20px ${dominantColors[0]}44`
             : (props.isExpanded ? '0 10px 20px -5px rgba(0,0,0,0.4)' : 'none'),
         }"
@@ -293,7 +297,7 @@ defineExpose({ detailCoverRef });
 
         <!-- Glass Table Reflection Layer -->
         <transition name="reflection-reveal" appear>
-          <div v-if="props.isExpanded" class="absolute top-[calc(100%+2px)] left-0 w-full h-[65%] pointer-events-none z-10 reflection-wrapper overflow-hidden">
+          <div v-if="props.isExpanded && !edgeToEdge" class="absolute top-[calc(100%+2px)] left-0 w-full h-[65%] pointer-events-none z-10 reflection-wrapper overflow-hidden">
             <div class="absolute inset-0 reflection-glass overflow-hidden">
               <div class="absolute top-0 left-0 w-full aspect-square scale-y-[-1]">
                 <div ref="reflectionRotationRef" class="reflection-mask cover-rotation-surface w-full h-full overflow-hidden" :class="isCircleCover ? 'rounded-[50%]' : 'rounded-2xl'">
@@ -334,6 +338,25 @@ defineExpose({ detailCoverRef });
     border-radius var(--cover-shape-duration) var(--cover-layout-easing),
     opacity var(--cover-opacity-duration) var(--cover-layout-easing),
     transform var(--cover-move-duration) var(--cover-move-easing);
+}
+
+.shared-cover.shared-cover--edge-to-edge {
+  inset: 0 auto 0 0;
+  width: 63%;
+  height: 100%;
+  aspect-ratio: auto;
+  translate: none;
+  border-radius: 0;
+  overflow: hidden;
+  mask-image: linear-gradient(to right, black 0%, black 65%, transparent 100%);
+}
+
+.shared-cover--edge-to-edge::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(to top, rgb(0 0 0 / 42%), transparent 18%);
 }
 
 .shared-cover:focus-visible {

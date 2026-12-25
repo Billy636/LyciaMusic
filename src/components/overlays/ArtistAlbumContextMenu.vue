@@ -142,7 +142,7 @@ const handlePlay = async () => {
   if (song) {
     playbackStore.playQueuePaths = paths;
     playbackStore.tempQueuePaths = [];
-    await playSong(song, { preserveQueue: true });
+    await playSong(song, { preserveQueue: true, replaceQueueOrigin: true });
     showToast(`已开始播放`, 'success');
   }
 };

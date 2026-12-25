@@ -153,6 +153,9 @@ export const playerStorage = {
       const playlist = item as Playlist;
       return typeof playlist.id === 'string' && typeof playlist.name === 'string' && Array.isArray(playlist.songPaths);
     }).map(playlist => {
+      if (typeof playlist.customCoverPath !== 'string' || !playlist.customCoverPath.trim()) {
+        delete playlist.customCoverPath;
+      }
       if (playlist.importData && !isPlaylistImportData(playlist.importData)) {
         const restored = { ...playlist };
         delete restored.importData;

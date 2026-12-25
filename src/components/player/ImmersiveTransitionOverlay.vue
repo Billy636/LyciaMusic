@@ -2,7 +2,7 @@
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import PlayerDetailBackground from './PlayerDetailBackground.vue';
 
-const props = defineProps<{ active: boolean }>();
+const props = defineProps<{ active: boolean; customBackgroundSrc: string }>();
 
 // Keep the native window transition independent of its visual treatment. Only
 // composite opacity here: no screenshots, full-page blur, or window resize loop.
@@ -123,7 +123,7 @@ defineExpose({ play });
       @contextmenu.prevent
       @wheel.stop.prevent
     >
-      <PlayerDetailBackground :active="true" />
+      <PlayerDetailBackground :active="true" :custom-background-src="customBackgroundSrc" />
     </div>
   </Teleport>
 </template>

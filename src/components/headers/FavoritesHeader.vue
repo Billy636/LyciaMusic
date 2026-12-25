@@ -1,10 +1,14 @@
 <script setup lang="ts">
+import BatchSelectAllButton from '../common/BatchSelectAllButton.vue';
+
 defineProps<{
   isBatchMode: boolean;
   selectedCount?: number;
+  allSelected: boolean;
+  canSelectAll: boolean;
 }>();
 
-const emit = defineEmits(['update:isBatchMode', 'playAll', 'batchPlay', 'addToPlaylist', 'batchDelete', 'clearAll', 'addAllToQueue']);
+const emit = defineEmits(['update:isBatchMode', 'playAll', 'batchPlay', 'selectAll', 'addToPlaylist', 'batchDelete', 'clearAll', 'addAllToQueue']);
 
 const handlePlayAll = () => { 
   emit('playAll');
@@ -28,6 +32,7 @@ const handleEnterBatchMode = () => {
         <button @click="emit('batchPlay')" class="bg-[#EC4141] hover:bg-[#d13b3b] text-white px-4 py-1.5 rounded-full text-sm transition flex items-center gap-1 active:scale-95 shadow-sm">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" /></svg>
         </button>
+        <BatchSelectAllButton :all-selected="allSelected" :disabled="!canSelectAll" @click="emit('selectAll')" />
         <button @click="emit('addToPlaylist')" class="bg-gray-100 dark:bg-white/10 hover:bg-gray-200 dark:hover:bg-white/20 text-gray-700 dark:text-gray-200 px-4 py-1.5 rounded text-sm transition flex items-center gap-1 active:scale-95">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg> 收藏到歌单
         </button>

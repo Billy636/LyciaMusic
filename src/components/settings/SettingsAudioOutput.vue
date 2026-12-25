@@ -293,6 +293,18 @@ onScopeDispose(() => {
             />
           </button>
         </div>
+        <div class="desktop-setting-row">
+          <div class="flex-1 space-y-1">
+            <label for="track-interval" class="text-sm font-medium text-gray-800 dark:text-gray-200">歌曲播放间隔</label>
+            <div class="text-xs app-text-secondary">歌曲播完后，等待指定时间再自动播放下一首。</div>
+          </div>
+          <div class="flex items-center gap-3">
+            <input id="track-interval" v-model.number="settings.audio.trackIntervalSeconds"
+              type="range" min="0" max="15" step="1" :aria-valuetext="(settings.audio.trackIntervalSeconds ?? 0) + ' 秒'"
+              class="w-36 accent-[#EC4141]" />
+            <output for="track-interval" class="w-10 text-right text-sm tabular-nums">{{ settings.audio.trackIntervalSeconds ?? 0 }} 秒</output>
+          </div>
+        </div>
         <!-- 音量平衡主开关行 -->
         <div class="desktop-setting-row">
           <div>

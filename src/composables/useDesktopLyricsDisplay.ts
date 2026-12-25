@@ -1,3 +1,5 @@
+import { desktopBackgroundStyle } from '../features/desktopLyrics/background';
+import { defaultDesktopLyricsSettings } from './lyrics/constants';
 import { emitTo } from '@tauri-apps/api/event';
 import { computed, ref, type CSSProperties, type Ref } from 'vue';
 
@@ -112,11 +114,16 @@ export function useDesktopLyricsDisplay(showDragShadow: Ref<boolean>) {
     showRomaji: false,
     isAlwaysOnTop: false,
     alwaysShowShadowBackground: false,
+    backgroundShape: defaultDesktopLyricsSettings.backgroundShape,
+    backgroundColorMode: defaultDesktopLyricsSettings.backgroundColorMode,
+    customBackgroundColor: defaultDesktopLyricsSettings.customBackgroundColor,
+    backgroundOpacity: defaultDesktopLyricsSettings.backgroundOpacity,
     autoHideWhenFullscreen: true,
     autoHideWhenPaused: false,
     showDoubleLine: false,
     enableWordEffect: true,
     isLocked: false,
+    showUnlockButton: false,
     persistLock: false,
     centerHorizontally: false,
     colorScheme: 'auto',
@@ -532,7 +539,7 @@ export function useDesktopLyricsDisplay(showDragShadow: Ref<boolean>) {
       '--desktop-second-line-text-shadow-blur': `${Math.round(settings.value.secondLineTextShadowStrength * 0.24)}px`,
       '--desktop-text-stroke-color': settings.value.textStrokeColor,
       '--desktop-text-stroke-width': `${(settings.value.textStrokeDepth * 0.03).toFixed(2)}px`,
-      outline: shouldShowSurface ? '1px solid rgba(255, 255, 255, 0.16)' : 'none',
+      ...(shouldShowSurface ? desktopBackgroundStyle(settings.value) : {}),
     } as Record<string, string>;
   });
   const activeLyricIndex = computed(() => {

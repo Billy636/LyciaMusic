@@ -9,7 +9,7 @@ const props = withDefaults(defineProps<{
   max: number;
   step: number;
   defaultValue: number;
-  format?: 'scale' | 'offset' | 'time';
+  format?: 'scale' | 'offset' | 'time' | 'pixels';
   decreaseLabel?: string;
   increaseLabel?: string;
 }>(), {
@@ -26,6 +26,7 @@ const emit = defineEmits<{
 const rangeId = `lyrics-appearance-range-${useId()}`;
 const labelId = `${rangeId}-label`;
 const valueText = computed(() => {
+  if (props.format === 'pixels') return `${Math.round(props.modelValue)} px`;
   const value = Math.round(props.modelValue * (props.format === 'scale' ? 100 : 1));
   const sign = props.format !== 'scale' && value > 0 ? '+' : '';
   return `${sign}${value}${props.format === 'time' ? ' ms' : '%'}`;

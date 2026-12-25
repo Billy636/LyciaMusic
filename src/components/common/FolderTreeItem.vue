@@ -60,6 +60,7 @@
           <span>{{ node.child_count > 0 ? `${node.child_count} 个文件夹` : `${node.song_count} 首` }}</span>
         </div>
       </div>
+      <span v-if="canDrag?.(node)" data-folder-drag-handle class="hidden touch-none cursor-grab px-2 text-gray-400 [@media(any-pointer:coarse)]:inline-block" @click.stop title="拖动文件夹">☰</span>
     </div>
 
     <transition
@@ -87,6 +88,7 @@
           v-for="child in node.children"
           :key="child.path"
           :node="child"
+          :can-drag="canDrag"
           :depth="depth + 1"
           :selectedPath="selectedPath"
           @select="(childNode) => $emit('select', childNode)"
@@ -110,6 +112,7 @@ const props = defineProps<{
   node: FolderNode;
   depth: number;
   selectedPath: string;
+  canDrag?: (node: FolderNode) => boolean;
 }>();
 
 const emit = defineEmits<{

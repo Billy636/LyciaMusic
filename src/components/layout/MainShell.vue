@@ -24,7 +24,6 @@ const { visible: showPlaylistImport } = usePlaylistImportDialog();
 
 const route = useRoute();
 const {
-  isMiniMode,
   isExternalDragActive,
   libraryScanProgress,
   libraryScanPhaseLabel,
@@ -53,7 +52,6 @@ const pageTransitionName = usePageTransition(() => route.path, skipNextPageTrans
 const { isSettingsLayout, commitPageLayout } = usePageTransitionLayout(
   () => route.path,
   skipNextPageTransition,
-  isMiniMode,
 );
 
 const PLAY_QUEUE_LEAVE_MS = 300;
@@ -129,13 +127,11 @@ useDesktopLyricsWindowBridge();
     class="flex flex-col h-screen w-full text-gray-800 dark:text-gray-200 relative overflow-hidden font-sans"
     :style="{ '--app-sidebar-width': `${sidebarWidth}px` }"
   >
-    <transition name="window-restore">
-      <GlobalBackground v-if="!isMiniMode" />
-    </transition>
+    <GlobalBackground />
 
     <transition name="startup-composition-mask">
       <div
-        v-if="startupCompositionMaskVisible && !isMiniMode"
+        v-if="startupCompositionMaskVisible"
         class="startup-composition-mask fixed inset-0 z-[10000] pointer-events-none overflow-hidden"
       >
         <div class="startup-composition-mask__grain"></div>
@@ -163,7 +159,7 @@ useDesktopLyricsWindowBridge();
 
     <transition name="drop-overlay">
       <div
-        v-if="isExternalDragActive && !isMiniMode"
+        v-if="isExternalDragActive"
         class="absolute inset-0 z-[140] pointer-events-none flex items-center justify-center bg-black/15 backdrop-blur-sm"
       >
         <div class="rounded-[28px] border border-white/35 bg-white/75 px-8 py-6 text-center shadow-[0_24px_60px_rgba(0,0,0,0.2)] dark:border-white/10 dark:bg-black/65">
@@ -175,7 +171,7 @@ useDesktopLyricsWindowBridge();
 
     <transition name="scan-progress">
       <div
-        v-if="libraryScanProgress && !isMiniMode"
+        v-if="libraryScanProgress"
         class="hidden absolute right-4 top-14 z-[145] w-[320px] overflow-hidden rounded-[22px] border border-white/45 bg-white/82 p-4 shadow-[0_24px_60px_rgba(15,23,42,0.18)] backdrop-blur-2xl dark:border-white/10 dark:bg-black/70"
       >
         <div class="flex items-start justify-between gap-3">
@@ -213,7 +209,6 @@ useDesktopLyricsWindowBridge();
     </transition>
 
     <div
-      v-if="!isMiniMode"
       class="flex-1 flex overflow-hidden relative z-10 transition-colors duration-500"
       :class="mainContainerClass"
       :style="{ backdropFilter: mainBlurStyle }"
@@ -251,7 +246,7 @@ useDesktopLyricsWindowBridge();
     </div>
 
     <div
-      v-if="!isMiniMode && isFooterVisible"
+      v-if="isFooterVisible"
       class="relative z-[60] transition-colors duration-500"
       :class="footerContainerClass"
       :style="{ backdropFilter: footerBlurStyle }"
@@ -263,10 +258,10 @@ useDesktopLyricsWindowBridge();
       </transition>
     </div>
 
-    <PlayQueueSidebar v-if="!isMiniMode && isPlayQueueMounted" />
+    <PlayQueueSidebar v-if="isPlayQueueMounted" />
 
     <AddToPlaylistModal
-      v-if="!isMiniMode && showAddToPlaylistModal"
+      v-if="showAddToPlaylistModal"
       :visible="showAddToPlaylistModal"
       :selectedCount="playlistAddTargetSongs.length"
       @close="closeAddToPlaylistDialog"
@@ -274,7 +269,7 @@ useDesktopLyricsWindowBridge();
     />
 
     <SongInfoModal
-      v-if="!isMiniMode && isSongInfoVisible"
+      v-if="isSongInfoVisible"
       :visible="isSongInfoVisible"
       :song="currentSongInfo"
       @close="closeSongInfo"
@@ -363,23 +358,6 @@ useDesktopLyricsWindowBridge();
   transform: translateY(0);
   max-height: 80px !important;
   opacity: 1;
-}
-
-.window-restore-enter-active {
-  transition: opacity 0.4s ease-out, transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.window-restore-leave-active {
-  transition: none;
-}
-
-.window-restore-enter-from {
-  opacity: 0;
-  transform: scale(0.95);
-}
-
-.window-restore-leave-to {
-  opacity: 0;
 }
 
 .startup-composition-mask-enter-active,

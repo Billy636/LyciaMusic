@@ -1,3 +1,4 @@
+import type { SongCardSettings } from '../features/songNotification/settings';
 import type { TaskbarContentMode, TaskbarCoverShape, TaskbarLyricEffect } from '../features/taskbarPlayer/shared';
 import type { PlaylistImportData } from '../features/playlistImport/types';
 
@@ -178,10 +179,7 @@ export interface GenreGroups {
 
 export interface RecentPlaylistCatalogItem {
   id: string;
-  name: string;
-  count: number;
   playedAt: number;
-  firstSongPath: string;
 }
 
 export interface HistoryItem {
@@ -193,6 +191,7 @@ export interface Playlist {
   id: string;
   name: string;
   songPaths: string[];
+  customCoverPath?: string;
   createdAt?: string;
   importData?: PlaylistImportData;
 }
@@ -211,6 +210,7 @@ export interface LibraryScanSettings {
   includedExtensions: string[];
   readCue: boolean;
   excludedDirectories: string[];
+  splitUnspacedArtistSlash?: boolean;
 }
 
 export type RemoteSourceProvider = 'webdav';
@@ -326,7 +326,7 @@ export interface LibraryScanSession {
   sourcePath?: string;
 }
 
-export type PlayerBackgroundMode = 'original' | 'soft' | 'gradient';
+export type PlayerBackgroundMode = 'original' | 'soft' | 'gradient' | 'custom';
 export type PlayerBackgroundPalette = 'indigo' | 'rose' | 'teal' | 'cover';
 
 export interface ThemeSettings {
@@ -335,6 +335,8 @@ export interface ThemeSettings {
   playerBackgroundMode?: PlayerBackgroundMode;
   playerBackgroundPalette?: PlayerBackgroundPalette;
   playerBackgroundMotion?: boolean;
+  playerBackgroundImagePath?: string;
+  playerBackgroundImageOptions?: PlayerBackgroundImageOptions;
   windowMaterial: 'none' | 'mica' | 'acrylic' | 'blur' | 'transparent';
   retainMaterialOnUnfocus: boolean;
   flowColorBoost: number;
@@ -361,6 +363,10 @@ export interface ThemeSettings {
     imageHeight?: number;
   }
 }
+
+export type PlayerBackgroundImageOptions = Required<Pick<ThemeSettings['customBackground'],
+  'blur' | 'opacity' | 'maskColor' | 'maskAlpha' | 'scale' | 'translateX' | 'translateY'
+>>;
 
 export type SidebarNavigationId =
   | 'localMusic'
@@ -420,6 +426,8 @@ export interface LyricsSettings {
   readingOrder: LyricsReadingOrder;
   readingOrderOverrides: Record<string, LyricsReadingOrder>;
   playerRenderMode: LyricsPlayerRenderMode;
+  playerPageStyle?: 'original' | 'immersive';
+  touchDoubleTapSeek?: boolean;
   playerWritingMode: LyricsPlayerWritingMode;
   playerVerticalScrollDirection: LyricsVerticalScrollDirection;
   playerFontScale: number;
@@ -434,6 +442,10 @@ export interface LyricsSettings {
 export interface DesktopLyricsSettings {
   isAlwaysOnTop: boolean;
   alwaysShowShadowBackground: boolean;
+  backgroundShape: 'square' | 'rounded' | 'pill';
+  backgroundColorMode: 'dark' | 'light' | 'custom';
+  customBackgroundColor: string;
+  backgroundOpacity: number;
   autoHideWhenFullscreen: boolean;
   autoHideWhenPaused: boolean;
   showDoubleLine: boolean;
@@ -441,6 +453,7 @@ export interface DesktopLyricsSettings {
   overflowMode?: 'scroll' | 'wrap';
   enableWordEffect: boolean;
   isLocked: boolean;
+  showUnlockButton: boolean;
   persistLock: boolean;
   centerHorizontally: boolean;
   colorScheme: LyricsColorScheme;
@@ -486,6 +499,7 @@ export interface EqualizerSettings {
 export interface AudioSettings {
   outputMode: AudioOutputMode;
   playbackFadeEnabled?: boolean;
+  trackIntervalSeconds?: number;
   volumeBalance: {
     enabled: boolean;
     gainOffsetDb: number;
@@ -502,7 +516,7 @@ export type ShortcutActionId =
   | 'nextSong'
   | 'volumeUp'
   | 'volumeDown'
-  | 'toggleMiniMode'
+  | 'toggleTaskbarPlayer'
   | 'toggleFavorite'
   | 'addSongHighlight'
   | 'playSongHighlight'
@@ -533,6 +547,7 @@ export interface AppSettings {
   closeToTray: boolean;
   showDesktopLyrics: boolean;
   showSongNotification: boolean;
+  songCard: SongCardSettings;
   showQualityBadges: boolean;
   showSongComments: boolean;
   doubleClickCurrentSongToPause: boolean;
@@ -556,7 +571,6 @@ export interface AppSettings {
   shortcuts: ShortcutSettings;
   showTaskbarPlayer: boolean;
   showTaskbarPlayerIcon: boolean;
-  showMiniPlayerIcon: boolean;
   taskbarBackgroundOpacity: number;
   taskbarWindowWidth: number;
   taskbarTextColor: string;

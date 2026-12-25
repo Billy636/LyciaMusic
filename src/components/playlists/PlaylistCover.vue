@@ -2,14 +2,17 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Music2 } from 'lucide-vue-next';
 import { useCoverCache } from '../../composables/useCoverCache';
+import { useCustomPlaylistCover } from '../../composables/useCustomPlaylistCover';
 import type { Playlist } from '../../types';
 
 const props = defineProps<{ playlist: Playlist; compact?: boolean }>();
 const { loadCover } = useCoverCache();
+const { getCustomCoverUrl, markCustomCoverFailed } = useCustomPlaylistCover();
+const customCover = computed(() => getCustomCoverUrl(props.playlist.customCoverPath));
 const element = ref<HTMLElement | null>(null);
 const inView = ref(false);
 const covers = ref<string[]>([]);
-const paths = computed(() => [...new Set(props.playlist.songPaths.slice(0, 4))]);
+const paths = computed(() => customCover.value ? [] : [...new Set(props.playlist.songPaths.slice(0, 4))]);
 const palette = computed(() => {
   let hash = 0;
   for (const character of props.playlist.id) hash = (hash * 31 + character.charCodeAt(0)) | 0;
@@ -48,7 +51,8 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="element" class="playlist-cover" :class="[`palette-${palette}`, { compact }]" aria-hidden="true">
-    <div v-if="covers.length >= 4" class="cover-mosaic">
+    <img v-if="customCover" :key="customCover" :src="customCover" class="cover-image" alt="" loading="lazy" @error="markCustomCoverFailed(playlist.customCoverPath)" />
+    <div v-else-if="covers.length >= 4" class="cover-mosaic">
       <img v-for="cover in covers.slice(0, 4)" :key="cover" :src="cover" alt="" loading="lazy" @error="covers = covers.filter(url => url !== cover)" />
     </div>
     <img v-else-if="covers.length" :src="covers[0]" class="cover-image" alt="" loading="lazy" @error="covers = covers.slice(1)" />

@@ -295,7 +295,7 @@ async function audition(path: string) {
   try {
     if (currentSong.value?.path === path) { await togglePlay(); return; }
     const song = await loadSong(path) ?? (await fileApi.parseAudioFiles([path]))[0];
-    if (song && !disposed) await playSong(song, { preserveQueue: true });
+    if (song && !disposed) await playSong(song, { preserveQueue: true, playlistId: null });
   } catch (e) { if (!disposed) fail(e); }
   finally { auditionLoadingPath.value = null; }
 }

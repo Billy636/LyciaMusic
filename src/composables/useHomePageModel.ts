@@ -9,6 +9,7 @@ import { useHomeFolderManagement } from './useHomeFolderManagement';
 import { useHomeNavigation } from './useHomeNavigation';
 import { useHomePlaylistRename } from './useHomePlaylistRename';
 import { useScopedBatchSelection } from './useScopedBatchSelection';
+import { useSongSelectAll } from './useSongSelectAll';
 
 import { useHomeViewState } from './useHomeViewState';
 import { usePlayerViewState } from './usePlayerViewState';
@@ -42,6 +43,9 @@ export function useHomePageModel() {
 
   const {
     currentViewMode,
+    localMusicTab,
+    currentArtistFilter,
+    currentAlbumFilter,
     activeRootPath,
     currentFolderFilter,
     filterCondition,
@@ -127,6 +131,10 @@ export function useHomePageModel() {
       currentViewMode.value,
       filterCondition.value,
       currentViewMode.value === 'artist' ? currentArtistBrowseMode.value : '',
+      currentViewMode.value === 'artist' ? artistActiveTab.value : '',
+      currentViewMode.value === 'all' ? localMusicTab.value : '',
+      currentViewMode.value === 'all' && localMusicTab.value === 'artist' ? currentArtistFilter.value : '',
+      currentViewMode.value === 'all' && localMusicTab.value === 'album' ? currentAlbumFilter.value : '',
       currentFolderFilter.value,
       currentViewMode.value === 'folder' && includeSubfolders.value,
     ].join('::'),
@@ -135,6 +143,7 @@ export function useHomePageModel() {
     isBatchMode,
     selectedPaths,
   } = useScopedBatchSelection(batchSelectionScopeKey);
+  const { canCancelSelectAll, handleSelectAll } = useSongSelectAll(isBatchMode, selectedPaths, batchSelectionScopeKey);
 
   const {
     showContextMenu,
@@ -266,10 +275,13 @@ export function useHomePageModel() {
     albumSortMode,
   });
 
+  const sourcePlaylist = () => currentViewMode.value === 'playlist' ? filterCondition.value : undefined;
+
   const handlePlayAll = async () => {
+    const playlistId = sourcePlaylist();
     const song = await loadSong(localSongPaths.value[0] ?? '');
     if (song) {
-      await playSong(song);
+      await playSong(song, { playlistId });
     }
   };
 
@@ -278,14 +290,15 @@ export function useHomePageModel() {
       searchQuery.value.trim().length > 0 &&
       ['all', 'artist', 'album', 'folder', 'genre'].includes(currentViewMode.value);
 
-    void playSong(song, shouldInsertAfterCurrent ? { insertAfterCurrent: true } : undefined);
+    void playSong(song, { playlistId: sourcePlaylist(), insertAfterCurrent: shouldInsertAfterCurrent });
   };
 
   const handleBatchPlay = async () => {
     const firstSelectedPath = localSongPaths.value.find(path => selectedPaths.value.has(path));
+    const playlistId = sourcePlaylist();
     const song = await loadSong(firstSelectedPath ?? '');
     if (song) {
-      await playSong(song);
+      await playSong(song, { playlistId });
     }
   };
 
@@ -368,6 +381,8 @@ export function useHomePageModel() {
     setSongTableRef,
     handlePlayAll,
     handleBatchPlay,
+    handleSelectAll,
+    canCancelSelectAll,
     handleAddToPlaylistRequest,
     requestBatchDelete,
     handleFolderBatchDelete,

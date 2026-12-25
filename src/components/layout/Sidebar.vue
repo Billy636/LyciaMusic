@@ -11,6 +11,7 @@ import { useHomeNavigation } from '../../composables/useHomeNavigation';
 import { useSidebarNavigationPath } from '../../composables/useSidebarNavigationPath';
 import { useLibraryCollections } from '../../features/collections/useLibraryCollections';
 import { usePlaylistLibraryStore } from '../../features/collections/playlistLibrary';
+import { usePlaylistPlayback } from '../../features/playback/usePlaylistPlayback';
 import { usePlaybackController } from '../../features/playback/usePlaybackController';
 import { usePlayerLibraryView } from '../../features/library/usePlayerLibraryView';
 import { dragSession } from '../../composables/dragState';
@@ -27,7 +28,8 @@ import SidebarPlaylists from './SidebarPlaylists.vue';
 import type { Playlist } from '../../types';
 
 const { artistList, albumList } = usePlayerLibraryView();
-const { playSong, addSongsToQueue, clearQueue } = usePlaybackController();
+const { addSongsToQueue } = usePlaybackController();
+const { playPlaylist } = usePlaylistPlayback();
 const { settings } = useSettings();
 
 const {
@@ -143,6 +145,8 @@ const handleHoverAlbums = () => {
 
 const {
   selectedPlaylistIds,
+  allShortcutsSelected,
+  toggleAllShortcuts,
   ensurePlaylistSelected,
   handlePlaylistClick,
   handleBackgroundClick,
@@ -158,7 +162,7 @@ const clearPlaylistSelection = () => {
 };
 
 watch(activePlaylistId, (id) => {
-  if (!id) {
+  if (!id || !shortcutPlaylists.value.some(playlist => playlist.id === id)) {
     clearPlaylistSelection();
   } else if (!selectedPlaylistIds.value.has(id)) {
     clearPlaylistSelection();
@@ -184,11 +188,19 @@ const {
   ensurePlaylistSelected,
   getSongsFromPlaylist,
   addSongsToQueue,
-  clearQueue,
-  playSong,
+  playPlaylist,
   openHomePlaylist,
   deletePlaylist,
   clearSelection: clearPlaylistSelection,
+});
+
+const handleMenuToggleAll = () => {
+  toggleAllShortcuts();
+  showContextMenu.value = false;
+};
+
+watch(visibleShortcutPlaylists, shortcuts => {
+  if (!shortcuts.some(playlist => playlist.id === targetPlaylist.value?.id)) showContextMenu.value = false;
 });
 
 const {
@@ -332,10 +344,12 @@ const handleOpenStatisticsView = () => {
       :y="contextMenuY"
       :playlist-name="targetPlaylist?.name || ''"
       :selected-count="selectedPlaylistIds.size"
+      :all-selected="allShortcutsSelected"
       @close="showContextMenu = false"
       @cancel="showContextMenu = false"
       @play="handleMenuPlay"
       @add-to-queue="handleMenuAddToQueue"
+      @toggle-all="handleMenuToggleAll"
       @delete="handleMenuDelete"
     />
 

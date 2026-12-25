@@ -1,6 +1,7 @@
 use id3::TagLike;
 use lofty::config::ParseOptions;
-use lofty::file::{FileType, TaggedFile, TaggedFileExt};
+use lofty::file::{AudioFile, FileType, TaggedFile, TaggedFileExt};
+use lofty::mp4::{AtomData, AtomIdent, Mp4File};
 use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::probe::Probe;
 use lofty::properties::FileProperties;
@@ -13,6 +14,7 @@ use std::path::Path;
 pub struct TagTextMetadata {
     pub title: Option<String>,
     pub artist: Option<String>,
+    pub artist_names: Vec<String>,
     pub album: Option<String>,
     pub album_artist: Option<String>,
 }
@@ -48,11 +50,13 @@ fn read_tagged_file_from_path_with_cover_mode(
 ) -> lofty::error::Result<TaggedFile> {
     let options = ParseOptions::new().read_cover_art(read_cover_art);
 
-    match Probe::open(path)?
-        .guess_file_type()?
-        .options(options)
-        .read()
-    {
+    let probe = Probe::open(path)?.guess_file_type()?;
+    let result = if probe.file_type() == Some(FileType::Mp4) {
+        read_mp4_with_artist_credits(&mut probe.into_inner(), options)
+    } else {
+        probe.options(options).read()
+    };
+    match result {
         Ok(mut tagged_file) => {
             prefer_leading_id3v2_text(path, &mut tagged_file);
             Ok(tagged_file)
@@ -73,6 +77,54 @@ fn read_tagged_file_from_path_with_cover_mode(
     }
 }
 
+fn read_mp4_with_artist_credits(
+    reader: &mut (impl Read + Seek),
+    options: ParseOptions,
+) -> lofty::error::Result<TaggedFile> {
+    let file = Mp4File::read_from(reader, options)?;
+    // Lofty's generic MP4 tag conversion keeps only the first data value of each atom.
+    let mut credits = Vec::new();
+    if let Some(ilst) = file.ilst() {
+        for atom in ilst {
+            let key = match atom.ident() {
+                AtomIdent::Fourcc(ident) if ident == b"\xa9ART" => ItemKey::TrackArtist,
+                AtomIdent::Fourcc(ident) if ident == b"aART" => ItemKey::AlbumArtist,
+                AtomIdent::Freeform { mean, name }
+                    if mean.eq_ignore_ascii_case("com.apple.iTunes")
+                        && ["ARTISTS", "ALBUMARTISTS"]
+                            .iter()
+                            .any(|field| name.eq_ignore_ascii_case(field)) =>
+                {
+                    ItemKey::Unknown(format!("----:{mean}:{name}"))
+                }
+                _ => continue,
+            };
+            let values = atom
+                .data()
+                .filter_map(|value| match value {
+                    AtomData::UTF8(text) | AtomData::UTF16(text) => clean_text(text),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            if !values.is_empty() {
+                credits.push((key, values));
+            }
+        }
+    }
+    let mut tagged: TaggedFile = file.into();
+    if let Some(tag) = tagged.tag_mut(TagType::Mp4Ilst) {
+        for (key, _) in &credits {
+            tag.remove_key(key);
+        }
+        for (key, values) in credits {
+            for value in values {
+                tag.push_unchecked(TagItem::new(key.clone(), ItemValue::Text(value)));
+            }
+        }
+    }
+    Ok(tagged)
+}
+
 pub fn extract_text_metadata<T>(tagged_file: &T) -> TagTextMetadata
 where
     T: TaggedFileExt + ?Sized,
@@ -84,8 +136,21 @@ where
             metadata.title = read_title(tag);
         }
 
-        if metadata.artist.is_none() {
-            metadata.artist = read_artist(tag);
+        if metadata.artist.is_none() && metadata.artist_names.is_empty() {
+            let native_names = read_credit_values(tag, Some(&ItemKey::TrackArtist), &["ARTIST"]);
+            let explicit_names = read_credit_values(tag, None, ARTIST_CREDIT_TAGS);
+            metadata.artist = if !native_names.is_empty() {
+                Some(native_names.join(" / "))
+            } else if !explicit_names.is_empty() {
+                Some(explicit_names.join(" / "))
+            } else {
+                read_artist(tag)
+            };
+            if !explicit_names.is_empty() {
+                metadata.artist_names = explicit_names;
+            } else if native_names.len() > 1 {
+                metadata.artist_names = native_names;
+            }
         }
 
         if metadata.album.is_none() {
@@ -417,11 +482,7 @@ fn read_salvaged_mp4_tags(path: &Path, read_cover_art: bool) -> Result<TaggedFil
         .read_cover_art(read_cover_art)
         .parsing_mode(lofty::config::ParsingMode::Relaxed);
 
-    if let Ok(mut tf) = Probe::new(BufReader::new(offset_reader))
-        .set_file_type(FileType::Mp4)
-        .options(options)
-        .read()
-    {
+    if let Ok(mut tf) = read_mp4_with_artist_credits(&mut BufReader::new(offset_reader), options) {
         for tag in tags {
             tf.insert_tag(tag);
         }
@@ -1005,7 +1066,13 @@ where
             let mut data = vec![0u8; frame_size];
             reader.read_exact(&mut data).ok()?;
             if let Some(text) = decode_id3v2_text_frame(&data) {
-                let _ = tag.insert_text(key, text);
+                if key == ItemKey::TrackArtist {
+                    for value in text.split('\0').filter_map(clean_text) {
+                        let _ = tag.push(TagItem::new(key.clone(), ItemValue::Text(value)));
+                    }
+                } else {
+                    let _ = tag.insert_text(key, text);
+                }
             }
         } else {
             reader.seek(SeekFrom::Current(frame_size as i64)).ok()?;
@@ -1129,6 +1196,19 @@ fn copy_preferred_id3v2_text(target_tag: &mut Tag, leading_tag: &Tag) {
     ];
 
     for key in KEYS {
+        if *key == ItemKey::TrackArtist {
+            let leading_values = leading_tag.get_strings(key).collect::<Vec<_>>();
+            if !leading_values.is_empty()
+                && (leading_values.len() > 1 || target_tag.get_strings(key).count() <= 1)
+            {
+                target_tag.remove_key(key);
+                for value in leading_values {
+                    let _ = target_tag
+                        .push(TagItem::new(key.clone(), ItemValue::Text(value.to_owned())));
+                }
+            }
+            continue;
+        }
         if let Some(value) = leading_tag.get_string(key).and_then(clean_text) {
             let _ = target_tag.insert_text(key.clone(), value);
         }
@@ -1237,6 +1317,14 @@ fn lofty_tag_from_id3(id3_tag: id3::Tag, read_cover_art: bool) -> Tag {
     insert_optional_text(&mut lofty_tag, ItemKey::TrackArtist, id3_tag.artist());
     insert_optional_text(&mut lofty_tag, ItemKey::AlbumTitle, id3_tag.album());
     insert_optional_text(&mut lofty_tag, ItemKey::AlbumArtist, id3_tag.album_artist());
+    for value in id3_tag.extended_texts() {
+        if value.description.eq_ignore_ascii_case("ARTISTS") {
+            lofty_tag.push_unchecked(TagItem::new(
+                ItemKey::Unknown(value.description.clone()),
+                ItemValue::Text(value.value.clone()),
+            ));
+        }
+    }
     insert_optional_text(
         &mut lofty_tag,
         ItemKey::RecordingDate,
@@ -1339,6 +1427,12 @@ fn read_artist(tag: &Tag) -> Option<String> {
     })
 }
 
+const ARTIST_CREDIT_TAGS: &[&str] = &["ARTISTS", "TXXX:ARTISTS", "----:com.apple.iTunes:ARTISTS"];
+
+pub(super) fn clear_explicit_artist_credits(tag: &mut Tag) {
+    tag.retain(|item| !is_credit_tag(item.key(), ARTIST_CREDIT_TAGS));
+}
+
 fn read_album(tag: &Tag) -> Option<String> {
     tag.album().as_deref().and_then(clean_text).or_else(|| {
         read_tag_text(
@@ -1350,15 +1444,40 @@ fn read_album(tag: &Tag) -> Option<String> {
 }
 
 fn read_album_artist(tag: &Tag) -> Option<String> {
-    read_tag_text(
+    let values = read_credit_values(
         tag,
-        &[
-            ItemKey::AlbumArtist,
-            ItemKey::TrackArtist,
-            ItemKey::Performer,
-        ],
-        &["ALBUMARTIST", "ALBUM ARTIST", "TPE2", "IART"],
-    )
+        Some(&ItemKey::AlbumArtist),
+        &["ALBUMARTIST", "ALBUM ARTIST", "TPE2"],
+    );
+    let values = if values.is_empty() {
+        read_credit_values(
+            tag,
+            None,
+            &[
+                "ALBUMARTISTS",
+                "ALBUM ARTISTS",
+                "TXXX:ALBUMARTISTS",
+                "TXXX:ALBUM ARTISTS",
+                "----:com.apple.iTunes:ALBUMARTISTS",
+            ],
+        )
+    } else {
+        values
+    };
+    (!values.is_empty()).then(|| values.join(" / "))
+}
+
+fn read_credit_values(tag: &Tag, key: Option<&ItemKey>, aliases: &[&str]) -> Vec<String> {
+    tag.items()
+        .filter(|item| key == Some(item.key()) || is_credit_tag(item.key(), aliases))
+        .filter_map(|item| item.value().text())
+        .flat_map(|text| text.split('\0'))
+        .filter_map(clean_text)
+        .collect()
+}
+
+fn is_credit_tag(key: &ItemKey, aliases: &[&str]) -> bool {
+    matches!(key, ItemKey::Unknown(raw) if aliases.iter().any(|alias| raw.eq_ignore_ascii_case(alias)))
 }
 
 fn read_tag_text(tag: &Tag, keys: &[ItemKey], unknown_keys: &[&str]) -> Option<String> {

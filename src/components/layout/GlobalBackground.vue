@@ -9,7 +9,7 @@ import { usePlaybackStore } from '../../features/playback/store';
 import { useWindowMaterial } from '../../composables/windowMaterial';
 import { getPreblurredBackgroundUrl } from '../../composables/preblurredBackgroundCache';
 import { useRenderingPower } from '../../composables/renderingPower';
-import { calculateCoverGeometry } from '../../composables/useThemeBackgroundGeometry';
+import { backgroundRenderScale, calculateBackgroundTransform, calculateCoverGeometry } from '../../composables/useThemeBackgroundGeometry';
 import {
   cancelCustomBackgroundImage,
   customBackgroundCacheResetVersion,
@@ -25,7 +25,7 @@ import { useCustomBackgroundPreviewState } from '../../composables/customBackgro
 import FlowBackground from './FlowBackground.vue';
 import MistBackground from './MistBackground.vue';
 
-const { currentSong, currentCover, currentCoverPath, currentCoverFull, showPlayerDetail, isMiniMode } = usePlayer();
+const { currentSong, currentCover, currentCoverPath, currentCoverFull, showPlayerDetail } = usePlayer();
 const { theme, isDarkTheme, patchTheme } = useThemeSettings();
 const { activeWindowMaterial } = useWindowMaterial();
 const { loadFullCover } = useCoverCache();
@@ -33,7 +33,6 @@ const { isMainWindowLowPower } = useRenderingPower();
 const { isCustomBackgroundPreviewOpen } = useCustomBackgroundPreviewState();
 const playbackStore = usePlaybackStore();
 const { currentSongPath } = storeToRefs(playbackStore);
-const isBackgroundPreparationSuspended = computed(() => isMainWindowLowPower.value || isMiniMode.value);
 
 // --- 大背景物理尺寸动态测量 ---
 const backgroundRoot = ref<HTMLElement | null>(null);
@@ -44,10 +43,9 @@ let containerSizeFrame = 0;
 let containerSizeTimer: ReturnType<typeof setTimeout> | null = null;
 
 const updateContainerSize = () => {
-  if (isBackgroundPreparationSuspended.value) return;
+  if (isMainWindowLowPower.value) return;
   const bgEl = backgroundRoot.value;
   if (!bgEl) return;
-  // Layout dimensions exclude the scale used by the window-restore transition.
   // Keep the last valid size while a hidden/minimized WebView has no layout.
   const width = bgEl.clientWidth;
   const height = bgEl.clientHeight;
@@ -66,7 +64,7 @@ const cancelContainerSizeRefresh = () => {
 
 const refreshContainerSizeAfterRestore = () => {
   cancelContainerSizeRefresh();
-  if (isBackgroundPreparationSuspended.value) return;
+  if (isMainWindowLowPower.value) return;
   updateContainerSize();
   containerSizeFrame = window.requestAnimationFrame(() => {
     updateContainerSize();
@@ -116,7 +114,7 @@ watch(
     () => theme.value.customBackground?.blur,
     () => customRenderTarget.value.width,
     () => customRenderTarget.value.height,
-    isBackgroundPreparationSuspended,
+    isMainWindowLowPower,
     customBackgroundCacheResetVersion,
   ],
   async ([mode, path, configuredMediaType, blur]) => {
@@ -128,7 +126,7 @@ watch(
       customMediaReady.value = false;
       return;
     }
-    if (isBackgroundPreparationSuspended.value) {
+    if (isMainWindowLowPower.value) {
       void cancelCustomBackgroundImage('global-background').catch(() => {});
       return;
     }
@@ -147,7 +145,7 @@ watch(
         : await loadCustomBackgroundMediaMetadata(convertFileSrc(path), mediaType);
       if (
         requestId !== customMediaRequestId
-        || isBackgroundPreparationSuspended.value
+        || isMainWindowLowPower.value
         || cacheResetVersion !== customBackgroundCacheResetVersion.value
       ) return;
 
@@ -284,7 +282,7 @@ const customMediaSrc = computed(() => {
 });
 
 const shouldSuspendCustomVideo = computed(() => (
-  isMainWindowLowPower.value || isCustomBackgroundPreviewOpen.value || isMiniMode.value
+  isMainWindowLowPower.value || isCustomBackgroundPreviewOpen.value
 ));
 const customVideoPlaybackSrc = computed(() => (
   renderedCustomMedia.value?.mediaType === 'video' && !shouldSuspendCustomVideo.value
@@ -330,7 +328,7 @@ let fullCoverRequestId = 0;
 let preblurRequestId = 0;
 
 watch(
-  [() => activeBackgroundInfo.value?.type, currentSongPath, isBackgroundPreparationSuspended],
+  [() => activeBackgroundInfo.value?.type, currentSongPath, isMainWindowLowPower],
   async ([backgroundType, path, suspended]) => {
     const requestId = ++fullCoverRequestId;
     if (suspended || backgroundType !== 'blur' || !path) {
@@ -341,7 +339,7 @@ watch(
       const fullCoverUrl = await loadFullCover(path);
       if (
         requestId !== fullCoverRequestId
-        || isBackgroundPreparationSuspended.value
+        || isMainWindowLowPower.value
         || currentSongPath.value !== path
         || activeBackgroundInfo.value?.type !== 'blur'
       ) {
@@ -352,7 +350,7 @@ watch(
     } catch {
       if (
         requestId !== fullCoverRequestId
-        || isBackgroundPreparationSuspended.value
+        || isMainWindowLowPower.value
         || currentSongPath.value !== path
         || activeBackgroundInfo.value?.type !== 'blur'
       ) {
@@ -381,7 +379,7 @@ const staticBrightness = computed(() => {
 });
 
 watch(
-  [() => activeBackgroundInfo.value?.type, bgImageSrc, staticBlurAmount, staticBrightness, isBackgroundPreparationSuspended],
+  [() => activeBackgroundInfo.value?.type, bgImageSrc, staticBlurAmount, staticBrightness, isMainWindowLowPower],
   async ([backgroundType, src, blur, brightness, suspended]) => {
     const requestId = ++preblurRequestId;
     if (suspended) return;
@@ -404,7 +402,7 @@ watch(
 
     if (
       requestId !== preblurRequestId
-      || isBackgroundPreparationSuspended.value
+      || isMainWindowLowPower.value
       || activeBackgroundInfo.value?.type !== 'blur'
       || bgImageSrc.value !== src
     ) {
@@ -418,7 +416,7 @@ watch(
   { immediate: true },
 );
 
-watch(isBackgroundPreparationSuspended, refreshContainerSizeAfterRestore, { flush: 'post' });
+watch(isMainWindowLowPower, refreshContainerSizeAfterRestore, { flush: 'post' });
 
 onMounted(() => {
   updateContainerSize();
@@ -509,32 +507,8 @@ const customBgTransform = computed(() => {
     return { tx: 0, ty: 0, scale: 1.0 };
   }
 
-  const blurComp = Math.min(0.08, (info.blur || 0) * 0.002);
-  const renderScale = (info.scale || 1.0) + blurComp;
-  
-  let tx = (info.translateX || 0) * containerWidth.value;
-  let ty = (info.translateY || 0) * containerHeight.value;
-
-  if (
-    customBgGeometry.value
-    && containerWidth.value > 0
-    && containerHeight.value > 0
-  ) {
-    const scaledImgW = customBgGeometry.value.width * renderScale;
-    const scaledImgH = customBgGeometry.value.height * renderScale;
-
-    const maxTxPx = Math.max(0, (scaledImgW - containerWidth.value) / 2);
-    const maxTyPx = Math.max(0, (scaledImgH - containerHeight.value) / 2);
-
-    tx = Math.max(-maxTxPx, Math.min(maxTxPx, tx));
-    ty = Math.max(-maxTyPx, Math.min(maxTyPx, ty));
-  }
-
-  return {
-    tx,
-    ty,
-    scale: renderScale
-  };
+  return calculateBackgroundTransform(containerWidth.value, containerHeight.value, customBgGeometry.value,
+    backgroundRenderScale(info.scale, info.blur), info.translateX, info.translateY);
 });
 </script>
 
@@ -563,7 +537,7 @@ const customBgTransform = computed(() => {
         v-if="activeBackgroundInfo?.type === 'flow'"
         :cover-src="bgImageSrc"
         :cover-pending="coverPending"
-        :paused="reduceDynamicEffects || isMiniMode"
+        :paused="reduceDynamicEffects"
         :dark="isDarkTheme"
       />
     </transition>
@@ -572,7 +546,7 @@ const customBgTransform = computed(() => {
       <MistBackground
         v-if="activeBackgroundInfo?.type === 'mist'"
         :cover-src="activeBackgroundInfo.src"
-        :suspended="reduceDynamicEffects || isMiniMode"
+        :suspended="reduceDynamicEffects"
         :dark="isDarkTheme"
       />
     </transition>
@@ -598,7 +572,7 @@ const customBgTransform = computed(() => {
 
     <transition name="fade">
       <div
-        v-if="activeBackgroundInfo?.type === 'custom' && customMediaSrc && !isMiniMode"
+        v-if="activeBackgroundInfo?.type === 'custom' && customMediaSrc"
         class="absolute inset-0 global-background-container overflow-hidden"
       >
         <div

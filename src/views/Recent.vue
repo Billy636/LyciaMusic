@@ -3,6 +3,9 @@
     <RecentHeader
       v-model:isBatchMode="isBatchMode"
       :selectedCount="selectedPaths.size"
+      :all-selected="canCancelSelectAll"
+      :can-select-all="canCancelSelectAll || localSongPaths.length > 0"
+      @selectAll="handleSelectAll"
       @playAll="handlePlayAll"
       @batchPlay="handleBatchPlay"
       @addToPlaylist="openAddToPlaylistSelection"
@@ -13,7 +16,8 @@
     
     <div class="flex-1 flex overflow-hidden relative">
       
-      <section class="flex-1 flex overflow-hidden">
+      <RecentCollectionsGrid v-if="recentTab !== 'songs'" :key="recentTab" :tab="recentTab" />
+      <section v-else class="flex-1 flex overflow-hidden">
         <SongTable
           ref="songTableRef"
           :songs="localSongList"
@@ -44,7 +48,7 @@
     
     <ModernModal 
       :visible="showConfirm" 
-      title="删除记录" 
+      :title="confirmTitle"
       :content="confirmMessage" 
       type="danger" 
       confirm-text="删除" 
@@ -55,7 +59,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import type { Song } from '../types';
 import { useAddToPlaylistDialog } from '../features/collections/addToPlaylistDialog';
 import { useLibraryCollections } from '../features/collections/useLibraryCollections';
@@ -63,12 +67,16 @@ import { usePlaybackController } from '../features/playback/usePlaybackControlle
 import { usePlayerLibraryView } from '../features/library/usePlayerLibraryView';
 
 // 组件导入
+import RecentCollectionsGrid from '../components/common/RecentCollectionsGrid.vue';
 import RecentHeader from '../components/headers/RecentHeader.vue';
 import SongTable from '../components/song-list/SongTable.vue';
 import DragGhost from '../components/common/DragGhost.vue';
 import SongContextMenu from '../components/overlays/SongContextMenu.vue';
 import ModernModal from '../components/common/ModernModal.vue';
 import { useSongDrag } from '../composables/useSongDrag';
+import { usePlayerViewState } from '../composables/usePlayerViewState';
+import { useScopedBatchSelection } from '../composables/useScopedBatchSelection';
+import { useSongSelectAll } from '../composables/useSongSelectAll';
 import { useLibrarySongResolver } from '../composables/useLibrarySongResolver';
 
 const { currentViewSongPaths, displaySongList, searchQuery } = usePlayerLibraryView();
@@ -84,8 +92,9 @@ const localSongList = computed(() => displaySongList.value);
 const localSongPaths = computed(() => currentViewSongPaths.value);
 
 // ========== 状态管理 ==========
-const isBatchMode = ref(false);
-const selectedPaths = ref<Set<string>>(new Set());
+const { recentTab } = usePlayerViewState();
+const { isBatchMode, selectedPaths } = useScopedBatchSelection(recentTab);
+const { canCancelSelectAll, handleSelectAll } = useSongSelectAll(isBatchMode, selectedPaths, recentTab);
 const songTableRef = ref<any>(null);
 
 // 初始化拖拽逻辑
@@ -93,15 +102,13 @@ const { handleTableDragStart } = useSongDrag(localSongList, isBatchMode, selecte
 
 // 弹窗状态
 const showConfirm = ref(false);
+const confirmTitle = ref('删除记录');
 const confirmMessage = ref('');
 const confirmAction = ref<() => void>(() => {});
 const showContextMenu = ref(false);
 const contextMenuX = ref(0);
 const contextMenuY = ref(0);
 const contextMenuTargetSong = ref<Song | null>(null);
-
-// 监听批量模式变化，清空选择
-watch(isBatchMode, (val) => { if (!val) selectedPaths.value.clear(); });
 
 // ========== 业务逻辑处理 ==========
 
@@ -141,6 +148,7 @@ const executeBatchDelete = async () => {
 
 const requestBatchDelete = () => {
   if (selectedPaths.value.size === 0) return;
+  confirmTitle.value = '删除记录';
   confirmMessage.value = `确定要删除选中的 ${selectedPaths.value.size} 条播放记录吗？`;
   confirmAction.value = executeBatchDelete;
   showConfirm.value = true;
@@ -153,7 +161,8 @@ const executeConfirmAction = async () => {
 
 // 清空历史
 const handleClearHistory = () => {
-  confirmMessage.value = "确定要清空所有播放记录吗？";
+  confirmTitle.value = '清空最近播放';
+  confirmMessage.value = '将清空单曲、歌单和专辑的最近播放记录，保留音乐文件、歌单和听歌统计。';
   confirmAction.value = async () => {
     await clearHistory();
     showConfirm.value = false;

@@ -1,17 +1,33 @@
 import { tauriInvoke } from './invoke';
 import type { RecentHistoryImportRecord, RecentHistoryRecord } from './contracts';
 
+// Serialize history writes so a rapid play / remove / clear cannot land out of order.
+let pendingWrite: Promise<void> | undefined;
+function writeHistory(write: () => Promise<void>) {
+  const task = pendingWrite ? pendingWrite.then(write) : Promise.resolve(write());
+  const settled = task.catch(() => {});
+  pendingWrite = settled;
+  void settled.then(() => {
+    if (pendingWrite === settled) pendingWrite = undefined;
+  });
+  return task;
+}
+
 export const historyApi = {
-  addToHistory: (songPath: string) =>
-    tauriInvoke('add_to_history', { songPath }),
+  async getRecentPlaylists() {
+    await pendingWrite;
+    return tauriInvoke('get_recent_playlist_catalog');
+  },
+  addToHistory: (songPath: string, playlistId?: string) =>
+    writeHistory(() => tauriInvoke('add_to_history', { songPath, playlistId })),
   removeFromRecentHistory: (songPaths: string[]) =>
-    tauriInvoke('remove_from_recent_history', { songPaths }),
+    writeHistory(() => tauriInvoke('remove_from_recent_history', { songPaths })),
   removeSongsFromHistoryAndStatistics: (songPaths: string[]) =>
-    tauriInvoke('remove_songs_from_history_and_statistics', { songPaths }),
+    writeHistory(() => tauriInvoke('remove_songs_from_history_and_statistics', { songPaths })),
   clearRecentHistory: () =>
-    tauriInvoke('clear_recent_history'),
+    writeHistory(() => tauriInvoke('clear_recent_history')),
   getRecentHistory: (limit: number) =>
     tauriInvoke('get_recent_history', { limit }) as Promise<RecentHistoryRecord[]>,
   importRecentHistory: (entries: RecentHistoryImportRecord[]) =>
-    tauriInvoke('import_recent_history', { entries }),
+    writeHistory(() => tauriInvoke('import_recent_history', { entries })),
 };

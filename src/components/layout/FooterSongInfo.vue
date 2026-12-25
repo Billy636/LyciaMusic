@@ -2,13 +2,14 @@
 import { computed, ref, watch } from 'vue';
 import type { Song } from '../../types';
 import type { FooterBehavior, FooterCoverShape } from '../../types/footer';
+import SongArtistLinks from '../common/SongArtistLinks.vue';
 
 const props = defineProps<{
   mode: FooterBehavior['info']; width: number; song: Song | null; cover: string;
   currentTime: string; totalTime: string; expanded: boolean;
   downloadLabel?: string; preview?: boolean; coverShape?: FooterCoverShape;
 }>();
-defineEmits<{ toggle: [] }>();
+defineEmits<{ toggle: []; 'artist-navigate': [] }>();
 const hasCover = computed(() => ['cover', 'song', 'both'].includes(props.mode) && props.width >= 48);
 const textKind = computed(() => props.mode === 'time' ? 'time'
   : props.mode === 'song' || props.mode === 'both' ? 'song' : null);
@@ -39,7 +40,11 @@ watch([() => props.width, textKind], ([width, kind]) => {
           :class="{ 'pointer-events-auto cursor-pointer': song && !preview }">
           <template v-if="textKind === 'song'">
             <div class="footer-info-title truncate text-sm font-semibold">{{ song ? song.title || song.name.replace(/\.[^/.]+$/, '') : '听我想听的音乐' }}</div>
-            <div class="footer-info-secondary truncate text-xs" :class="{ 'tabular-nums': textMode === 'both' }">{{ downloadLabel || (textMode === 'song' ? song?.artist || 'My Music' : `${currentTime} / ${totalTime}`) }}</div>
+            <div class="footer-info-secondary truncate text-xs" :class="{ 'tabular-nums': textMode === 'both' }">
+              <SongArtistLinks v-if="!downloadLabel && textMode === 'song' && song"
+                :song="song" :disabled="preview" fallback="My Music" @navigate="$emit('artist-navigate')" />
+              <template v-else>{{ downloadLabel || (textMode === 'song' ? 'My Music' : `${currentTime} / ${totalTime}`) }}</template>
+            </div>
           </template>
           <div v-else class="footer-info-secondary truncate text-[12px] font-semibold tabular-nums tracking-wide">
             <template v-if="downloadLabel">{{ downloadLabel }}</template>

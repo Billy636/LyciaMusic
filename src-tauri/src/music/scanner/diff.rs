@@ -11,7 +11,7 @@ use super::parser::{
 use super::progress::ScanProgressReporter;
 use super::{
     clamp_i64_to_u32, deserialize_string_list, i64_to_bool, i64_to_u64_opt, i64_to_u8_opt,
-    ScanOptions,
+    resolve_song_artist_names, ScanOptions,
 };
 use crate::music::scan_settings::LocalScanRules;
 use rayon::prelude::*;
@@ -86,7 +86,7 @@ pub(super) fn load_db_snapshot_for_folder(
 
     let mut stmt = conn
         .prepare(
-                "SELECT id, path, title, artist, artist_names, effective_artist_names, album, album_artist, album_key, is_various_artists_album, collapse_artist_credits, duration, cover_thumb_path, bitrate, sample_rate, bit_depth, format, container, codec, file_size, track_number, disc_number, added_at, file_modified_at, cue_source_path, cue_start_offset, cue_end_offset, comment, genre
+                "SELECT id, path, title, artist, artist_names, effective_artist_names, album, album_artist, album_key, is_various_artists_album, collapse_artist_credits, duration, cover_thumb_path, bitrate, sample_rate, bit_depth, format, container, codec, file_size, track_number, disc_number, added_at, file_modified_at, cue_source_path, cue_start_offset, cue_end_offset, comment, genre, tagged_artist_names, tagged_album_artist, artist_credit_override
              FROM songs
              WHERE path = ?1
                 OR path LIKE ?2 ESCAPE '^'
@@ -132,6 +132,13 @@ pub(super) fn load_db_snapshot_for_folder(
                             artist: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
                             artist_names,
                             effective_artist_names,
+                            tagged_artist_names: row
+                                .get::<_, Option<String>>(29)?
+                                .and_then(|raw| serde_json::from_str(&raw).ok()),
+                            tagged_album_artist: row.get(30)?,
+                            artist_credit_override: row
+                                .get::<_, Option<String>>(31)?
+                                .and_then(|raw| serde_json::from_str(&raw).ok()),
                             album: row.get::<_, Option<String>>(6)?.unwrap_or_default(),
                             album_artist: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
                             album_key: row.get::<_, Option<String>>(8)?.unwrap_or_default(),
@@ -672,14 +679,15 @@ pub(super) fn collect_scan_diff_with_rules(
 
     for (candidate_index, candidate) in candidates.into_iter().enumerate() {
         if let Some(db_info) = db_snapshot.remove(&candidate.path_str) {
-            let needs_parse = options.force_metadata_refresh
-                || db_info.song.cue_source_path != candidate.cue_audio_path
-                || db_info.file_modified_at != candidate.disk_mtime
-                || db_info.file_size != candidate.disk_size
-                || song_identity_missing(&db_info.song)
-                || song_metadata_incomplete(&db_info.song)
-                // NULL 流派表示旧版本扫描的存量歌曲，借机回填一次流派标签。
-                || db_info.song.genre.is_none();
+            let needs_parse = db_info.song.tagged_artist_names.is_none()
+                || (!options.artist_credits_only
+                    && (options.force_metadata_refresh
+                        || db_info.song.cue_source_path != candidate.cue_audio_path
+                        || db_info.file_modified_at != candidate.disk_mtime
+                        || db_info.file_size != candidate.disk_size
+                        || song_identity_missing(&db_info.song)
+                        || song_metadata_incomplete(&db_info.song)
+                        || db_info.song.genre.is_none()));
 
             if needs_parse {
                 // Retain the persisted identity and keep the existing record if an
@@ -697,7 +705,7 @@ pub(super) fn collect_scan_diff_with_rules(
             } else {
                 to_delete.push(candidate.path_str);
             }
-        } else {
+        } else if !options.artist_credits_only {
             parse_tasks.push(ParseTask {
                 index: candidate_index,
                 path: candidate.path,
@@ -728,7 +736,7 @@ pub(super) fn collect_scan_diff_with_rules(
 
     let parsed_results = parse_tasks_in_parallel(parse_tasks, reporter.cloned(), options)?;
 
-    for result in parsed_results {
+    for result in parsed_results.into_iter().chain(cue_results) {
         match result {
             ParsedTaskResult::Song {
                 index,
@@ -736,28 +744,23 @@ pub(super) fn collect_scan_diff_with_rules(
                 change,
             } => {
                 if let Some(existing) = songs_by_index[index].as_ref() {
+                    if options.artist_credits_only {
+                        let mut retained = existing.clone();
+                        if song.artist != super::UNKNOWN_ARTIST || retained.artist.trim().is_empty()
+                        {
+                            retained.artist = song.artist;
+                        }
+                        retained.tagged_artist_names = song.tagged_artist_names;
+                        retained.tagged_album_artist = song.tagged_album_artist;
+                        retained.artist_avatar_bytes = song.artist_avatar_bytes;
+                        song = retained;
+                    }
                     song.id = existing.id;
-                }
-                songs_by_index[index] = Some(song);
-                changes_by_index[index] = Some(change);
-            }
-            ParsedTaskResult::Delete { index, path } => {
-                songs_by_index[index] = None;
-                to_delete.push(path);
-            }
-        }
-    }
-
-    // Merge CUE track results
-    for result in cue_results {
-        match result {
-            ParsedTaskResult::Song {
-                index,
-                mut song,
-                change,
-            } => {
-                if let Some(existing) = songs_by_index[index].as_ref() {
-                    song.id = existing.id;
+                    song.artist_credit_override = if song.artist == existing.artist {
+                        existing.artist_credit_override.clone()
+                    } else {
+                        None
+                    };
                 }
                 songs_by_index[index] = Some(song);
                 changes_by_index[index] = Some(change);
@@ -777,13 +780,38 @@ pub(super) fn collect_scan_diff_with_rules(
             changes.push(changes_by_index[index]);
         }
     }
-    to_delete.extend(db_snapshot.keys().cloned());
+    if options.artist_credits_only {
+        excluded_paths.clear();
+        to_delete.clear();
+        for entry in db_snapshot.into_values() {
+            songs.push(entry.song);
+            changes.push(None);
+        }
+    } else {
+        to_delete.extend(db_snapshot.keys().cloned());
+    }
 
-    enrich_album_groups(&mut songs);
+    for (song, change) in songs.iter_mut().zip(&mut changes) {
+        if (change.is_none() && !song.artist.contains('/'))
+            || song.tagged_artist_names.is_none()
+            || rules.is_delegated_song(song)
+        {
+            continue;
+        }
+        let names = resolve_song_artist_names(song, rules.settings.split_unspaced_artist_slash);
+        if names != song.artist_names {
+            song.artist_names = names;
+            change.get_or_insert(ChangeKind::Update);
+        }
+    }
+    let group_changes = enrich_album_groups(&mut songs);
 
     let mut to_add = Vec::new();
     let mut to_update = Vec::new();
-    for (song, change) in songs.iter_mut().zip(&changes) {
+    for ((song, change), group_changed) in songs.iter_mut().zip(&mut changes).zip(group_changes) {
+        if group_changed && song.tagged_artist_names.is_some() && !rules.is_delegated_song(song) {
+            change.get_or_insert(ChangeKind::Update);
+        }
         let target = match change {
             Some(ChangeKind::Add) => Some(&mut to_add),
             Some(ChangeKind::Update) => Some(&mut to_update),

@@ -14,10 +14,12 @@ interface PlaylistDetail {
 
 interface Props {
   localViewMode: string;
+  hasSongs: boolean;
   isBatchMode: boolean;
   isManagementMode: boolean;
   activeRootPath: string;
   selectedCount: number;
+  canCancelSelectAll: boolean;
   folderTree: FolderNode[];
   currentFolderFilter: string;
   playlistDetail: PlaylistDetail | null;
@@ -31,6 +33,7 @@ const emit = defineEmits<{
   (event: 'update:isManagementMode', value: boolean): void;
   (event: 'playAll'): void;
   (event: 'batchPlay'): void;
+  (event: 'selectAll'): void;
   (event: 'showAddToPlaylist'): void;
   (event: 'batchDelete'): void;
   (event: 'folderBatchDelete'): void;
@@ -60,13 +63,16 @@ const isManagementModeModel = computed({
 <template>
   <FoldersHeader
     v-if="localViewMode === 'folder'"
+    :hasSongs="hasSongs"
     v-model:isBatchMode="isBatchModeModel"
     :activeRootPath="activeRootPath"
     :selectedCount="selectedCount"
+    :canCancelSelectAll="canCancelSelectAll"
     :folderTree="folderTree"
     :currentFolderFilter="currentFolderFilter"
     @playAll="$emit('playAll')"
     @batchPlay="$emit('batchPlay')"
+    @selectAll="$emit('selectAll')"
     @addToPlaylist="$emit('showAddToPlaylist')"
     @rootCreatePlaylist="(path, name) => $emit('rootCreatePlaylist', path, name)"
     @batchDelete="$emit('folderBatchDelete')"
@@ -82,6 +88,9 @@ const isManagementModeModel = computed({
 
   <DetailHeader
     v-else-if="localViewMode === 'playlist'"
+    :hasSongs="hasSongs"
+    :canCancelSelectAll="canCancelSelectAll"
+    @selectAll="$emit('selectAll')"
     v-model:isBatchMode="isBatchModeModel"
     :title="playlistDetail?.name || ''"
     :subtitle="playlistDetail?.date ? `创建于 ${playlistDetail.date}` : ''"
@@ -90,7 +99,7 @@ const isManagementModeModel = computed({
     :showRename="true"
     @playAll="$emit('playAll')"
     @batchPlay="$emit('batchPlay')"
-    @addToPlaylist="$emit('showAddToPlaylist')"
+    @openAddToPlaylist="$emit('showAddToPlaylist')"
     @batchDelete="$emit('batchDelete')"
     @rename="$emit('renamePlaylist')"
   />
@@ -99,6 +108,7 @@ const isManagementModeModel = computed({
 
   <LocalMusicHeader
     v-else-if="!['statistics', 'artist', 'album'].includes(localViewMode)"
+    :hasSongs="hasSongs"
     v-model:isBatchMode="isBatchModeModel"
     :selectedCount="selectedCount"
     @playAll="$emit('playAll')"
@@ -106,6 +116,8 @@ const isManagementModeModel = computed({
     @addToPlaylist="$emit('showAddToPlaylist')"
     @batchDelete="$emit('batchDelete')"
     @batchMove="$emit('batchMove')"
+    :canCancelSelectAll="canCancelSelectAll"
+    @selectAll="$emit('selectAll')"
     @refreshAll="$emit('refreshAll')"
   />
 </template>

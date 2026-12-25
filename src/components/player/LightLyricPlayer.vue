@@ -260,11 +260,21 @@ function scrollToActiveLine(instant = false) {
 // 虚拟阻尼滚轮/触控交互防打扰与复位逻辑
 let autoScrollTimeout: ReturnType<typeof setTimeout> | null = null;
 
+let touching = false;
+function beginTouchScroll() {
+  touching = true;
+  markUserInteraction();
+}
+function finishTouchScroll(event: TouchEvent) {
+  touching = event.touches.length > 0;
+  markUserInteraction();
+}
 function markUserInteraction() {
   isUserInteracting.value = true;
   if (autoScrollTimeout) {
     clearTimeout(autoScrollTimeout);
   }
+  if (touching) return;
   autoScrollTimeout = setTimeout(() => {
     isUserInteracting.value = false;
     scrollToActiveLine(false); // 用户停止滚动 4 秒后，以高质感 smooth 平滑滚回复位，不带任何跳跃
@@ -272,23 +282,11 @@ function markUserInteraction() {
 }
 
 function handleLineClick(line: LyricLine) {
-  isUserInteracting.value = false;
-  if (autoScrollTimeout) {
-    clearTimeout(autoScrollTimeout);
-    autoScrollTimeout = null;
-  }
-  // 点击跳转强行触发平滑居中定位，不使用过快动画
-  scrollToActiveLine(false);
   emit('line-click', line);
 }
 
 // 仅在 activeLineIndex 发生实际值变化时才触发自动滚动，杜绝抖动
 watch(activeLineIndex, () => {
-  isUserInteracting.value = false;
-  if (autoScrollTimeout) {
-    clearTimeout(autoScrollTimeout);
-    autoScrollTimeout = null;
-  }
   scrollToActiveLine(false);
 });
 
@@ -387,7 +385,10 @@ onBeforeUnmount(() => {
     :style="lineGapStyle" 
     @wheel="markUserInteraction"
     @mousedown="markUserInteraction"
-    @touchstart="markUserInteraction"
+    @touchstart.passive="beginTouchScroll"
+    @touchend.passive="finishTouchScroll"
+    @touchcancel.passive="finishTouchScroll"
+    @scroll.passive="isUserInteracting && !touching && markUserInteraction()"
   >
     <div
       class="light-lyrics-stack"
@@ -482,6 +483,8 @@ onBeforeUnmount(() => {
   min-width: 0;
   min-height: 0;
   overflow-y: scroll;
+  touch-action: pan-y;
+  overscroll-behavior-y: contain;
   scrollbar-width: none; /* Firefox */
   -ms-overflow-style: none; /* IE10+ */
   box-sizing: border-box;

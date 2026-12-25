@@ -1,3 +1,5 @@
+import type { PlaySongOptions } from './playerPlayback';
+import type { PlaybackSource } from '../features/songNotification/settings';
 import { storeToRefs } from 'pinia';
 
 import { useLyrics } from './lyrics';
@@ -53,13 +55,6 @@ import {
   isPathInFolderScope,
   normalizePathForScope,
 } from './libraryRemovalCleanup';
-
-interface PlaySongOptions {
-  updateShuffleHistory?: boolean;
-  clearShuffleFuture?: boolean;
-  preserveQueue?: boolean;
-  insertAfterCurrent?: boolean;
-}
 
 interface LibraryRefreshSummary {
   removedCount: number;
@@ -222,8 +217,6 @@ function createPlayerCore() {
     favoriteSongList,
     favArtistList,
     favAlbumList,
-    recentAlbumList,
-    recentPlaylistList,
     currentViewSongPaths,
     currentViewSongs,
     isLocalMusic,
@@ -294,6 +287,13 @@ function createPlayerCore() {
         invalidateSongCover(cachePath);
       }
       rememberSongs([refreshedSong]);
+      if (result.relatedSongs?.length) {
+        for (const song of result.relatedSongs) {
+          clearResolvedSongCache(song.path);
+          libraryStore.setSongRecord(song);
+        }
+        rememberSongs(result.relatedSongs);
+      }
       if (refreshedSong.id != null || retainedSong) {
         libraryStore.setSongRecord(refreshedSong);
       } else {
@@ -583,8 +583,8 @@ function createPlayerCore() {
   const playerLifecycle = createPlayerLifecycle({
     bootstrapLibrary: () => libraryRuntime.bootstrapLibrary(),
     togglePlay,
-    nextSong,
-    prevSong,
+    nextSong: () => nextSong('keyboard'),
+    prevSong: () => prevSong('keyboard'),
     seekTo: time => playerPlayback.seekTo(time),
     handleAutoNext: () => playbackActions.handleAutoNext(),
     applyLibraryScanBatch,
@@ -612,6 +612,7 @@ function createPlayerCore() {
   playerQueue = createPlayerQueue({
     playSong: (song, options) => playSong(song, options),
     stopPlaybackRuntime: () => playerPlayback.stopPlaybackRuntime(),
+    cancelTrackInterval: () => playerPlayback.cancelTrackInterval(),
     showToast,
   });
 
@@ -731,8 +732,8 @@ function createPlayerCore() {
     playerFileManager.removeFolder(folderPath);
   }
 
-  async function addToHistory(song: Song) {
-    return playerHistoryFavorites.addToHistory(song);
+  async function addToHistory(song: Song, playlistId?: string) {
+    return playerHistoryFavorites.addToHistory(song, playlistId);
   }
 
   function clearLocalMusic() {
@@ -867,12 +868,12 @@ function createPlayerCore() {
     return playerPlayback.togglePlay();
   }
 
-  function nextSong() {
-    playerQueue.nextSong();
+  function nextSong(source?: PlaybackSource) {
+    playerQueue.nextSong(source);
   }
 
-  function prevSong() {
-    playerQueue.prevSong();
+  function prevSong(source?: PlaybackSource) {
+    playerQueue.prevSong(source);
   }
 
   function init() {
@@ -904,8 +905,6 @@ function createPlayerCore() {
     favoriteSongList,
     favArtistList,
     favAlbumList,
-    recentAlbumList,
-    recentPlaylistList,
     currentViewSongs,
     displaySongList: currentViewSongs,
     isLocalMusic,
@@ -916,6 +915,7 @@ function createPlayerCore() {
     playSong,
     pauseSong: playbackActions.pauseSong,
     togglePlay,
+    peekSwitchPath: playerQueue.peekSwitchPath,
     nextSong,
     prevSong,
     seekTo: playbackActions.seekTo,
@@ -927,8 +927,6 @@ function createPlayerCore() {
     toggleMute: playbackActions.toggleMute,
     toggleMode: playbackActions.toggleMode,
     togglePlaylist: playbackActions.togglePlaylist,
-    toggleMiniPlaylist: playbackActions.toggleMiniPlaylist,
-    closeMiniPlaylist: playbackActions.closeMiniPlaylist,
     clearQueue: playbackActions.clearQueue,
     addSongToQueue: playbackActions.addSongToQueue,
     addSongsToQueue: playbackActions.addSongsToQueue,
@@ -962,6 +960,7 @@ function createPlayerCore() {
     toggleFolderNode,
     expandFolderPath: (targetPath: string) => playerFolderTree.expandFolderPath(targetPath),
     loadLibrarySongsFromCache: () => libraryRuntime.loadLibrarySongsFromCache(),
+    loadLibraryCatalogsFromCache: () => libraryRuntime.loadLibraryCatalogsFromCache(),
   };
 
   const sortingDomain = {
@@ -1002,11 +1001,8 @@ function createPlayerCore() {
   const appShellDomain = {
     init,
     playQueue: playbackRefs.playQueue,
-    isMiniMode: uiRefs.isMiniMode,
     showPlayerDetail: uiRefs.showPlayerDetail,
-    showMiniPlaylist: uiRefs.showMiniPlaylist,
     showPlaylist: uiRefs.showPlaylist,
-    closeMiniPlaylist: playbackDomain.closeMiniPlaylist,
     showVolumePopover: uiRefs.showVolumePopover,
     handleExternalPaths: libraryDomain.handleExternalPaths,
     libraryScanProgress: libraryRefs.libraryScanProgress,

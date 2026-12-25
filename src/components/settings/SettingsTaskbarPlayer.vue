@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsNumberControl from './SettingsNumberControl.vue';
 import { computed } from 'vue';
 import { emitTo } from '@tauri-apps/api/event';
 import { Check, Minus, Plus, RotateCcw } from 'lucide-vue-next';
@@ -43,7 +44,6 @@ const coverShapeOptions = [
 const opacity = computed(() => settings.value.taskbarBackgroundOpacity);
 const transparency = computed(() => 100 - opacity.value);
 const width = computed(() => normalizeTaskbarWidth(settings.value.taskbarWindowWidth));
-const widthFill = computed(() => (width.value - TASKBAR_PLAYER_MIN_WIDTH) / (TASKBAR_PLAYER_MAX_WIDTH - TASKBAR_PLAYER_MIN_WIDTH) * 100);
 const textColor = computed(() => normalizeTaskbarTextColor(settings.value.taskbarTextColor));
 const textColors = [
   { value: '#ffffff', label: '白色' }, { value: '#273449', label: '墨色' },
@@ -65,14 +65,8 @@ function onLyricHighlightColorInput(event: Event) {
 function setWidth(value: number) {
   patchSettings({ taskbarWindowWidth: normalizeTaskbarWidth(value) });
 }
-function onWidthInput(event: Event) {
-  setWidth(Number((event.target as HTMLInputElement).value));
-}
 function setTransparency(value: number) {
   patchSettings({ taskbarBackgroundOpacity: 100 - Math.min(100, Math.max(0, value)) });
-}
-function onInput(event: Event) {
-  setTransparency(Number((event.target as HTMLInputElement).value));
 }
 function setLeftOffset(value: number) {
   patchSettings({ taskbarLeftOffset: normalizeTaskbarLeftOffset(value) });
@@ -198,27 +192,19 @@ async function alignLeft() {
         <div>
           <label for="taskbar-background-transparency" class="taskbar-setting-label">背景透明度</label>
         </div>
-        <div class="taskbar-slider-controls">
-          <button type="button" aria-label="降低背景透明度" :disabled="transparency === 0" class="p-2 app-text-secondary disabled:opacity-30" @click="setTransparency(transparency - 5)"><Minus :size="16" /></button>
-          <input id="taskbar-background-transparency" type="range" min="0" max="100" step="1" :value="transparency"
-            :aria-valuetext="`${transparency}% 透明`" class="taskbar-transparency-slider" :style="{ '--fill': `${transparency}%` }" @input="onInput" />
-          <button type="button" aria-label="提高背景透明度" :disabled="transparency === 100" class="p-2 app-text-secondary disabled:opacity-30" @click="setTransparency(transparency + 5)"><Plus :size="16" /></button>
-          <span class="text-right text-sm tabular-nums text-gray-800 dark:text-gray-100">{{ transparency }}%</span>
-          <button type="button" aria-label="恢复默认透明度" title="恢复默认" :disabled="opacity === TASKBAR_PLAYER_DEFAULT_BACKGROUND_OPACITY" class="p-2 app-text-secondary disabled:opacity-30" @click="setTransparency(100 - TASKBAR_PLAYER_DEFAULT_BACKGROUND_OPACITY)"><RotateCcw :size="16" /></button>
-        </div>
+        <SettingsNumberControl class="taskbar-slider-controls" slider-id="taskbar-background-transparency"
+          :model-value="transparency" :min="0" :max="100" :button-step="5" unit="%"
+          :default-value="100 - TASKBAR_PLAYER_DEFAULT_BACKGROUND_OPACITY" label="背景透明度"
+          @update:model-value="setTransparency" />
       </div>
       <div class="taskbar-setting-row">
         <div>
           <label for="taskbar-window-width" class="taskbar-setting-label">窗口长度</label>
         </div>
-        <div class="taskbar-slider-controls">
-          <button type="button" aria-label="缩短窗口" :disabled="width === TASKBAR_PLAYER_MIN_WIDTH" class="p-2 app-text-secondary disabled:opacity-30" @click="setWidth(width - 10)"><Minus :size="16" /></button>
-          <input id="taskbar-window-width" type="range" :min="TASKBAR_PLAYER_MIN_WIDTH" :max="TASKBAR_PLAYER_MAX_WIDTH" step="1" :value="width"
-            :aria-valuetext="`${width} 像素`" class="taskbar-transparency-slider" :style="{ '--fill': `${widthFill}%` }" @input="onWidthInput" />
-          <button type="button" aria-label="加长窗口" :disabled="width === TASKBAR_PLAYER_MAX_WIDTH" class="p-2 app-text-secondary disabled:opacity-30" @click="setWidth(width + 10)"><Plus :size="16" /></button>
-          <span class="text-right text-sm tabular-nums text-gray-800 dark:text-gray-100">{{ width }} px</span>
-          <button type="button" aria-label="恢复默认窗口长度" title="恢复默认" :disabled="width === TASKBAR_PLAYER_WINDOW_WIDTH" class="p-2 app-text-secondary disabled:opacity-30" @click="setWidth(TASKBAR_PLAYER_WINDOW_WIDTH)"><RotateCcw :size="16" /></button>
-        </div>
+        <SettingsNumberControl class="taskbar-slider-controls" slider-id="taskbar-window-width"
+          :model-value="width" :min="TASKBAR_PLAYER_MIN_WIDTH" :max="TASKBAR_PLAYER_MAX_WIDTH"
+          :button-step="10" unit="px" :default-value="TASKBAR_PLAYER_WINDOW_WIDTH" label="窗口长度"
+          @update:model-value="setWidth" />
       </div>
       <div class="taskbar-setting-row">
         <div>
@@ -279,16 +265,7 @@ async function alignLeft() {
 .taskbar-position-action { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 34px; padding: 6px 9px; border: 1px solid rgb(128 128 128 / .18); border-radius: 8px; font-size: 12px; color: var(--app-text-secondary); transition: background-color 160ms, color 160ms; }
 .taskbar-position-action:hover:not(:disabled) { color: #ec4141; background: rgb(236 65 65 / .06); border-color: rgb(236 65 65 / .2); }
 .taskbar-position-action:disabled { opacity: .35; cursor: not-allowed; }
-.taskbar-slider-controls {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) 32px 64px 32px;
-  align-items: center;
-  gap: 12px;
-  width: min(100%, 432px);
-}
-@media (max-width: 640px) {
-  .taskbar-slider-controls { grid-template-columns: 28px minmax(0, 1fr) 28px 56px 28px; gap: 8px; }
-}
+.taskbar-slider-controls { max-width: 432px; }
 .taskbar-color-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px 12px; width: min(100%, 432px); margin-left: auto; }
 .taskbar-color-presets { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
 .taskbar-color-preset { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 24px; height: 24px; border: 1px solid rgb(128 128 128 / .2); border-radius: 50%; transition: transform 160ms; }
@@ -298,29 +275,4 @@ async function alignLeft() {
 .taskbar-color-follow { min-height: 30px; padding: 4px 8px; border-radius: 6px; font-size: 12px; color: var(--app-text-secondary); transition: color 160ms, background-color 160ms; }
 .taskbar-color-follow:hover, .taskbar-color-follow[aria-pressed="true"] { color: #ec4141; background: rgb(236 65 65 / .08); }
 .taskbar-color-input { width: 30px; height: 26px; padding: 2px; border: 1px solid rgb(128 128 128 / 25%); border-radius: 6px; background: transparent; cursor: pointer; }
-.taskbar-transparency-slider {
-  width: 100%;
-  min-width: 0;
-  appearance: none;
-  height: 5px;
-  border-radius: 999px;
-  background: linear-gradient(to right, #ec4141 var(--fill), rgb(128 128 128 / 20%) var(--fill));
-  cursor: pointer;
-}
-.taskbar-transparency-slider::-webkit-slider-thumb {
-  appearance: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 5px rgb(0 0 0 / 20%);
-}
-.taskbar-transparency-slider::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
-  border: 0;
-  border-radius: 50%;
-  background: #fff;
-}
-.taskbar-transparency-slider:focus-visible { outline: 2px solid #ec4141; outline-offset: 5px; }
 </style>

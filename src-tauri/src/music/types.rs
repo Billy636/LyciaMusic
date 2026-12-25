@@ -41,6 +41,13 @@ pub struct Song {
     pub artist: String,
     pub artist_names: Vec<String>,
     pub effective_artist_names: Vec<String>,
+    /// None identifies a stored record that predates native multi-value artist parsing.
+    #[serde(skip)]
+    pub tagged_artist_names: Option<Vec<String>>,
+    #[serde(skip)]
+    pub tagged_album_artist: Option<String>,
+    #[serde(skip)]
+    pub artist_credit_override: Option<Vec<String>>,
     pub album: String,
     pub album_artist: String,
     pub album_key: String,
@@ -84,6 +91,8 @@ pub struct SongInfoEditPayload {
 pub struct SaveSongInfoResponse {
     pub song: Song,
     pub detail: SongDetail,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub related_songs: Vec<Song>,
 }
 
 #[derive(Serialize, Clone, Debug)]

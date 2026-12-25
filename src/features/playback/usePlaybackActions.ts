@@ -1,3 +1,4 @@
+import type { PlaybackSource } from '../songNotification/settings';
 import type { Ref } from 'vue';
 
 import type { Song } from '../../types';
@@ -23,7 +24,7 @@ interface PlayerPlaybackApi {
 interface PlayerQueueApi {
   toggleMode: () => void;
   playNext: (song: Song) => void;
-  nextSong: () => void;
+  nextSong: (source?: PlaybackSource) => void;
   prevSong: () => void;
   clearQueue: () => Promise<unknown>;
   removeSongFromQueue: (song: Song) => void;
@@ -37,8 +38,6 @@ interface PlayerUiShellApi {
   handleVolumeWheel: (event: WheelEvent) => Promise<unknown>;
   toggleMute: () => Promise<unknown>;
   togglePlaylist: () => void;
-  toggleMiniPlaylist: () => void;
-  closeMiniPlaylist: () => void;
   handleScan: () => Promise<unknown>;
   removeSongFromList: (song: Song) => Promise<unknown>;
 }
@@ -64,7 +63,7 @@ export function usePlaybackActions({
       return;
     }
 
-    getPlayerQueue().nextSong();
+    getPlayerQueue().nextSong('auto');
   };
 
   const handleVolume = (event: Event) => playerUiShell.handleVolume(event);
@@ -72,8 +71,6 @@ export function usePlaybackActions({
   const toggleMute = () => playerUiShell.toggleMute();
   const toggleMode = () => getPlayerQueue().toggleMode();
   const togglePlaylist = () => playerUiShell.togglePlaylist();
-  const toggleMiniPlaylist = () => playerUiShell.toggleMiniPlaylist();
-  const closeMiniPlaylist = () => playerUiShell.closeMiniPlaylist();
   const handleScan = () => playerUiShell.handleScan();
   const playNext = (song: Song) => getPlayerQueue().playNext(song);
   const removeSongFromList = (song: Song) => playerUiShell.removeSongFromList(song);
@@ -154,8 +151,6 @@ export function usePlaybackActions({
     toggleMute,
     toggleMode,
     togglePlaylist,
-    toggleMiniPlaylist,
-    closeMiniPlaylist,
     handleScan,
     playNext,
     removeSongFromList,

@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => {
       showDoubleLine: false,
       enableWordEffect: true,
       isLocked: false,
+      showUnlockButton: false,
       persistLock: false,
       colorScheme: 'pink',
       customPlayedColor: '#ffffff',

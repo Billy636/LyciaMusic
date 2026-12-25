@@ -16,7 +16,6 @@ import type {
   SearchIndexStatus,
   RecentAlbumCatalogItem,
   RecentPlaylistCatalogItem,
-  Playlist,
   RemoteConnectionResult,
   RemoteCacheUsage,
   RemoteFileEntry,
@@ -136,6 +135,7 @@ export interface SongInfoEditPayload {
 export interface SaveSongInfoResponse {
   song: Song;
   detail: SongDetail;
+  relatedSongs?: Song[];
 }
 
 export interface RecentHistoryRecord {
@@ -270,6 +270,8 @@ export interface TauriCommandMap {
   read_playlist_source: { payload: { input: SourceInput }; response: SourceDocument };
   match_playlist_tracks: { payload: { tracks: SourceTrack[]; fields?: MatchFields | null }; response: TrackMatch[] };
   prepare_playlist_paths: { payload: { playlistId: string; paths: string[] }; response: string[] };
+  import_playlist_cover: { payload: { imagePath: string }; response: string };
+  remove_playlist_cover: { payload: { path: string }; response: void };
   configure_playlist_files: { payload: { bindings: FileBinding[]; retained: { id: string; paths: string[] }[] }; response: void };
   export_playlist_m3u8: { payload: { path: string; paths: string[]; relative: boolean }; response: void };
   add_library_folder: { payload: { path: string }; response: void };
@@ -294,7 +296,7 @@ export interface TauriCommandMap {
       artistFilter?: string;
       albumFilter?: string;
       albumArtist?: boolean;
-      sortMode: 'title' | 'name' | 'artist' | 'added_at' | 'added_at_asc' | 'file_modified_at' | 'file_modified_at_asc';
+      sortMode: 'title' | 'name' | 'artist' | 'added_at' | 'added_at_asc' | 'file_modified_at' | 'file_modified_at_asc' | 'track_number' | 'track_number_desc';
     };
     response: string[];
   };
@@ -426,6 +428,7 @@ export interface TauriCommandMap {
   };
   get_song_detail: { payload: { path: string }; response: SongDetail };
   refresh_song_metadata: { payload: { path: string }; response: SaveSongInfoResponse };
+  set_song_artist_credits: { payload: { path: string; names: string[] | null }; response: Song[] };
   get_song_runtime_metadata: { payload: { path: string }; response: SongRuntimeMetadata | null };
   get_library_song_page: {
     payload: {
@@ -477,7 +480,7 @@ export interface TauriCommandMap {
   set_output_device: { payload: { deviceId: string | null }; response: void };
   get_output_devices: { payload: undefined; response: AudioDevice[] };
   get_current_output_device: { payload: undefined; response: AudioOutputStatus };
-  add_to_history: { payload: { songPath: string }; response: void };
+  add_to_history: { payload: { songPath: string; playlistId?: string }; response: void };
   remove_from_recent_history: { payload: { songPaths: string[] }; response: void };
   remove_songs_from_history_and_statistics: { payload: { songPaths: string[] }; response: void };
   clear_recent_history: { payload: undefined; response: void };
@@ -501,20 +504,11 @@ export interface TauriCommandMap {
     response: RecentAlbumCatalogItem[];
   };
   get_recent_song_paths_view: {
-    payload: {
-      recentEntries: RecentHistoryImportRecord[];
-      query?: string;
-      sortMode: 'title' | 'artist' | 'added_at' | 'added_at_asc' | 'file_modified_at' | 'file_modified_at_asc';
-      offset?: number;
-      limit?: number;
-    };
+    payload: { recentEntries: RecentHistoryImportRecord[]; query?: string };
     response: string[];
   };
   get_recent_playlist_catalog: {
-    payload: {
-      playlists: Playlist[];
-      recentEntries: RecentHistoryImportRecord[];
-    };
+    payload: undefined;
     response: RecentPlaylistCatalogItem[];
   };
   import_recent_history: {
@@ -548,7 +542,6 @@ export interface TauriCommandMap {
     };
     response: StatisticsImportResult;
   };
-  set_mini_boundary_enabled: { payload: { enabled: boolean }; response: void };
   set_retain_material_on_unfocus: { payload: { enabled: boolean }; response: void };
   set_dark_mode_for_window: { payload: { dark: boolean }; response: void };
   get_window_material_capabilities: {
