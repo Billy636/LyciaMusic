@@ -13,7 +13,7 @@ describe('PlayerDetail hidden runtime boundaries', () => {
   it('keeps the lyrics view reliable while unmounting it with the closed detail page', () => {
     expect(source).toContain("import LyricsView from './LyricsView.vue'");
     expect(source).not.toContain("defineAsyncComponent(() => import('./LyricsView.vue'))");
-    expect(source).toContain('v-else-if="showPlayerDetail && hasLyricsPresentation"');
+    expect(source).toContain('v-if="showPlayerDetail && hasLyricsPresentation"');
     expect(source).toContain("lyricsStatus.value === 'loading'");
     expect(source).toContain("lyricsStatus.value === 'error'");
   });
