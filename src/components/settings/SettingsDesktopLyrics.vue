@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { desktopBackgroundStyle } from '../../features/desktopLyrics/background';
 import SettingsNumberControl from './SettingsNumberControl.vue';
 import { emit } from '@tauri-apps/api/event';
-import { Check, ChevronDown, Sun, Moon } from 'lucide-vue-next';
+import { Check, ChevronDown } from 'lucide-vue-next';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, toRaw } from 'vue';
 
 import {
@@ -75,9 +76,8 @@ const STROKE_COLOR_PRESETS = SHADOW_COLOR_PRESETS;
 const { settings } = useSettings();
 const { lyricsSettings, desktopLyricsSettings } = useLyrics();
 
-const previewBgMode = ref<'dark' | 'light'>('dark');
-
 const desktopDefaults = createDefaultDesktopLyricsSettings();
+const backgroundShapes = { square: '直角', rounded: '圆角', pill: '胶囊' };
 const localSettings = ref({
   playerFontScale: desktopLyricsSettings.playerFontScale,
   playerLineGap: desktopLyricsSettings.playerLineGap,
@@ -98,6 +98,18 @@ const localSettings = ref({
   customRomajiUnplayedColor: desktopLyricsSettings.customRomajiUnplayedColor,
   customRomajiColor: desktopLyricsSettings.customRomajiColor,
   customTranslationColor: desktopLyricsSettings.customTranslationColor,
+  backgroundShape: desktopLyricsSettings.backgroundShape,
+  backgroundColorMode: desktopLyricsSettings.backgroundColorMode,
+  customBackgroundColor: desktopLyricsSettings.customBackgroundColor,
+  backgroundOpacity: desktopLyricsSettings.backgroundOpacity,
+});
+
+const backgroundColor = computed({
+  get: () => localSettings.value.backgroundColorMode === 'light' ? '#ececec' : localSettings.value.customBackgroundColor,
+  set: (color: string) => {
+    localSettings.value.customBackgroundColor = color;
+    localSettings.value.backgroundColorMode = 'custom';
+  },
 });
 
 const isModified = computed(() => {
@@ -122,6 +134,10 @@ const isModified = computed(() => {
     localSettings.value.customRomajiPlayedColor !== desktopLyricsSettings.customRomajiPlayedColor ||
     localSettings.value.customRomajiUnplayedColor !== desktopLyricsSettings.customRomajiUnplayedColor ||
     localSettings.value.customRomajiColor !== desktopLyricsSettings.customRomajiColor ||
+    localSettings.value.backgroundShape !== desktopLyricsSettings.backgroundShape ||
+    localSettings.value.backgroundColorMode !== desktopLyricsSettings.backgroundColorMode ||
+    localSettings.value.customBackgroundColor !== desktopLyricsSettings.customBackgroundColor ||
+    localSettings.value.backgroundOpacity !== desktopLyricsSettings.backgroundOpacity ||
     localSettings.value.customTranslationColor !== desktopLyricsSettings.customTranslationColor
   );
 });
@@ -147,6 +163,10 @@ watch(
     desktopLyricsSettings.customRomajiUnplayedColor,
     desktopLyricsSettings.customRomajiColor,
     desktopLyricsSettings.customTranslationColor,
+    desktopLyricsSettings.backgroundShape,
+    desktopLyricsSettings.backgroundColorMode,
+    desktopLyricsSettings.customBackgroundColor,
+    desktopLyricsSettings.backgroundOpacity,
   ],
   (newVal) => {
     if (!isModified.value) {
@@ -170,6 +190,10 @@ watch(
         customRomajiUnplayedColor: newVal[16] as string,
         customRomajiColor: newVal[17] as string,
         customTranslationColor: newVal[18] as string,
+        backgroundShape: desktopLyricsSettings.backgroundShape,
+        backgroundColorMode: desktopLyricsSettings.backgroundColorMode,
+        customBackgroundColor: desktopLyricsSettings.customBackgroundColor,
+        backgroundOpacity: desktopLyricsSettings.backgroundOpacity,
       };
     }
   },
@@ -201,6 +225,10 @@ function cancelChanges() {
     customRomajiUnplayedColor: desktopLyricsSettings.customRomajiUnplayedColor,
     customRomajiColor: desktopLyricsSettings.customRomajiColor,
     customTranslationColor: desktopLyricsSettings.customTranslationColor,
+    backgroundShape: desktopLyricsSettings.backgroundShape,
+    backgroundColorMode: desktopLyricsSettings.backgroundColorMode,
+    customBackgroundColor: desktopLyricsSettings.customBackgroundColor,
+    backgroundOpacity: desktopLyricsSettings.backgroundOpacity,
   };
 }
 
@@ -226,6 +254,10 @@ function resetToDefault() {
     customRomajiUnplayedColor: defaults.customRomajiUnplayedColor,
     customRomajiColor: defaults.customRomajiColor,
     customTranslationColor: defaults.customTranslationColor,
+    backgroundShape: defaults.backgroundShape,
+    backgroundColorMode: defaults.backgroundColorMode,
+    customBackgroundColor: defaults.customBackgroundColor,
+    backgroundOpacity: defaults.backgroundOpacity,
   };
 }
 
@@ -824,9 +856,6 @@ function handleViewportChange() {
 }
 
 onMounted(() => {
-  if (typeof document !== 'undefined') {
-    previewBgMode.value = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
-  }
   window.addEventListener('mousedown', handlePointerDownOutside);
   window.addEventListener('keydown', handleWindowEscape);
   window.addEventListener('resize', handleViewportChange);
@@ -870,7 +899,8 @@ onUnmounted(() => {
           @click="desktopLyricsSettings.alwaysShowShadowBackground = !desktopLyricsSettings.alwaysShowShadowBackground"
         >
           <div>
-            <div class="text-sm font-medium text-gray-800 dark:text-gray-200">始终显示阴影背景</div>
+            <div class="text-sm font-medium text-gray-800 dark:text-gray-200">始终显示背景</div>
+            <div class="mt-1 text-xs app-text-secondary">关闭后，解锁时将鼠标移入歌词窗口可显示背景。外观可在下方「排版与字体」中调整。</div>
           </div>
           <span
             class="desktop-switch"
@@ -1082,17 +1112,6 @@ onUnmounted(() => {
         <div class="desktop-lyrics-preview-header">
           <div class="text-xs font-semibold app-text-secondary">效果实时预览</div>
           <div class="flex items-center gap-2">
-            <!-- 深浅色预览背景切换按钮 -->
-            <button
-              type="button"
-              class="desktop-preview-btn desktop-preview-btn--theme flex items-center gap-1.5 text-gray-700 dark:text-gray-100"
-              :title="previewBgMode === 'dark' ? '切换至浅色预览背景' : '切换至深色预览背景'"
-              @click="previewBgMode = previewBgMode === 'dark' ? 'light' : 'dark'"
-            >
-              <Sun v-if="previewBgMode === 'dark'" :size="14" />
-              <Moon v-else :size="14" />
-              <span>{{ previewBgMode === 'dark' ? '浅色背景' : '深色背景' }}</span>
-            </button>
             <button
               type="button"
               class="desktop-preview-btn desktop-preview-btn--cancel text-gray-700 dark:text-gray-100"
@@ -1123,8 +1142,7 @@ onUnmounted(() => {
 
         <div
           class="desktop-lyrics-preview-card"
-          :class="'desktop-lyrics-preview-card--' + previewBgMode"
-          :style="previewWidgetStyle"
+          :style="[previewWidgetStyle, desktopBackgroundStyle(localSettings)]"
         >
           <div class="desktop-lyrics-preview-body" :style="previewLyricsPlayerStyle" :class="previewLyricsAlignmentClass">
             <div
@@ -1169,7 +1187,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 网易云式：极致紧凑控制面板 -->
+      <!-- 桌面歌词外观设置 -->
       <div class="desktop-typography-panel desktop-typography-panel--compact">
         <!-- 行一：字号 & 行距 -->
         <div class="desktop-compact-row">
@@ -1177,35 +1195,49 @@ onUnmounted(() => {
           <div class="desktop-compact-slider-cell">
             <div class="desktop-compact-label text-gray-700 dark:text-gray-200 shrink-0 text-left">字号</div>
             <SettingsNumberControl v-model="localSettings.playerFontScale" :factor="100" unit="%"
-              :min="50" :max="300" :step="5" :default-value="desktopDefaults.playerFontScale" label="字号" />
+              :min="50" :max="300" :step="1" :default-value="desktopDefaults.playerFontScale" label="字号" />
           </div>
           <!-- 行距 -->
           <div class="desktop-compact-slider-cell">
             <div class="desktop-compact-label text-gray-700 dark:text-gray-200 shrink-0 text-left">行距</div>
             <SettingsNumberControl v-model="localSettings.playerLineGap" :factor="100" unit="%"
-              :min="50" :max="300" :step="5" :default-value="desktopDefaults.playerLineGap" label="行距" />
+              :min="50" :max="300" :step="1" :default-value="desktopDefaults.playerLineGap" label="行距" />
           </div>
         </div>
 
 
-        <!-- 行三：文字不透明度 & 描边阴影 -->
         <div class="desktop-compact-row">
           <!-- 文字不透明度 -->
           <div class="desktop-compact-slider-cell">
-            <div class="desktop-compact-label text-gray-700 dark:text-gray-200 shrink-0 text-left">不透明度</div>
+            <div class="desktop-compact-label text-gray-700 dark:text-gray-200 shrink-0 text-left">文字不透明度</div>
             <SettingsNumberControl v-model="localSettings.textOpacity" :factor="100" unit="%"
-              :min="10" :max="100" :step="5" :default-value="desktopDefaults.textOpacity" label="不透明度" />
+              :min="10" :max="100" :step="1" :default-value="desktopDefaults.textOpacity" label="文字不透明度" />
           </div>
-          <!-- 描边阴影 -->
-          <div class="desktop-compact-slider-cell">
-            <div class="desktop-compact-label text-gray-700 dark:text-gray-200 shrink-0 text-left">描边阴影</div>
-            <SettingsNumberControl :model-value="localSettings.firstLineTextShadowStrength" @update:model-value="setDesktopTextShadowStrength"
-              :min="0" :max="100" :step="5" :default-value="desktopDefaults.firstLineTextShadowStrength" label="描边阴影" />
+          <!-- 对齐方式 (Segmented Control) -->
+          <div class="desktop-compact-cell flex items-center justify-between">
+            <div class="desktop-compact-label text-gray-700 dark:text-gray-200 shrink-0">对齐</div>
+            <div class="desktop-segmented-control flex overflow-hidden rounded-xl border border-gray-200 bg-white/40 dark:border-white/10 dark:bg-white/5">
+              <button
+                v-for="option in ALIGNMENT_OPTIONS"
+                :key="option.value"
+                type="button"
+                class="desktop-segmented-btn text-gray-600 dark:text-gray-300 text-center text-xs font-semibold py-1.5 px-3 transition-all"
+                :class="localSettings.playerAlignment === option.value ? 'desktop-segmented-btn--active' : ''"
+                @click="setDesktopAlignment(option.value)"
+              >
+                {{ option.label.replace('靠', '').replace('居', '') }}
+              </button>
+            </div>
           </div>
         </div>
 
-        <!-- 行四：阴影颜色 & 对齐方式 -->
         <div class="desktop-compact-row">
+          <!-- 周围阴影 -->
+          <div class="desktop-compact-slider-cell">
+            <div class="desktop-compact-label text-gray-700 dark:text-gray-200 shrink-0 text-left">周围阴影</div>
+            <SettingsNumberControl unit="%" :model-value="localSettings.firstLineTextShadowStrength" @update:model-value="setDesktopTextShadowStrength"
+              :min="0" :max="100" :step="1" :default-value="desktopDefaults.firstLineTextShadowStrength" label="周围阴影" />
+          </div>
           <!-- 阴影颜色 -->
           <div class="desktop-compact-cell flex items-center justify-between">
             <div class="desktop-compact-label text-gray-700 dark:text-gray-200">阴影颜色</div>
@@ -1235,30 +1267,14 @@ onUnmounted(() => {
               </label>
             </div>
           </div>
-          <!-- 对齐方式 (Segmented Control) -->
-          <div class="desktop-compact-cell flex items-center justify-between">
-            <div class="desktop-compact-label text-gray-700 dark:text-gray-200 shrink-0">对齐</div>
-            <div class="desktop-segmented-control flex overflow-hidden rounded-xl border border-gray-200 bg-white/40 dark:border-white/10 dark:bg-white/5">
-              <button
-                v-for="option in ALIGNMENT_OPTIONS"
-                :key="option.value"
-                type="button"
-                class="desktop-segmented-btn text-gray-600 dark:text-gray-300 text-center text-xs font-semibold py-1.5 px-3 transition-all"
-                :class="localSettings.playerAlignment === option.value ? 'desktop-segmented-btn--active' : ''"
-                @click="setDesktopAlignment(option.value)"
-              >
-                {{ option.label.replace('靠', '').replace('居', '') }}
-              </button>
-            </div>
-          </div>
         </div>
 
-        <!-- 行五：描边深度 & 描边颜色 -->
+        <!-- 字体描边 & 描边颜色 -->
         <div class="desktop-compact-row">
           <div class="desktop-compact-slider-cell">
-            <div class="desktop-compact-label text-gray-700 dark:text-gray-200 shrink-0 text-left">描边深度</div>
-            <SettingsNumberControl :model-value="localSettings.textStrokeDepth" @update:model-value="setDesktopTextStrokeDepth"
-              :min="0" :max="100" :step="5" :default-value="desktopDefaults.textStrokeDepth" label="描边深度" />
+            <div class="desktop-compact-label text-gray-700 dark:text-gray-200 shrink-0 text-left">字体描边</div>
+            <SettingsNumberControl unit="%" :model-value="localSettings.textStrokeDepth" @update:model-value="setDesktopTextStrokeDepth"
+              :min="0" :max="100" :step="1" :default-value="desktopDefaults.textStrokeDepth" label="字体描边" />
           </div>
 
           <div class="desktop-compact-cell flex items-center justify-between">
@@ -1291,7 +1307,70 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- 行六：显示翻译 & 显示罗马音 -->
+        <div class="desktop-compact-row">
+          <div class="desktop-compact-slider-cell">
+            <div class="desktop-compact-label">背景不透明度</div>
+            <SettingsNumberControl v-model="localSettings.backgroundOpacity" unit="%" :step="1" :min="0" :max="100"
+              :default-value="desktopDefaults.backgroundOpacity" label="背景不透明度" />
+          </div>
+          <div class="desktop-compact-cell">
+            <div class="desktop-compact-label">背景颜色</div>
+            <div class="desktop-compact-selector-shadow flex items-center gap-1.5">
+              <button type="button" class="desktop-compact-color-preset" title="默认黑色" aria-label="默认黑色"
+                :aria-pressed="localSettings.backgroundColorMode === 'dark'"
+                :class="{ 'desktop-compact-color-preset--active': localSettings.backgroundColorMode === 'dark' }"
+                :style="{ backgroundColor: desktopDefaults.customBackgroundColor }"
+                @click="localSettings.backgroundColorMode = 'dark'" />
+              <label class="desktop-compact-color-custom flex items-center justify-center cursor-pointer"
+                :class="{ 'desktop-compact-color-custom--active': localSettings.backgroundColorMode !== 'dark' }"
+                title="自定义背景颜色">
+                <input type="color" v-model="backgroundColor" aria-label="自定义背景颜色" />
+                <span class="desktop-compact-color-custom-swatch" :style="{ backgroundColor }" />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="desktop-compact-row">
+          <!-- 圆角样式 -->
+          <div class="desktop-compact-cell flex items-center justify-between">
+            <div class="desktop-compact-label text-gray-700 dark:text-gray-200 shrink-0">圆角样式</div>
+            <div class="desktop-segmented-control flex overflow-hidden rounded-xl border border-gray-200 bg-white/40 dark:border-white/10 dark:bg-white/5">
+              <button
+                v-for="(label, shape) in backgroundShapes"
+                :key="shape"
+                type="button"
+                class="desktop-segmented-btn text-gray-600 dark:text-gray-300 text-center text-xs font-semibold py-1.5 px-3 transition-all"
+                :class="localSettings.backgroundShape === shape ? 'desktop-segmented-btn--active' : ''"
+                :aria-pressed="localSettings.backgroundShape === shape"
+                @click="localSettings.backgroundShape = shape"
+              >
+                {{ label }}
+              </button>
+            </div>
+          </div>
+          <div class="desktop-compact-cell w-full flex items-center justify-between gap-4">
+            <div class="desktop-compact-label text-gray-700 dark:text-gray-200 shrink-0">字体配色</div>
+            <div class="desktop-compact-selector-scheme flex items-center gap-1.5">
+              <button
+                v-for="option in COLOR_SCHEME_OPTIONS"
+                :key="option.value"
+                type="button"
+                class="desktop-compact-color-preset"
+                :class="{
+                  'desktop-compact-color-preset--active': localSettings.colorScheme === option.value,
+                  'desktop-compact-color-preset--custom': option.value === 'custom',
+                  'desktop-compact-color-preset--auto': option.value === 'auto'
+                }"
+                :style="option.value !== 'custom' && option.value !== 'auto' ? { backgroundColor: option.color } : {}"
+                :title="'切换字体配色: ' + option.label"
+                @click="selectDesktopColorScheme(option.value)"
+              />
+            </div>
+          </div>
+        </div>
+
+        <!-- 显示翻译 & 显示罗马音 -->
         <div class="desktop-compact-row">
           <div class="desktop-compact-cell flex items-center justify-between">
             <div class="desktop-compact-label text-gray-700 dark:text-gray-200 shrink-0">显示翻译</div>
@@ -1337,7 +1416,7 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- 行六：双行显示 & 字体方案 -->
+        <!-- 双行显示 & 字体方案 -->
         <div class="desktop-compact-row">
           <div class="desktop-compact-cell flex items-center justify-between">
             <div class="desktop-compact-label text-gray-700 dark:text-gray-200 shrink-0" title="第一行显示当前句，第二行显示下一句，每句自动推进">双行显示</div>
@@ -1417,29 +1496,6 @@ onUnmounted(() => {
                   </div>
                 </transition>
               </Teleport>
-            </div>
-          </div>
-        </div>
-
-        <!-- 行七：配色方案 (独占一行，展示小圆点 Preset，极致美观与对称) -->
-        <div class="desktop-compact-row-full">
-          <div class="desktop-compact-cell w-full flex items-center justify-between gap-4">
-            <div class="desktop-compact-label text-gray-700 dark:text-gray-200 shrink-0">配色方案</div>
-            <div class="desktop-compact-selector-scheme flex items-center gap-1.5">
-              <button
-                v-for="option in COLOR_SCHEME_OPTIONS"
-                :key="option.value"
-                type="button"
-                class="desktop-compact-color-preset"
-                :class="{
-                  'desktop-compact-color-preset--active': localSettings.colorScheme === option.value,
-                  'desktop-compact-color-preset--custom': option.value === 'custom',
-                  'desktop-compact-color-preset--auto': option.value === 'auto'
-                }"
-                :style="option.value !== 'custom' && option.value !== 'auto' ? { backgroundColor: option.color } : {}"
-                :title="'切换配色方案: ' + option.label"
-                @click="selectDesktopColorScheme(option.value)"
-              />
             </div>
           </div>
         </div>
@@ -2520,25 +2576,6 @@ onUnmounted(() => {
   border-color: rgba(255, 255, 255, 0.28);
 }
 
-.desktop-preview-btn--theme {
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  background: rgba(148, 163, 184, 0.08);
-  color: rgb(71 85 105);
-}
-.desktop-preview-btn--theme:hover {
-  background: rgba(148, 163, 184, 0.16);
-  border-color: rgba(148, 163, 184, 0.36);
-}
-.dark .desktop-preview-btn--theme {
-  border-color: rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.08);
-  color: #f1f5f9 !important;
-}
-.dark .desktop-preview-btn--theme:hover {
-  background: rgba(255, 255, 255, 0.16);
-  border-color: rgba(255, 255, 255, 0.28);
-}
-
 .desktop-preview-btn--apply {
   border: 1px solid rgba(236, 65, 65, 0.18);
   background: #ec4141;
@@ -2560,54 +2597,16 @@ onUnmounted(() => {
   background: rgba(236, 65, 65, 0.12);
 }
 
-/* 高拟真预览背景：采用中灰色/暗色/浅色磨砂渐变模拟桌面壁纸，但不影响判断透明度、阴影 */
 .desktop-lyrics-preview-card {
   position: relative;
   height: 220px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 20px;
   padding: 28px;
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.16);
   overflow: hidden;
   box-sizing: border-box;
-  transition: background 250ms ease, border-color 250ms ease;
-}
-
-/* 深色模式背景壁纸 */
-.desktop-lyrics-preview-card--dark {
-  border-color: rgba(255, 255, 255, 0.08);
-  background:
-    radial-gradient(circle at top left, rgba(71, 85, 105, 0.15), transparent 45%),
-    radial-gradient(circle at bottom right, rgba(15, 23, 42, 0.25), transparent 45%),
-    linear-gradient(135deg, #1e293b, #0f172a);
-}
-
-.dark .desktop-lyrics-preview-card--dark {
-  border-color: rgba(255, 255, 255, 0.06);
-  background:
-    radial-gradient(circle at top left, rgba(71, 85, 105, 0.22), transparent 45%),
-    radial-gradient(circle at bottom right, rgba(0, 0, 0, 0.4), transparent 45%),
-    linear-gradient(135deg, #0f172a, #020617);
-}
-
-/* 浅色模式背景壁纸：用于测试亮色壁纸下阴影与透明度的判断，高品质浅灰微暖渐变 */
-.desktop-lyrics-preview-card--light {
-  border-color: rgba(15, 23, 42, 0.08);
-  background:
-    radial-gradient(circle at top left, rgba(236, 65, 65, 0.06), transparent 45%),
-    radial-gradient(circle at bottom right, rgba(148, 163, 184, 0.15), transparent 45%),
-    linear-gradient(135deg, #f8fafc, #e2e8f0);
-}
-
-.dark .desktop-lyrics-preview-card--light {
-  border-color: rgba(255, 255, 255, 0.08);
-  background:
-    radial-gradient(circle at top left, rgba(236, 65, 65, 0.08), transparent 45%),
-    radial-gradient(circle at bottom right, rgba(255, 255, 255, 0.06), transparent 45%),
-    linear-gradient(135deg, #e2e8f0, #cbd5e1);
 }
 
 .desktop-lyrics-preview-body {
+  position: relative;
   width: 100%;
   height: 100%;
   display: flex;
@@ -2774,15 +2773,9 @@ onUnmounted(() => {
 /* 紧凑控制行：横向二等分，更舒展的列间距 */
 .desktop-compact-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
   align-items: center;
   gap: 12px 24px;
-  width: 100%;
-}
-
-.desktop-compact-row-full {
-  display: flex;
-  align-items: center;
   width: 100%;
 }
 
@@ -2800,11 +2793,11 @@ onUnmounted(() => {
   box-shadow: none;
 }
 
-/* 纯净等宽网格单元格：专门用于滑块 Cell，强制使用 Grid 布局保证 Label 60px 固定且滑块起点完美对齐 */
 .desktop-compact-slider-cell {
   flex: 1;
   display: grid;
-  grid-template-columns: 60px minmax(0, 1fr);
+  grid-template-columns: 6em minmax(0, 1fr);
+  font-size: 13px;
   align-items: center;
   gap: 12px;
   min-width: 0;

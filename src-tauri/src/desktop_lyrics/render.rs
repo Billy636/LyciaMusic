@@ -527,6 +527,7 @@ pub struct Renderer {
     write: IDWriteFactory,
     brush: ID2D1SolidColorBrush,
     surface: Surface,
+    background_geometry: Option<(f32, ID2D1RoundedRectangleGeometry)>,
     width: i32,
     height: i32,
     scale: f32,
@@ -584,6 +585,7 @@ impl Renderer {
             write: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?,
             brush,
             surface,
+            background_geometry: None,
             width,
             height,
             scale,
@@ -622,6 +624,7 @@ impl Renderer {
         )?;
         self.target.SetDpi(96. * scale, 96. * scale);
         self.surface = surface;
+        self.background_geometry = None;
         self.width = width;
         self.height = height;
         self.scale = scale;
@@ -1447,18 +1450,54 @@ impl Renderer {
             .transition
             .as_ref()
             .map(|transition| (transition.started.elapsed().as_secs_f32() / 0.36).min(1.));
+        let settings = &state.settings;
+        let alpha = if surface {
+            (settings.background_opacity / 100.).clamp(0., 1.)
+        } else {
+            0.
+        };
+        let radius = match settings.background_shape.as_str() {
+            "pill" => width.min(height) / 2.,
+            "rounded" => 24_f32.min(width.min(height) / 2.),
+            _ => 0.,
+        };
+        // Resize invalidates the geometry. Changes to color or opacity can reuse it.
+        let curved = alpha > 0. && radius > 0.;
+        if curved && self.background_geometry.as_ref().map(|(r, _)| *r) != Some(radius) {
+            let geometry = self.target.GetFactory()?.CreateRoundedRectangleGeometry(
+                &D2D1_ROUNDED_RECT {
+                    rect: rect(0., 0., width, height),
+                    radiusX: radius,
+                    radiusY: radius,
+                },
+            )?;
+            self.background_geometry = Some((radius, geometry));
+        }
+        let mut dark_icons = false;
         self.target.BeginDraw();
-        // Alpha 1/255 keeps the unlocked transparent surface draggable without a visible box.
-        self.target.Clear(Some(&color(
-            "#101018",
-            if surface {
-                0.42
-            } else if state.settings.is_locked {
-                0.
+        // The unlocked transparent area must remain draggable, including the corners.
+        let clear_alpha = if settings.is_locked { 0. } else { 1. / 255. };
+        if alpha > 0. {
+            let hex = match settings.background_color_mode.as_str() {
+                "light" => "#ececec",
+                "custom" => &settings.custom_background_color,
+                _ => "#101018",
+            };
+            let fill = color(hex, alpha);
+            dark_icons = alpha * (0.299 * fill.r + 0.587 * fill.g + 0.114 * fill.b) > 0.52;
+            if curved {
+                self.target.Clear(Some(&color("#101018", clear_alpha)));
+                self.target.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                self.brush.SetColor(&fill);
+                if let Some((_, geometry)) = &self.background_geometry {
+                    self.target.FillGeometry(geometry, &self.brush, None);
+                }
             } else {
-                1. / 255.
-            },
-        )));
+                self.target.Clear(Some(&fill));
+            }
+        } else {
+            self.target.Clear(Some(&color("#101018", clear_alpha)));
+        }
         if let Some((start, end)) = interlude {
             self.paint_interlude(state, time, start, end);
         } else {
@@ -1466,17 +1505,23 @@ impl Renderer {
         }
         self.target
             .SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        if surface {
-            self.brush.SetColor(&color("#ffffff", 0.16));
-            self.target.DrawRectangle(
-                &rect(0.5, 0.5, width - 1., height - 1.),
-                &self.brush,
-                1.,
-                None,
-            );
+        if alpha > 0. {
+            self.brush.SetColor(&color("#ffffff", alpha.min(0.16)));
+            if curved {
+                if let Some((_, geometry)) = &self.background_geometry {
+                    self.target.DrawGeometry(geometry, &self.brush, 1., None);
+                }
+            } else {
+                self.target.DrawRectangle(
+                    &rect(0.5, 0.5, width - 1., height - 1.),
+                    &self.brush,
+                    1.,
+                    None,
+                );
+            }
         }
         if toolbar {
-            self.toolbar(width, state.settings.is_locked, playing, hover);
+            self.toolbar(width, settings.is_locked, playing, hover, dark_icons);
         }
         self.target.EndDraw(None, None)?;
         UpdateLayeredWindow(
@@ -1761,14 +1806,22 @@ impl Renderer {
         }
     }
 
-    unsafe fn toolbar(&self, width: f32, locked: bool, playing: bool, hover: Option<usize>) {
+    unsafe fn toolbar(
+        &self,
+        width: f32,
+        locked: bool,
+        playing: bool,
+        hover: Option<usize>,
+        dark_icons: bool,
+    ) {
+        let ink = if dark_icons { "#101018" } else { "#ffffff" };
         let count = if locked { 1 } else { 5 };
         let left = width / 2. - count as f32 * 38. / 2.;
         for index in 0..count {
             let x = left + index as f32 * 38. + 19.;
             let y = 22.;
             if hover == Some(index) {
-                self.brush.SetColor(&color("#ffffff", 0.18));
+                self.brush.SetColor(&color(ink, 0.18));
                 self.target.FillEllipse(
                     &D2D1_ELLIPSE {
                         point: point(x, y),
@@ -1778,7 +1831,7 @@ impl Renderer {
                     &self.brush,
                 );
             }
-            self.brush.SetColor(&color("#ffffff", 0.94));
+            self.brush.SetColor(&color(ink, 0.94));
             let line = |x1, y1, x2, y2| {
                 self.target
                     .DrawLine(point(x1, y1), point(x2, y2), &self.brush, 1.8, None)

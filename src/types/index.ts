@@ -445,6 +445,10 @@ export interface LyricsSettings {
 export interface DesktopLyricsSettings {
   isAlwaysOnTop: boolean;
   alwaysShowShadowBackground: boolean;
+  backgroundShape: 'square' | 'rounded' | 'pill';
+  backgroundColorMode: 'dark' | 'light' | 'custom';
+  customBackgroundColor: string;
+  backgroundOpacity: number;
   autoHideWhenFullscreen: boolean;
   autoHideWhenPaused: boolean;
   showDoubleLine: boolean;

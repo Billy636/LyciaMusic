@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { nextTick, ref } from 'vue';
 
+import { createDefaultDesktopLyricsSettings } from './lyrics/constants';
 import { useDesktopLyricsDisplay } from './useDesktopLyricsDisplay';
 import type { DesktopLyricsStatePayload } from '../features/desktopLyrics/shared';
 
@@ -31,6 +32,7 @@ function createPayload(enableWordEffect: boolean): DesktopLyricsStatePayload {
     themeColors: [],
     customLyricsFonts: [],
     settings: {
+      ...createDefaultDesktopLyricsSettings(),
       showTranslation: true,
       showRomaji: false,
       isAlwaysOnTop: false,

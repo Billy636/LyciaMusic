@@ -75,7 +75,6 @@ const {
             lyricsAlignmentClass,
             {
               'desktop-widget--dragging': showDragShadow,
-              'desktop-widget--surface-visible': showDragShadow || settings.alwaysShowShadowBackground,
             },
           ]"
           :style="widgetStyle"
@@ -236,19 +235,6 @@ const {
     box-shadow 220ms ease,
     border-color 220ms ease,
     outline-color 220ms ease;
-}
-
-.desktop-widget--surface-visible {
-  border-color: color-mix(in srgb, var(--desktop-accent-b) 22%, transparent);
-  background:
-    radial-gradient(circle at top center, color-mix(in srgb, var(--desktop-accent-a) 24%, transparent), transparent 42%),
-    radial-gradient(circle at bottom right, color-mix(in srgb, var(--desktop-accent-c) 16%, transparent), transparent 38%),
-    linear-gradient(180deg, rgba(20, 20, 24, 0.68), rgba(12, 12, 16, 0.54));
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--desktop-accent-d) 18%, transparent),
-    0 22px 56px rgba(0, 0, 0, 0.18),
-    0 6px 18px rgba(0, 0, 0, 0.08),
-    0 0 0 1px color-mix(in srgb, var(--desktop-accent-a) 8%, transparent);
 }
 
 .desktop-widget::before {

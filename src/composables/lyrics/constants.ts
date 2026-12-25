@@ -57,7 +57,7 @@ export const DEFAULT_DESKTOP_TEXT_SHADOW_STRENGTH = 0;
 export const MIN_DESKTOP_TEXT_SHADOW_STRENGTH = 0;
 export const MAX_DESKTOP_TEXT_SHADOW_STRENGTH = 100;
 export const DEFAULT_DESKTOP_TEXT_STROKE_COLOR = '#000000';
-export const DEFAULT_DESKTOP_TEXT_STROKE_DEPTH = 0;
+export const DEFAULT_DESKTOP_TEXT_STROKE_DEPTH = 50;
 export const MIN_DESKTOP_TEXT_STROKE_DEPTH = 0;
 export const MAX_DESKTOP_TEXT_STROKE_DEPTH = 100;
 
@@ -141,6 +141,10 @@ export const defaultLyricsSettings: LyricsSettings = {
 export const defaultDesktopLyricsSettings: DesktopLyricsSettings = {
   isAlwaysOnTop: false,
   alwaysShowShadowBackground: false,
+  backgroundShape: 'square',
+  backgroundColorMode: 'dark',
+  customBackgroundColor: '#101018',
+  backgroundOpacity: 42,
   autoHideWhenFullscreen: true,
   autoHideWhenPaused: false,
   showDoubleLine: false,
@@ -388,6 +392,13 @@ export function normalizeDesktopLyricsSettingsPatch(
     alwaysShowShadowBackground: typeof patch.alwaysShowShadowBackground === 'boolean'
       ? patch.alwaysShowShadowBackground
       : defaultDesktopLyricsSettings.alwaysShowShadowBackground,
+    backgroundShape: patch.backgroundShape === 'rounded' || patch.backgroundShape === 'pill'
+      ? patch.backgroundShape : defaultDesktopLyricsSettings.backgroundShape,
+    backgroundColorMode: patch.backgroundColorMode === 'light' || patch.backgroundColorMode === 'custom'
+      ? patch.backgroundColorMode : defaultDesktopLyricsSettings.backgroundColorMode,
+    customBackgroundColor: normalizeHexColor(patch.customBackgroundColor, defaultDesktopLyricsSettings.customBackgroundColor),
+    backgroundOpacity: typeof patch.backgroundOpacity === 'number' && Number.isFinite(patch.backgroundOpacity)
+      ? Math.max(0, Math.min(100, Math.round(patch.backgroundOpacity))) : defaultDesktopLyricsSettings.backgroundOpacity,
     autoHideWhenFullscreen: typeof patch.autoHideWhenFullscreen === 'boolean'
       ? patch.autoHideWhenFullscreen
       : defaultDesktopLyricsSettings.autoHideWhenFullscreen,
