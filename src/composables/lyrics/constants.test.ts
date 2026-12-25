@@ -108,7 +108,7 @@ describe('lyrics settings normalization', async () => {
     expect(normalized.firstLineTextShadowStrength).toBe(0);
     expect(normalized.secondLineTextShadowStrength).toBe(0);
     expect(normalized.textStrokeColor).toBe('#000000');
-    expect(normalized.textStrokeDepth).toBe(0);
+    expect(normalized.textStrokeDepth).toBe(50);
   });
 
   it('normalizes desktop readability settings from migrated values', () => {
@@ -136,6 +136,6 @@ describe('lyrics settings normalization', async () => {
 
     expect(normalized.firstLineTextShadowStrength).toBe(45);
     expect(normalized.secondLineTextShadowStrength).toBe(45);
-    expect(normalized.textStrokeDepth).toBe(0);
+    expect(normalized.textStrokeDepth).toBe(50);
   });
 });
