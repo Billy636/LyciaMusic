@@ -391,7 +391,7 @@ const handleAction = (action: SongMenuAction) => {
 
   switch (action) {
     case 'play':
-      void playSong(props.song);
+      void playSong(props.song, props.isPlaylistView ? { playlistId: filterCondition.value } : undefined);
       break;
     case 'playNext':
       playNext(props.song);

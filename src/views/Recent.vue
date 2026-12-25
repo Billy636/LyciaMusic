@@ -16,7 +16,8 @@
     
     <div class="flex-1 flex overflow-hidden relative">
       
-      <section class="flex-1 flex overflow-hidden">
+      <RecentCollectionsGrid v-if="recentTab !== 'songs'" :key="recentTab" :tab="recentTab" />
+      <section v-else class="flex-1 flex overflow-hidden">
         <SongTable
           ref="songTableRef"
           :songs="localSongList"
@@ -47,7 +48,7 @@
     
     <ModernModal 
       :visible="showConfirm" 
-      title="删除记录" 
+      :title="confirmTitle"
       :content="confirmMessage" 
       type="danger" 
       confirm-text="删除" 
@@ -66,6 +67,7 @@ import { usePlaybackController } from '../features/playback/usePlaybackControlle
 import { usePlayerLibraryView } from '../features/library/usePlayerLibraryView';
 
 // 组件导入
+import RecentCollectionsGrid from '../components/common/RecentCollectionsGrid.vue';
 import RecentHeader from '../components/headers/RecentHeader.vue';
 import SongTable from '../components/song-list/SongTable.vue';
 import DragGhost from '../components/common/DragGhost.vue';
@@ -100,6 +102,7 @@ const { handleTableDragStart } = useSongDrag(localSongList, isBatchMode, selecte
 
 // 弹窗状态
 const showConfirm = ref(false);
+const confirmTitle = ref('删除记录');
 const confirmMessage = ref('');
 const confirmAction = ref<() => void>(() => {});
 const showContextMenu = ref(false);
@@ -145,6 +148,7 @@ const executeBatchDelete = async () => {
 
 const requestBatchDelete = () => {
   if (selectedPaths.value.size === 0) return;
+  confirmTitle.value = '删除记录';
   confirmMessage.value = `确定要删除选中的 ${selectedPaths.value.size} 条播放记录吗？`;
   confirmAction.value = executeBatchDelete;
   showConfirm.value = true;
@@ -157,7 +161,8 @@ const executeConfirmAction = async () => {
 
 // 清空历史
 const handleClearHistory = () => {
-  confirmMessage.value = "确定要清空所有播放记录吗？";
+  confirmTitle.value = '清空最近播放';
+  confirmMessage.value = '将清空单曲、歌单和专辑的最近播放记录，保留音乐文件、歌单和听歌统计。';
   confirmAction.value = async () => {
     await clearHistory();
     showConfirm.value = false;

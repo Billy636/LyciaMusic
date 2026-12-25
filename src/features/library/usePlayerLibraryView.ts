@@ -94,8 +94,6 @@ const createPlayerLibraryView = () => {
   const collectionSelectors = useLibraryCollectionSelectors({
     canonicalSongPaths,
     favoritePaths,
-    playlists,
-    recentSongs,
     songLookup,
   });
 
@@ -160,8 +158,6 @@ const createPlayerLibraryView = () => {
     isLocalMusic,
     libraryFolders,
     libraryHierarchy,
-    recentAlbumList: collectionSelectors.recentAlbumList,
-    recentPlaylistList: collectionSelectors.recentPlaylistList,
     searchQuery,
     sourceSongs,
     // Compatibility aliases for existing callers.

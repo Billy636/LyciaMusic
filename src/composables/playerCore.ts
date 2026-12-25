@@ -1,3 +1,4 @@
+import type { PlaySongOptions } from './playerPlayback';
 import type { PlaybackSource } from '../features/songNotification/settings';
 import { storeToRefs } from 'pinia';
 
@@ -54,14 +55,6 @@ import {
   isPathInFolderScope,
   normalizePathForScope,
 } from './libraryRemovalCleanup';
-
-interface PlaySongOptions {
-  source?: PlaybackSource;
-  updateShuffleHistory?: boolean;
-  clearShuffleFuture?: boolean;
-  preserveQueue?: boolean;
-  insertAfterCurrent?: boolean;
-}
 
 interface LibraryRefreshSummary {
   removedCount: number;
@@ -224,8 +217,6 @@ function createPlayerCore() {
     favoriteSongList,
     favArtistList,
     favAlbumList,
-    recentAlbumList,
-    recentPlaylistList,
     currentViewSongPaths,
     currentViewSongs,
     isLocalMusic,
@@ -741,8 +732,8 @@ function createPlayerCore() {
     playerFileManager.removeFolder(folderPath);
   }
 
-  async function addToHistory(song: Song) {
-    return playerHistoryFavorites.addToHistory(song);
+  async function addToHistory(song: Song, playlistId?: string) {
+    return playerHistoryFavorites.addToHistory(song, playlistId);
   }
 
   function clearLocalMusic() {
@@ -914,8 +905,6 @@ function createPlayerCore() {
     favoriteSongList,
     favArtistList,
     favAlbumList,
-    recentAlbumList,
-    recentPlaylistList,
     currentViewSongs,
     displaySongList: currentViewSongs,
     isLocalMusic,

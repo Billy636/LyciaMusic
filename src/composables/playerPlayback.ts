@@ -9,7 +9,10 @@ import { useUiStore } from '../shared/stores/ui';
 import { useCoverCache } from './useCoverCache';
 import { useRenderingPower } from './renderingPower';
 
-interface PlaySongOptions {
+export interface PlaySongOptions {
+  // An explicit null bypasses queue attribution for temporary tracks and auditions.
+  playlistId?: string | null;
+  replaceQueueOrigin?: boolean;
   source?: PlaybackSource;
   updateShuffleHistory?: boolean;
   clearShuffleFuture?: boolean;
@@ -39,7 +42,7 @@ export interface PlaybackStartedPayload {
 interface CreatePlayerPlaybackDeps {
   getDisplaySongPaths?: () => string[];
   getDisplaySongList?: () => Song[];
-  addToHistory: (song: Song) => void | Promise<void>;
+  addToHistory: (song: Song, playlistId?: string) => void | Promise<void>;
   loadLyrics: () => void | Promise<void>;
   handleAutoNext: () => void;
   onPlaybackError?: (message: string) => void;
@@ -110,6 +113,11 @@ export const createPlayerPlayback = ({
   let activePlaybackRequest: number | null = null;
   let failedPlaybackId: number | null = null;
   let finishedPlaybackId: number | null = null;
+  let queueOrigin: { id: string; paths: Set<string> } | undefined;
+  let activePlaylistId: string | undefined;
+  const stopQueueOriginWatcher = watch(playQueuePaths, paths => {
+    if (!paths.length) queueOrigin = undefined;
+  }, { flush: 'sync' });
   let activeSource: PlaybackSource = 'direct';
   let startedPlaybackId: number | null = null;
   let lastStartedSongPath: string | null | undefined;
@@ -354,6 +362,7 @@ export const createPlayerPlayback = ({
       if (activePlaybackRequest !== playRequestId || !isSongLoaded.value
         || failedPlaybackId === payload.playbackId || startedPlaybackId === payload.playbackId) return;
       startedPlaybackId = payload.playbackId;
+      void addToHistory(song, activePlaylistId);
       const songChanged = lastStartedSongPath !== song.path;
       lastStartedSongPath = song.path;
       if (isPlaying.value && songChanged) {
@@ -481,7 +490,14 @@ export const createPlayerPlayback = ({
     accumulatedTime = 0;
     sessionStartTime = null;
 
-    addToHistory(song);
+    if (options.playlistId) {
+      queueOrigin = { id: options.playlistId, paths: new Set(playQueuePaths.value) };
+    } else if ((!preserveQueue && !options.insertAfterCurrent) || options.replaceQueueOrigin) {
+      queueOrigin = undefined;
+    }
+    const playlistId = options.playlistId === undefined && preserveQueue
+      ? (queueOrigin?.paths.has(song.path) ? queueOrigin.id : undefined)
+      : options.playlistId ?? undefined;
 
     const audioFilePath = song.cue_source_path || song.path;
     const startOffsetMs = cueStartOffset + Math.round(resumeTime * 1000);
@@ -508,6 +524,7 @@ export const createPlayerPlayback = ({
       });
       if (requestId !== playRequestId || currentSong.value?.path !== song.path) return;
 
+      activePlaylistId = playlistId;
       activeSource = options.source ?? 'direct';
       currentPlaybackId.value = pId;
       pendingPlayRequest = null;
@@ -523,7 +540,7 @@ export const createPlayerPlayback = ({
       }
       isSongLoaded.value = true;
       if (pendingFinished) {
-        if (pendingStarted) lastStartedSongPath = song.path;
+        if (pendingStarted) handlePlaybackStarted({ playbackId: pId });
         handlePlaybackFinished({ playbackId: pId });
         return;
       }
@@ -709,6 +726,7 @@ export const createPlayerPlayback = ({
     pendingPlaybackFinished.clear();
     pendingPlaybackStarted.clear();
     stopPowerModeWatcher();
+    stopQueueOriginWatcher();
   };
 
   const stopPowerModeWatcher = watch(isMainWindowLowPower, () => {

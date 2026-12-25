@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useRoute, useRouter } from 'vue-router';
 import { Check, ChevronLeft, ChevronRight, LayoutGrid, List, ListChecks, ListMusic, ListPlus, LoaderCircle, MoreHorizontal, Pin, PinOff, Play, Plus, Trash2, X } from 'lucide-vue-next';
@@ -13,7 +13,7 @@ import { usePlaylistLibraryStore } from '../features/collections/playlistLibrary
 import { useLibraryCollections } from '../features/collections/useLibraryCollections';
 import { usePlaylistCoverActions } from '../features/collections/usePlaylistCoverActions';
 import { usePlaybackController } from '../features/playback/usePlaybackController';
-import { useLibrarySongResolver } from '../composables/useLibrarySongResolver';
+import { usePlaylistPlayback } from '../features/playback/usePlaylistPlayback';
 import { useHomeNavigation } from '../composables/useHomeNavigation';
 import { useListScrollMemory } from '../composables/useListScrollMemory';
 import { usePlaylistManagement } from '../composables/usePlaylistManagement';
@@ -31,8 +31,8 @@ const library = usePlaylistLibraryStore();
 const { searchQuery, filter, viewMode, sortMode, visiblePlaylists } = storeToRefs(library);
 const { playlists, createPlaylist, deletePlaylist } = useLibraryCollections();
 const { coverBusy, changeCover } = usePlaylistCoverActions();
-const { currentSong, playSong, clearQueue, addSongPathsToQueue } = usePlaybackController();
-const { loadSongs } = useLibrarySongResolver();
+const { addSongPathsToQueue } = usePlaybackController();
+const { playingId, playPlaylist } = usePlaylistPlayback();
 const { showToast } = useToast();
 const PAGE_SIZE = 24;
 const container = ref<HTMLElement | null>(null);
@@ -47,10 +47,7 @@ filter.value = 'all';
 const allSelectedPinned = computed(() => selectedIds.value.size > 0 && [...selectedIds.value].every(library.isPinned));
 const menuPlaylist = ref<Playlist | null>(null);
 const menuPosition = ref({ x: 0, y: 0 });
-const playingId = ref<string | null>(null);
 let menuTrigger: HTMLElement | null = null;
-let playbackRequest = 0;
-onBeforeUnmount(() => { playbackRequest += 1; });
 
 watch([searchQuery, filter, sortMode], () => {
   page.value = 1;
@@ -84,33 +81,6 @@ const openMenu = (event: MouseEvent, playlist: Playlist) => {
 const closeMenu = () => {
   menuPlaylist.value = null;
   if (menuTrigger?.isConnected) menuTrigger.focus();
-};
-const playPlaylist = async (playlist: Playlist) => {
-  if (playingId.value || !playlist.songPaths.length) return;
-  const request = ++playbackRequest;
-  const previousSong = currentSong.value;
-  const stillCurrent = () => request === playbackRequest && playlists.value.some(item => item.id === playlist.id);
-  playingId.value = playlist.id;
-  try {
-    // 曲库按需加载，不能依赖内存 songList 覆盖整个歌单。
-    let firstSong = null;
-    for (let offset = 0; offset < playlist.songPaths.length && !firstSong; offset += 32) {
-      firstSong = (await loadSongs(playlist.songPaths.slice(offset, offset + 32)))[0] ?? null;
-      if (!stillCurrent() || currentSong.value !== previousSong) return;
-    }
-    if (!firstSong) {
-      showToast('歌单中的歌曲暂不可用，请检查音乐文件是否存在', 'info');
-      return;
-    }
-    await clearQueue();
-    if (!stillCurrent()) return;
-    addSongPathsToQueue(playlist.songPaths);
-    await playSong(firstSong, { preserveQueue: true });
-  } catch {
-    if (stillCurrent()) showToast('歌单播放失败，请稍后重试', 'error');
-  } finally {
-    playingId.value = null;
-  }
 };
 const addSelectionToQueue = () => {
   const paths = [...new Set(playlists.value.filter(playlist => selectedIds.value.has(playlist.id)).flatMap(playlist => playlist.songPaths))];

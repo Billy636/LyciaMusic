@@ -13,6 +13,7 @@ interface ProcessExternalPathsOptions {
 }
 
 interface PlaySongOptions {
+  replaceQueueOrigin?: boolean;
   preserveQueue?: boolean;
   insertAfterCurrent?: boolean;
 }
@@ -94,7 +95,7 @@ export const createPlayerLibraryManager = ({
     playbackStore.tempQueue = [];
     resetShuffleState();
 
-    await playSong(queue[0], { preserveQueue: true });
+    await playSong(queue[0], { preserveQueue: true, replaceQueueOrigin: true });
   };
 
   const processExternalPaths = async (

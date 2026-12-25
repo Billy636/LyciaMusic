@@ -16,7 +16,6 @@ import type {
   SearchIndexStatus,
   RecentAlbumCatalogItem,
   RecentPlaylistCatalogItem,
-  Playlist,
   RemoteConnectionResult,
   RemoteCacheUsage,
   RemoteFileEntry,
@@ -481,7 +480,7 @@ export interface TauriCommandMap {
   set_output_device: { payload: { deviceId: string | null }; response: void };
   get_output_devices: { payload: undefined; response: AudioDevice[] };
   get_current_output_device: { payload: undefined; response: AudioOutputStatus };
-  add_to_history: { payload: { songPath: string }; response: void };
+  add_to_history: { payload: { songPath: string; playlistId?: string }; response: void };
   remove_from_recent_history: { payload: { songPaths: string[] }; response: void };
   remove_songs_from_history_and_statistics: { payload: { songPaths: string[] }; response: void };
   clear_recent_history: { payload: undefined; response: void };
@@ -505,20 +504,11 @@ export interface TauriCommandMap {
     response: RecentAlbumCatalogItem[];
   };
   get_recent_song_paths_view: {
-    payload: {
-      recentEntries: RecentHistoryImportRecord[];
-      query?: string;
-      sortMode: 'title' | 'artist' | 'added_at' | 'added_at_asc' | 'file_modified_at' | 'file_modified_at_asc';
-      offset?: number;
-      limit?: number;
-    };
+    payload: { recentEntries: RecentHistoryImportRecord[]; query?: string };
     response: string[];
   };
   get_recent_playlist_catalog: {
-    payload: {
-      playlists: Playlist[];
-      recentEntries: RecentHistoryImportRecord[];
-    };
+    payload: undefined;
     response: RecentPlaylistCatalogItem[];
   };
   import_recent_history: {

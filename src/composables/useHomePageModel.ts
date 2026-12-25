@@ -275,10 +275,13 @@ export function useHomePageModel() {
     albumSortMode,
   });
 
+  const sourcePlaylist = () => currentViewMode.value === 'playlist' ? filterCondition.value : undefined;
+
   const handlePlayAll = async () => {
+    const playlistId = sourcePlaylist();
     const song = await loadSong(localSongPaths.value[0] ?? '');
     if (song) {
-      await playSong(song);
+      await playSong(song, { playlistId });
     }
   };
 
@@ -287,14 +290,15 @@ export function useHomePageModel() {
       searchQuery.value.trim().length > 0 &&
       ['all', 'artist', 'album', 'folder', 'genre'].includes(currentViewMode.value);
 
-    void playSong(song, shouldInsertAfterCurrent ? { insertAfterCurrent: true } : undefined);
+    void playSong(song, { playlistId: sourcePlaylist(), insertAfterCurrent: shouldInsertAfterCurrent });
   };
 
   const handleBatchPlay = async () => {
     const firstSelectedPath = localSongPaths.value.find(path => selectedPaths.value.has(path));
+    const playlistId = sourcePlaylist();
     const song = await loadSong(firstSelectedPath ?? '');
     if (song) {
-      await playSong(song);
+      await playSong(song, { playlistId });
     }
   };
 

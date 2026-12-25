@@ -10,6 +10,7 @@ import type { Song } from '../types';
 import { useLibrarySongResolver } from './useLibrarySongResolver';
 
 interface QueuePlaySongOptions {
+  playlistId?: string | null;
   source?: PlaybackSource;
   updateShuffleHistory?: boolean;
   clearShuffleFuture?: boolean;
@@ -181,7 +182,10 @@ export const createPlayerQueue = ({
     const target = resolveTarget(direction);
     if (!target?.path) return;
     const options: QueuePlaySongOptions = source ? { source } : {};
-    if (target.kind === 'temporary') tempQueuePaths.value = tempQueuePaths.value.slice(1);
+    if (target.kind === 'temporary') {
+      options.playlistId = null;
+      tempQueuePaths.value = tempQueuePaths.value.slice(1);
+    }
     if (target.kind === 'remembered') {
       target.stack.length = target.index;
       options.clearShuffleFuture = false;

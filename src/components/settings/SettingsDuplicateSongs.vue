@@ -110,7 +110,7 @@ async function audition(candidate: DuplicateSong) {
         album_artist: '', album_key: '', is_various_artists_album: false,
         collapse_artist_credits: false, source_type: 'local',
       };
-      await player.playSong(song, { preserveQueue: true });
+      await player.playSong(song, { preserveQueue: true, playlistId: null });
     }
   } catch (error) { showToast(`试听失败：${errorMessage(error)}`, 'error'); }
   finally { playing.value = false; }

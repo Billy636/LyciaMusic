@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { History } from 'lucide-vue-next';
 import BatchSelectAllButton from '../common/BatchSelectAllButton.vue';
 import { usePlayerViewState } from '../../composables/usePlayerViewState';
 
-defineProps<{
+const props = defineProps<{
   isBatchMode: boolean;
   selectedCount?: number;
   allSelected: boolean;
@@ -40,7 +41,7 @@ const updateUnderline = async () => {
   }
 };
 
-watch(() => recentTab.value, updateUnderline);
+watch([recentTab, () => props.isBatchMode], updateUnderline);
 onMounted(() => {
   window.addEventListener('resize', updateUnderline);
   updateUnderline();
@@ -116,8 +117,11 @@ const handleEnterBatchMode = () => {
       </div>
 
       <!-- 右侧操作按钮 -->
-      <div class="flex items-center gap-2">
-        
+      <div v-if="recentTab === 'songs'" class="flex items-center gap-2">
+        <button type="button" class="flex items-center gap-1 px-2 py-1 text-xs app-text-secondary rounded-md hover:bg-black/5 dark:hover:bg-white/10"
+          title="清空全部最近播放记录" @click="emit('clearHistory')">
+          <History :size="15" />清空记录
+        </button>
         <!-- 播放全部 -->
         <button 
           @click="handlePlayAll" 

@@ -11,6 +11,7 @@ import { useHomeNavigation } from '../../composables/useHomeNavigation';
 import { useSidebarNavigationPath } from '../../composables/useSidebarNavigationPath';
 import { useLibraryCollections } from '../../features/collections/useLibraryCollections';
 import { usePlaylistLibraryStore } from '../../features/collections/playlistLibrary';
+import { usePlaylistPlayback } from '../../features/playback/usePlaylistPlayback';
 import { usePlaybackController } from '../../features/playback/usePlaybackController';
 import { usePlayerLibraryView } from '../../features/library/usePlayerLibraryView';
 import { dragSession } from '../../composables/dragState';
@@ -27,7 +28,8 @@ import SidebarPlaylists from './SidebarPlaylists.vue';
 import type { Playlist } from '../../types';
 
 const { artistList, albumList } = usePlayerLibraryView();
-const { playSong, addSongsToQueue, clearQueue } = usePlaybackController();
+const { addSongsToQueue } = usePlaybackController();
+const { playPlaylist } = usePlaylistPlayback();
 const { settings } = useSettings();
 
 const {
@@ -186,8 +188,7 @@ const {
   ensurePlaylistSelected,
   getSongsFromPlaylist,
   addSongsToQueue,
-  clearQueue,
-  playSong,
+  playPlaylist,
   openHomePlaylist,
   deletePlaylist,
   clearSelection: clearPlaylistSelection,

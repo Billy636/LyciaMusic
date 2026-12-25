@@ -179,10 +179,7 @@ export interface GenreGroups {
 
 export interface RecentPlaylistCatalogItem {
   id: string;
-  name: string;
-  count: number;
   playedAt: number;
-  firstSongPath: string;
 }
 
 export interface HistoryItem {

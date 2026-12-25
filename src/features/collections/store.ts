@@ -213,12 +213,10 @@ export const useCollectionsStore = defineStore('collections', () => {
   };
 
   const addRecentSong = (song: Song) => {
-    recentSongs.value = recentSongs.value.filter(item => item.path !== song.path);
-    recentSongs.value.unshift({ path: song.path, playedAt: Date.now() });
-
-    if (recentSongs.value.length > RECENT_SONG_LIMIT) {
-      recentSongs.value = recentSongs.value.slice(0, RECENT_SONG_LIMIT);
-    }
+    recentSongs.value = [
+      { path: song.path, playedAt: Date.now() },
+      ...recentSongs.value.filter(item => item.path !== song.path),
+    ].slice(0, RECENT_SONG_LIMIT);
   };
 
   const removeRecentSongs = (songPaths: string[]) => {

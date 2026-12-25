@@ -950,18 +950,7 @@ pub struct RecentAlbumCatalogItem {
 #[serde(rename_all = "camelCase")]
 pub struct RecentPlaylistCatalogItem {
     pub id: String,
-    pub name: String,
-    pub count: u32,
     pub played_at: i64,
-    pub first_song_path: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PlaylistImportItem {
-    pub id: String,
-    pub name: String,
-    pub song_paths: Vec<String>,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -1799,12 +1788,12 @@ fn aggregate_behavior_stats(conn: &rusqlite::Connection) -> Result<BehaviorStats
     })
 }
 
-fn insert_history_event(
+fn insert_recent_event(
     conn: &rusqlite::Connection,
     normalized_path: &str,
     played_at: i64,
     played_seconds: i64,
-    event: &str,
+    playlist_id: Option<&str>,
 ) -> Result<(), String> {
     let song_id = match lookup_song_id(conn, normalized_path) {
         Some(id) => id,
@@ -1812,8 +1801,8 @@ fn insert_history_event(
     };
 
     conn.execute(
-        "INSERT INTO play_history (song_path, song_id, played_at, played_seconds, event) VALUES (?1, ?2, ?3, ?4, ?5)",
-        rusqlite::params![normalized_path, song_id, played_at, played_seconds, event],
+        "INSERT INTO play_history (song_path, song_id, played_at, played_seconds, event, source_playlist_id) VALUES (?1, ?2, ?3, ?4, 'recent', ?5)",
+        rusqlite::params![normalized_path, song_id, played_at, played_seconds, playlist_id],
     )
     .map_err(|e| e.to_string())?;
 
@@ -1821,7 +1810,11 @@ fn insert_history_event(
 }
 
 #[tauri::command]
-pub fn add_to_history(db: State<DbState>, song_path: String) -> Result<(), String> {
+pub fn add_to_history(
+    db: State<DbState>,
+    song_path: String,
+    playlist_id: Option<String>,
+) -> Result<(), String> {
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
     let normalized_path = normalize_path(&song_path);
     let now = SystemTime::now()
@@ -1829,7 +1822,7 @@ pub fn add_to_history(db: State<DbState>, song_path: String) -> Result<(), Strin
         .unwrap()
         .as_secs() as i64;
 
-    insert_history_event(&conn, &normalized_path, now, 0, "recent")
+    insert_recent_event(&conn, &normalized_path, now, 0, playlist_id.as_deref())
 }
 
 #[tauri::command]
@@ -1858,7 +1851,7 @@ pub fn import_recent_history(
     let tx = conn.transaction().map_err(|e| e.to_string())?;
 
     for (song_path, played_at) in deduped {
-        insert_history_event(&tx, &song_path, played_at, 0, "recent")?;
+        insert_recent_event(&tx, &song_path, played_at, 0, None)?;
     }
 
     tx.commit().map_err(|e| e.to_string())
@@ -1879,7 +1872,7 @@ pub fn get_recent_history(
              INNER JOIN songs s ON ph.song_id = s.id
              WHERE ph.event = 'recent'
              GROUP BY ph.song_id
-             ORDER BY played_at DESC
+             ORDER BY played_at DESC, MAX(ph.id) DESC
              LIMIT ?1",
         )
         .map_err(|e| e.to_string())?;
@@ -2189,66 +2182,75 @@ pub fn get_favorite_album_catalog(
     Ok(result)
 }
 
+// Stable order keeps the playback event order when timestamps tie. Only pass the
+// bounded list of distinct paths to SQLite, never a full library of song objects.
+fn recent_paths_json(mut entries: Vec<RecentHistoryImportEntry>) -> Result<String, String> {
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.played_at));
+    let mut seen = HashSet::new();
+    let rows: Vec<_> = entries
+        .into_iter()
+        .filter_map(|entry| {
+            // These are already library keys. Avoid filesystem canonicalization for
+            // every history entry, especially on disconnected network shares.
+            let path = entry.song_path;
+            if path.is_empty() || !seen.insert(path.clone()) {
+                return None;
+            }
+            Some((path, entry.played_at))
+        })
+        .collect();
+    serde_json::to_string(&rows).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn get_recent_album_catalog(
     db: State<DbState>,
     recent_entries: Vec<RecentHistoryImportEntry>,
 ) -> Result<Vec<RecentAlbumCatalogItem>, String> {
-    if recent_entries.is_empty() {
-        return Ok(Vec::new());
-    }
-
+    let paths = recent_paths_json(recent_entries)?;
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    let mut map = HashMap::<String, RecentAlbumCatalogItem>::new();
-
-    for entry in recent_entries {
-        let normalized_path = normalize_path(&entry.song_path);
-        if normalized_path.is_empty() {
-            continue;
-        }
-
-        let Some(row) = load_song_catalog_row(&conn, &normalized_path)? else {
-            continue;
-        };
-
-        let key = resolve_album_key(&row);
-        let played_at = entry.played_at;
-
-        match map.get_mut(&key) {
-            Some(existing) if played_at > existing.played_at => {
-                existing.played_at = played_at;
-                existing.first_song_path = row.path.clone();
-            }
-            Some(_) => {}
-            None => {
-                map.insert(
-                    key.clone(),
-                    RecentAlbumCatalogItem {
-                        key,
-                        name: if row.album.trim().is_empty() {
-                            "Unknown".to_string()
-                        } else {
-                            row.album.clone()
-                        },
-                        artist: if row.album_artist.trim().is_empty() {
-                            if row.artist.trim().is_empty() {
-                                "Unknown".to_string()
-                            } else {
-                                row.artist.clone()
-                            }
-                        } else {
-                            row.album_artist.clone()
-                        },
-                        played_at,
-                        first_song_path: row.path.clone(),
-                    },
-                );
-            }
+    let mut stmt = conn.prepare_cached(
+        "SELECT s.path, s.artist, s.album, s.album_artist, s.album_key, json_extract(r.value,'$[1]')
+         FROM json_each(?1) r JOIN songs s ON s.path = json_extract(r.value,'$[0]')
+         ORDER BY r.key"
+    ).map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([paths], |row| {
+            let song = SongCatalogRow {
+                path: row.get(0)?,
+                artist: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                album: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                album_artist: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                album_key: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                artist_names: Vec::new(),
+                effective_artist_names: Vec::new(),
+            };
+            let key = resolve_album_key(&song);
+            Ok(RecentAlbumCatalogItem {
+                key,
+                name: if song.album.trim().is_empty() {
+                    "未知专辑".into()
+                } else {
+                    song.album
+                },
+                artist: if song.album_artist.trim().is_empty() {
+                    song.artist
+                } else {
+                    song.album_artist
+                },
+                played_at: row.get(5)?,
+                first_song_path: song.path,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    let mut seen = HashSet::new();
+    let mut result = Vec::new();
+    for row in rows {
+        let item = row.map_err(|e| e.to_string())?;
+        if seen.insert(item.key.clone()) {
+            result.push(item);
         }
     }
-
-    let mut result: Vec<RecentAlbumCatalogItem> = map.into_values().collect();
-    result.sort_by(|a, b| b.played_at.cmp(&a.played_at));
     Ok(result)
 }
 
@@ -2332,118 +2334,56 @@ pub fn get_recent_song_paths_view(
     db: State<DbState>,
     recent_entries: Vec<RecentHistoryImportEntry>,
     query: Option<String>,
-    sort_mode: SongPathSortMode,
-    offset: Option<u32>,
-    limit: Option<u32>,
 ) -> Result<Vec<String>, String> {
-    if recent_entries.is_empty() {
-        return Ok(Vec::new());
-    }
-
+    let paths = recent_paths_json(recent_entries)?;
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    let matching_paths = query
+    let hits = query
         .as_deref()
         .filter(|value| !value.trim().is_empty())
         .map(|value| load_matching_song_paths(&conn, value))
         .transpose()?;
-    let mut latest_entries = HashMap::<String, i64>::new();
-
-    for entry in recent_entries {
-        let normalized_path = normalize_path(&entry.song_path);
-        if normalized_path.is_empty() {
-            continue;
-        }
-
-        let existing = latest_entries
-            .entry(normalized_path)
-            .or_insert(entry.played_at);
-        if entry.played_at > *existing {
-            *existing = entry.played_at;
-        }
+    if hits.as_ref().is_some_and(HashSet::is_empty) {
+        return Ok(Vec::new());
     }
-
-    let mut rows: Vec<SongViewRow> = Vec::new();
-    for normalized_path in latest_entries.into_keys() {
-        let Some(row) = load_song_view_row(&conn, &normalized_path)? else {
-            continue;
-        };
-
-        let matches_search = matching_paths
-            .as_ref()
-            .map(|paths| paths.contains(&row.path))
-            .unwrap_or(true);
-
-        if matches_search {
-            rows.push(row);
-        }
+    let mut stmt = conn.prepare_cached(
+        "SELECT s.path FROM json_each(?1) r JOIN songs s ON s.path = json_extract(r.value,'$[0]')
+         ORDER BY r.key"
+    ).map_err(|e| e.to_string())?;
+    let mut result = stmt
+        .query_map([paths], |row| row.get::<_, String>(0))
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())?;
+    if let Some(hits) = hits {
+        result.retain(|path| hits.contains(path));
     }
-
-    sort_song_view_rows(&mut rows, &sort_mode);
-    let offset = offset.unwrap_or(0) as usize;
-    let limit = limit
-        .map(|value| value.clamp(1, 512) as usize)
-        .unwrap_or(usize::MAX);
-    Ok(rows
-        .into_iter()
-        .skip(offset)
-        .take(limit)
-        .map(|row| row.path)
-        .collect())
+    Ok(result)
 }
 
 #[tauri::command]
 pub fn get_recent_playlist_catalog(
-    playlists: Vec<PlaylistImportItem>,
-    recent_entries: Vec<RecentHistoryImportEntry>,
+    db: State<DbState>,
 ) -> Result<Vec<RecentPlaylistCatalogItem>, String> {
-    if playlists.is_empty() || recent_entries.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let mut latest_played_at_by_path = HashMap::<String, i64>::new();
-    for entry in recent_entries {
-        let normalized_path = normalize_path(&entry.song_path);
-        if normalized_path.is_empty() {
-            continue;
-        }
-
-        let existing = latest_played_at_by_path
-            .entry(normalized_path)
-            .or_insert(entry.played_at);
-        if entry.played_at > *existing {
-            *existing = entry.played_at;
-        }
-    }
-
-    let mut result = Vec::new();
-
-    for playlist in playlists {
-        let mut last_played_time = 0;
-
-        for path in &playlist.song_paths {
-            let normalized_path = normalize_path(path);
-            if let Some(played_at) = latest_played_at_by_path.get(&normalized_path) {
-                if *played_at > last_played_time {
-                    last_played_time = *played_at;
-                }
-            }
-        }
-
-        if last_played_time <= 0 {
-            continue;
-        }
-
-        result.push(RecentPlaylistCatalogItem {
-            id: playlist.id,
-            name: playlist.name,
-            count: playlist.song_paths.len().min(u32::MAX as usize) as u32,
-            played_at: last_played_time,
-            first_song_path: playlist.song_paths.first().cloned().unwrap_or_default(),
-        });
-    }
-
-    result.sort_by(|a, b| b.played_at.cmp(&a.played_at));
-    Ok(result)
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    let mut stmt = conn
+        .prepare_cached(
+            "SELECT source_playlist_id, MAX(played_at)
+         FROM play_history
+         WHERE event = 'recent' AND source_playlist_id IS NOT NULL
+         GROUP BY source_playlist_id
+         ORDER BY MAX(played_at) DESC, MAX(id) DESC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(RecentPlaylistCatalogItem {
+                id: row.get(0)?,
+                played_at: row.get::<_, i64>(1)? * 1000,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
