@@ -823,6 +823,35 @@ describe('player playback domain', () => {
     playerPlayback.dispose();
   });
 
+  it('clears the previous cover after confirming the next song has no artwork', async () => {
+    const playbackStore = usePlaybackStore();
+    const oldCover = 'asset://C:\\covers\\old-thumb.jpg';
+    const song = makeSong({ path: '/music/no-artwork.flac', title: 'No Artwork' });
+    let resolveCover!: (value: string) => void;
+    playbackStore.currentCover = oldCover;
+    playbackStore.currentCoverPath = '/music/old-song.flac';
+    loadCoverMock.mockReturnValueOnce(new Promise<string>((resolve) => {
+      resolveCover = resolve;
+    }));
+
+    const playerPlayback = createPlayerPlayback({
+      getDisplaySongList: () => [song],
+      addToHistory: vi.fn(),
+      loadLyrics: vi.fn(),
+      handleAutoNext: vi.fn(),
+    });
+
+    await playerPlayback.playSong(song);
+    expect(playbackStore.currentCover).toBe(oldCover);
+
+    resolveCover('');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(playbackStore.currentCover).toBe('');
+    expect(playbackStore.currentCoverPath).toBe('');
+    playerPlayback.dispose();
+  });
+
   it('does not carry the previous full cover into the next song detail view', async () => {
     const playbackStore = usePlaybackStore();
     const uiStore = useUiStore();

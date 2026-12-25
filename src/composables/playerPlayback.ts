@@ -459,6 +459,7 @@ export const createPlayerPlayback = ({
           currentCover.value = normalizedCover;
           currentCoverPath.value = song.path;
         } else if (!immediateCover && currentCoverPath.value !== song.path) {
+          currentCover.value = '';
           currentCoverPath.value = '';
         }
         if (!currentCoverFull.value) {
