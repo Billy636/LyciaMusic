@@ -24,6 +24,18 @@ export const createPlayerLibraryBatch = ({
   let libraryScanBatchFlushTimer: ReturnType<typeof setTimeout> | null = null;
   const pendingLibraryScanSongs = new Map<string, Song>();
   const pendingLibraryScanDeletedPaths = new Set<string>();
+  const deletionCollectors = new Set<Set<string>>();
+
+  // A missing index entry alone does not prove that the file was deleted.
+  const collectScanDeletions = async <T>(scan: () => Promise<T>) => {
+    const deleted = new Set<string>();
+    deletionCollectors.add(deleted);
+    try {
+      return { result: await scan(), deleted };
+    } finally {
+      deletionCollectors.delete(deleted);
+    }
+  };
 
   const refreshStateSongReferences = (fallbackSongs: Song[] = []) => {
     const lookup = createSongLookup(fallbackSongs);
@@ -90,6 +102,10 @@ export const createPlayerLibraryBatch = ({
     // and playback references so cancelling the exclusion can restore them.
     const excludedPaths = new Set(payload.excluded_paths ?? []);
     const deletedPaths = (payload.deleted_paths ?? []).filter(path => !excludedPaths.has(path));
+    for (const collector of deletionCollectors) {
+      for (const path of deletedPaths) collector.add(path);
+      for (const song of incomingSongs) collector.delete(song.path);
+    }
     if (deletedPaths.length > 0) {
       const deletedSet = new Set(deletedPaths);
       removeSongPathsFromPlaybackState({
@@ -124,6 +140,7 @@ export const createPlayerLibraryBatch = ({
   };
 
   return {
+    collectScanDeletions,
     applyLibraryScanBatch,
     flushBufferedLibraryScanBatch,
     refreshStateSongReferences,

@@ -17,6 +17,7 @@ import { removeSongPathsFromPlaybackState } from './playbackCleanup';
 import { remapFolderPath } from '../utils/folderMove';
 
 interface CreatePlayerFileManagerDeps {
+  collectScanDeletions?: <T>(scan: () => Promise<T>) => Promise<{ result: T; deleted: Set<string> }>;
   removeLibraryFolderLinked: (
     path: string,
     options?: { showToast?: boolean }
@@ -56,6 +57,7 @@ const isSongInFolderScope = (folderPath: string, songPath: string) => {
 };
 
 export const createPlayerFileManager = ({
+  collectScanDeletions,
   removeLibraryFolderLinked,
   removeFromHistory,
   onSongPathsMoved,
@@ -240,16 +242,19 @@ export const createPlayerFileManager = ({
       retainedPaths.add(normalizePathForMatch(activeSong.path));
     }
     if (forceMetadataRefresh) libraryStore.setLastLibraryScanError(null);
-    const newPaths = await fileApi.scanMusicFolderPaths(
+    const scan = () => fileApi.scanMusicFolderPaths(
       folderPath,
       settingsStore.settings.libraryMinDurationSeconds,
       forceMetadataRefresh,
     );
+    const { result: newPaths, deleted } = collectScanDeletions
+      ? await collectScanDeletions(scan)
+      : { result: await scan(), deleted: null };
     const normalizedNewPaths = new Map(newPaths.map(path => [normalizePathForMatch(path), path]));
     const normalizedOldPaths = new Set(previousScopedPaths.map(path => normalizePathForMatch(path)));
 
     const removedPaths = previousScopedPaths
-      .filter(path => !normalizedNewPaths.has(normalizePathForMatch(path)));
+      .filter(path => (!deleted || deleted.has(path)) && !normalizedNewPaths.has(normalizePathForMatch(path)));
     const addedPaths = newPaths.filter(path => !normalizedOldPaths.has(normalizePathForMatch(path)));
 
     const keepPath = (path: string) => !isSongInFolderScope(folderPath, path);

@@ -70,6 +70,7 @@ enum ParsedTaskResult {
     Delete {
         index: usize,
         path: String,
+        excluded: bool,
     },
 }
 
@@ -417,6 +418,7 @@ fn parse_tasks_in_parallel(
                     (task.change == ChangeKind::Update).then(|| ParsedTaskResult::Delete {
                         index: task.index,
                         path: task.path_str,
+                        excluded: true,
                     })
                 }))
             })
@@ -497,7 +499,6 @@ fn process_cue_parse_tasks(
     options: ScanOptions,
     warnings: &mut Vec<String>,
     rules: &LocalScanRules,
-    excluded_paths: &mut Vec<String>,
 ) -> Result<Vec<ParsedTaskResult>, String> {
     if tasks.is_empty() {
         return Ok(Vec::new());
@@ -524,6 +525,7 @@ fn process_cue_parse_tasks(
                             results.push(ParsedTaskResult::Delete {
                                 index: task.index,
                                 path: task.path_str.clone(),
+                                excluded: false,
                             });
                         }
                     }
@@ -534,10 +536,10 @@ fn process_cue_parse_tasks(
         if !rules.includes_audio(&sheet.resolved_audio_path) {
             for task in group_tasks {
                 if task.change == ChangeKind::Update {
-                    excluded_paths.push(task.path_str.clone());
                     results.push(ParsedTaskResult::Delete {
                         index: task.index,
                         path: task.path_str.clone(),
+                        excluded: true,
                     });
                 }
             }
@@ -574,6 +576,7 @@ fn process_cue_parse_tasks(
                         results.push(ParsedTaskResult::Delete {
                             index: task.index,
                             path: task.path_str.clone(),
+                            excluded: false,
                         });
                     }
                     continue;
@@ -598,6 +601,7 @@ fn process_cue_parse_tasks(
                     results.push(ParsedTaskResult::Delete {
                         index: task.index,
                         path: task.path_str.clone(),
+                        excluded: true,
                     });
                 }
             }
@@ -703,6 +707,7 @@ pub(super) fn collect_scan_diff_with_rules(
             } else if song_meets_duration_threshold(&db_info.song, options) {
                 songs_by_index[candidate_index] = Some(db_info.song);
             } else {
+                excluded_paths.push(candidate.path_str.clone());
                 to_delete.push(candidate.path_str);
             }
         } else if !options.artist_credits_only {
@@ -727,7 +732,6 @@ pub(super) fn collect_scan_diff_with_rules(
         options,
         &mut warnings,
         rules,
-        &mut excluded_paths,
     )?;
 
     if let Some(reporter) = reporter {
@@ -765,7 +769,14 @@ pub(super) fn collect_scan_diff_with_rules(
                 songs_by_index[index] = Some(song);
                 changes_by_index[index] = Some(change);
             }
-            ParsedTaskResult::Delete { index, path } => {
+            ParsedTaskResult::Delete {
+                index,
+                path,
+                excluded,
+            } => {
+                if excluded {
+                    excluded_paths.push(path.clone());
+                }
                 songs_by_index[index] = None;
                 to_delete.push(path);
             }

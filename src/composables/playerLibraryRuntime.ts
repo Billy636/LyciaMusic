@@ -208,27 +208,6 @@ export const createPlayerLibraryRuntime = ({
 
     cancelScheduledLibraryRefresh();
 
-    if (libraryStore.libraryFolders.length === 0) {
-      flushBufferedLibraryScanBatch();
-      libraryStore.setLibrarySongs([]);
-      libraryStore.setSourceSongs([]);
-      libraryStore.setLibraryHierarchy([]);
-      libraryStore.setArtistCatalog([]);
-      libraryStore.setAlbumCatalog([]);
-      libraryStore.setGenreCatalog([]);
-      clearLibraryPathCaches();
-      refreshStateSongReferences([]);
-      libraryStore.setLibraryScanSession(null);
-      libraryStore.setLibraryScanProgress(null);
-      libraryStore.setLastLibraryScanError(null);
-      if (isProfilingEnabled()) {
-        console.log(
-          `[Profiling] scanLibrary#${profileId} skipped empty library in ${(performance.now() - profileStart).toFixed(2)}ms`,
-        );
-      }
-      return Promise.resolve();
-    }
-
     const session = startLibraryScanSession(resolvedOptions);
     beginLibraryScanProgress(session);
     libraryStore.setLastLibraryScanError(null);
@@ -237,7 +216,12 @@ export const createPlayerLibraryRuntime = ({
     libraryRefreshPromise = (async () => {
       try {
         let scanEntries: Array<string | { path: string }>;
-        if (resolvedOptions.sourcePath) {
+        if (libraryStore.libraryFolders.length === 0 && !resolvedOptions.sourcePath) {
+          // Remote songs and linked playlists can outlive the last local root.
+          flushBufferedLibraryScanBatch();
+          scanEntries = await invoke<string[]>('get_library_song_paths_cached') ?? [];
+          libraryStore.setLibraryHierarchy([]);
+        } else if (resolvedOptions.sourcePath) {
           await invoke<string[]>('scan_music_folder_paths', {
             folderPath: resolvedOptions.sourcePath,
             minimumDurationSeconds: settingsStore.settings.libraryMinDurationSeconds,
@@ -257,13 +241,19 @@ export const createPlayerLibraryRuntime = ({
         libraryStore.setCanonicalSongOrder(paths);
         libraryStore.setSourceSongOrder(paths);
 
+        if (!paths.length) {
+          libraryStore.setArtistCatalog([]);
+          libraryStore.setAlbumCatalog([]);
+          libraryStore.setGenreCatalog([]);
+          refreshStateSongReferences([]);
+        }
         if (libraryStore.libraryDataVersion !== scanStartLibraryDataVersion) {
           clearLibraryPathCaches();
         }
         await Promise.all([
           fetchLibraryFolders(),
           fetchFolderTree(),
-          loadLibraryCatalogsFromCache(),
+          paths.length ? loadLibraryCatalogsFromCache() : undefined,
         ]);
 
         if (!libraryStore.libraryScanProgress?.done) {

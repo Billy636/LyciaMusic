@@ -224,6 +224,7 @@ function createPlayerCore() {
   } = libraryView;
 
   const {
+    collectScanDeletions,
     applyLibraryScanBatch,
     flushBufferedLibraryScanBatch,
     refreshStateSongReferences,
@@ -425,6 +426,7 @@ function createPlayerCore() {
   });
 
   const playerFileManager = createPlayerFileManager({
+    collectScanDeletions,
     removeLibraryFolderLinked,
     removeFromHistory: (songPaths: string[]) => playerHistoryFavorites.removeFromHistory(songPaths),
     onFolderMetadataRefreshed: async (folderPaths) => {
@@ -797,40 +799,18 @@ function createPlayerCore() {
     options: ScanLibraryOptions = { trigger: 'manual-rescan', visibility: 'inline' },
   ): Promise<LibraryRefreshSummary> => {
     const previousPaths = [...libraryStore.canonicalSongPaths];
-    const previousPathSet = new Set(previousPaths);
     const activeSongPath = currentSongPath.value;
 
-    await scanLibrary(options);
+    const { deleted } = await collectScanDeletions(() => scanLibrary(options));
 
     const currentPathSet = new Set(libraryStore.canonicalSongPaths);
-    const removedPaths = previousPaths.filter(path => !currentPathSet.has(path));
+    const removedPaths = previousPaths.filter(path =>
+      deleted.has(path) && !isRemoteSong({ path }) && !currentPathSet.has(path));
+    const isActiveSongRemoved = activeSongPath && removedPaths.includes(activeSongPath);
 
-    const queuePathsToCheck = [
-      ...playbackStore.playQueuePaths,
-      ...playbackStore.tempQueuePaths,
-      ...(currentSongPath.value ? [currentSongPath.value] : []),
-    ];
-    const uniqueQueuePaths = Array.from(new Set(queuePathsToCheck));
-
-    const allRemovedPaths = [...removedPaths];
-    for (const path of uniqueQueuePaths) {
-      if (!previousPathSet.has(path)) {
-        try {
-          const exists = await fileApi.fileExists(path);
-          if (!exists) {
-            allRemovedPaths.push(path);
-          }
-        } catch (error) {
-          console.error(`Failed to verify file existence for external path: ${path}`, error);
-        }
-      }
-    }
-
-    const isActiveSongRemoved = activeSongPath && allRemovedPaths.includes(activeSongPath);
-
-    if (allRemovedPaths.length > 0) {
+    if (removedPaths.length > 0) {
       await cleanupRemovedLibrarySongPaths({
-        removedPaths: allRemovedPaths,
+        removedPaths,
         stopPlayback: stopPlaybackForMissingSong,
         removeFromHistory: songPaths => playerHistoryFavorites.removeFromHistory(songPaths),
         removeSongStatistics: songPaths => historyApi.removeSongsFromHistoryAndStatistics(songPaths),
