@@ -544,7 +544,7 @@ function createPlayerCore() {
     refreshStateSongReferences,
     finalizeLibraryScanProgress,
     onSilentScanError: () => {
-      showToast('Background library scan failed. Please retry in library settings.', 'error');
+      showToast('后台扫描未完成，请在音乐库设置中查看失败目录和原因', 'error');
     },
   });
 

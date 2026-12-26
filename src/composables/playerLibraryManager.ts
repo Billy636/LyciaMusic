@@ -155,7 +155,8 @@ export const createPlayerLibraryManager = ({
     }
 
     if (shouldRescanExistingLibrary) {
-      await scanLibrary({ trigger: 'manual-rescan', visibility: 'silent' });
+      // A failed background refresh must not block opening the user's files.
+      await scanLibrary({ trigger: 'manual-rescan', visibility: 'silent' }).catch(() => {});
     }
 
     const parsedSongs = filePaths.length > 0

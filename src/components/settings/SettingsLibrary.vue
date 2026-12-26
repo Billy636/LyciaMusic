@@ -127,7 +127,7 @@
 
       <div v-else-if="lastLibraryScanError" class="scan-error-card">
         <div class="scan-error-title">上次扫描失败</div>
-        <div class="scan-error-text">{{ lastLibraryScanError }}</div>
+        <div class="scan-error-text whitespace-pre-line break-words">{{ lastLibraryScanError }}</div>
       </div>
 
       <div v-if="!isScanning && libraryScanProgress?.done && !libraryScanProgress.failed && libraryScanProgress.warnings?.length" class="scan-warning-card" role="status">

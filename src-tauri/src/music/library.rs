@@ -2062,13 +2062,26 @@ pub fn has_pending_artist_credit_reindex(db_state: State<'_, DbState>) -> Result
     .map_err(|error| error.to_string())
 }
 
+#[derive(serde::Serialize)]
+pub struct LibraryScanResult {
+    paths: Vec<String>,
+    folder_total: usize,
+    failures: Vec<FolderScanFailure>,
+}
+
+#[derive(serde::Serialize)]
+struct FolderScanFailure {
+    folder: String,
+    message: String,
+}
+
 #[tauri::command]
 pub async fn scan_library(
     minimum_duration_seconds: Option<u32>,
     artist_credits_only: Option<bool>,
     app: AppHandle,
     db_state: State<'_, DbState>,
-) -> Result<Vec<String>, String> {
+) -> Result<LibraryScanResult, String> {
     let db_conn = db_state.conn.clone();
     let options = if artist_credits_only.unwrap_or(false) {
         ScanOptions {
@@ -2088,30 +2101,37 @@ pub async fn scan_library(
             let rows = stmt
                 .query_map([], |row| row.get(0))
                 .map_err(|e| e.to_string())?
-                .filter_map(|r| r.ok())
-                .collect();
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())?;
             rows
         };
 
         let folder_total = folder_paths.len();
+        let mut failures = Vec::new();
         for (index, folder) in folder_paths.into_iter().enumerate() {
-            let _ = scan_single_directory_summary_internal(
-                folder,
+            if let Err(message) = scan_single_directory_summary_internal(
+                folder.clone(),
                 db_conn.clone(),
                 Some(app.clone()),
                 index + 1,
                 folder_total.max(1),
                 options,
-            );
+            ) {
+                failures.push(FolderScanFailure { folder, message });
+            }
         }
 
-        if !options.artist_credits_only {
+        if failures.is_empty() && !options.artist_credits_only {
             let conn = db_conn.lock().map_err(|e| e.to_string())?;
             cleanup_orphaned_local_songs(&conn)?;
         }
 
         let conn = db_conn.lock().map_err(|e| e.to_string())?;
-        load_cached_song_paths(&conn)
+        Ok::<_, String>(LibraryScanResult {
+            paths: load_cached_song_paths(&conn)?,
+            folder_total,
+            failures,
+        })
     })
     .await
     .map_err(|e| e.to_string())??;

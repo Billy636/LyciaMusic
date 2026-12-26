@@ -223,7 +223,7 @@ impl ScanProgressReporter {
                 folder_index: self.folder_index,
                 folder_total: self.folder_total,
                 message: Some(summary),
-                done: true,
+                done: self.folder_index >= self.folder_total,
                 failed: false,
                 warnings: warnings.to_vec(),
             },
@@ -232,7 +232,8 @@ impl ScanProgressReporter {
 
     pub(super) fn emit_error(&self, message: String) {
         self.flush_batch_internal(now_millis());
-        self.emit("error", 0, 0, Some(message), true, true);
+        let last = self.folder_index >= self.folder_total;
+        self.emit("error", 0, 0, Some(message), last, last);
     }
 
     pub(super) fn emit_batch(&self, songs: Vec<Song>, deleted_paths: Vec<String>) {

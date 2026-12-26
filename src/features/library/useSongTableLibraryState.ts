@@ -147,7 +147,7 @@ export function useSongTableLibraryState({
       trigger: 'first-import',
       visibility: 'hero',
       sourcePath,
-    });
+    }).catch(() => { /* The scan panel displays the failure and retry action. */ });
   };
 
   watch(

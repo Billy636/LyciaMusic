@@ -102,7 +102,9 @@ fn scan_single_directory_with_mode(
         if let Some(reporter) = reporter.as_ref() {
             reporter.emit_error(message.clone());
         }
-        if options.force_metadata_refresh {
+        // Interactive scans must report failure to the caller as well as to
+        // progress listeners. The database is untouched in either case.
+        if reporter.is_some() || options.force_metadata_refresh {
             return Err(message);
         }
         let conn = db_conn.lock().map_err(|error| error.to_string())?;
