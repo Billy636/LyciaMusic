@@ -189,21 +189,25 @@ export const usePlaybackStore = defineStore('playback', () => {
     }
   };
 
-  const resetPlaybackState = () => {
+  const resetCurrentTrack = () => {
+    currentPlaybackId.value = 0;
     isPlaying.value = false;
     currentTime.value = 0;
     clockRevision.value += 1;
     seekRevision.value += 1;
     isSongLoaded.value = false;
-    playQueuePaths.value = [];
-    tempQueuePaths.value = [];
-    currentSongPath.value = null;
-    currentSongFallback.value = null;
-    queueFallbackSongs.clear();
-    tempQueueFallbackSongs.clear();
+    currentSong.value = null;
     currentCover.value = '';
     currentCoverPath.value = '';
     currentCoverFull.value = '';
+  };
+
+  const resetPlaybackState = () => {
+    playQueuePaths.value = [];
+    tempQueuePaths.value = [];
+    resetCurrentTrack();
+    queueFallbackSongs.clear();
+    tempQueueFallbackSongs.clear();
   };
 
   const hasExternalStartupFile = ref(false);
@@ -253,6 +257,7 @@ export const usePlaybackStore = defineStore('playback', () => {
     currentCoverPath,
     currentCoverFull,
     resetPlaybackState,
+    resetCurrentTrack,
     hasExternalStartupFile,
     isStartupPathsResolved,
     startupPathsPromise,

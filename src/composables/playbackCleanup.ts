@@ -1,5 +1,12 @@
 import type { Ref } from 'vue';
 import type { Song } from '../types';
+import { normalizePathForScope } from './libraryRemovalCleanup';
+
+export const matchesPlaybackFile = (song: Song | null, path: string) => {
+  if (!song) return false;
+  const key = normalizePathForScope(path);
+  return [song.path, song.cue_source_path].some(value => value && normalizePathForScope(value) === key);
+};
 
 interface PlaybackSongRefs {
   playQueuePaths: Ref<string[]>;

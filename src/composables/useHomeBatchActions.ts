@@ -3,7 +3,7 @@ import { storeToRefs } from 'pinia';
 import { fileApi } from '../services/tauri/fileApi';
 import { usePlaybackStore } from '../features/playback/store';
 import type { Playlist } from '../types';
-import { removeSongPathsFromPlaybackState } from './playbackCleanup';
+import { matchesPlaybackFile, removeSongPathsFromPlaybackState } from './playbackCleanup';
 import { folderPathKey } from '../utils/folderMove';
 
 interface ConfirmOptions {
@@ -15,6 +15,7 @@ interface ConfirmOptions {
 }
 
 interface UseHomeBatchActionsOptions {
+  stopPlayback?: () => Promise<void>;
   currentViewMode: Ref<string>;
   filterCondition?: Ref<string>;
   selectedPaths: Ref<Set<string>>;
@@ -32,6 +33,7 @@ interface UseHomeBatchActionsOptions {
 }
 
 export function useHomeBatchActions({
+  stopPlayback,
   currentViewMode,
   filterCondition,
   selectedPaths,
@@ -103,6 +105,7 @@ export function useHomeBatchActions({
 
     for (const path of paths) {
       try {
+        if (matchesPlaybackFile(currentSong.value, path)) await stopPlayback?.();
         await fileApi.deleteMusicFile(path);
         deletedPaths.add(path);
       } catch (error) {
@@ -111,6 +114,7 @@ export function useHomeBatchActions({
     }
 
     if (deletedPaths.size > 0) {
+      if (currentSong.value && deletedPaths.has(currentSong.value.path)) await stopPlayback?.();
       canonicalSongPaths.value = canonicalSongPaths.value.filter(path => !deletedPaths.has(path));
       sourceSongPaths.value = sourceSongPaths.value.filter(path => !deletedPaths.has(path));
       favoritePaths.value = favoritePaths.value.filter((path) => !deletedPaths.has(path));

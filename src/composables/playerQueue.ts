@@ -21,7 +21,7 @@ interface QueuePlaySongOptions {
 interface CreatePlayerQueueDeps {
   playSong: (song: Song, options?: QueuePlaySongOptions) => void | Promise<void>;
   stopPlaybackRuntime: () => void;
-  flushPlaySession?: () => Promise<void>;
+  stopPlaybackAndReset?: () => Promise<void>;
   cancelTrackInterval?: () => void;
   showToast: (message: string, type: 'success' | 'info' | 'error') => void;
 }
@@ -29,7 +29,7 @@ interface CreatePlayerQueueDeps {
 export const createPlayerQueue = ({
   playSong,
   stopPlaybackRuntime,
-  flushPlaySession,
+  stopPlaybackAndReset,
   cancelTrackInterval,
   showToast,
 }: CreatePlayerQueueDeps) => {
@@ -72,8 +72,12 @@ export const createPlayerQueue = ({
     }
   };
 
-  const resetShuffleState = () => {
+  const cancelPendingNavigation = () => {
     navigationRequestId += 1;
+  };
+
+  const resetShuffleState = () => {
+    cancelPendingNavigation();
     shuffleHistory.length = 0;
     shuffleFuture.length = 0;
     shuffleCycle.reset();
@@ -201,12 +205,12 @@ export const createPlayerQueue = ({
   };
 
   const clearQueue = async () => {
-    const recorded = flushPlaySession?.();
     cancelTrackInterval?.();
     playQueuePaths.value = [];
     tempQueuePaths.value = [];
     resetShuffleState();
 
+    if (stopPlaybackAndReset) return stopPlaybackAndReset();
     if (isPlaying.value) {
       await playbackApi.pauseAudio();
       isPlaying.value = false;
@@ -214,7 +218,6 @@ export const createPlayerQueue = ({
 
     stopPlaybackRuntime();
     currentSong.value = null;
-    await recorded;
   };
 
   const removeSongFromQueue = (song: Song) => {
@@ -265,6 +268,7 @@ export const createPlayerQueue = ({
   };
 
   return {
+    cancelPendingNavigation,
     resetShuffleState,
     handleBeforePlay,
     peekSwitchPath: (direction: 'next' | 'previous') => resolveTarget(direction)?.path,

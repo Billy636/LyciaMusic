@@ -10,10 +10,12 @@ import { isProfilingEnabled } from '../utils/profiling';
 const LIBRARY_SCAN_BATCH_FLUSH_MS = 120;
 
 interface CreatePlayerLibraryBatchDeps {
+  stopPlayback?: () => Promise<void>;
   createSongLookup: (fallbackSongs?: Song[]) => Map<string, Song>;
 }
 
 export const createPlayerLibraryBatch = ({
+  stopPlayback,
   createSongLookup,
 }: CreatePlayerLibraryBatchDeps) => {
   const libraryStore = useLibraryStore();
@@ -108,6 +110,9 @@ export const createPlayerLibraryBatch = ({
     }
     if (deletedPaths.length > 0) {
       const deletedSet = new Set(deletedPaths);
+      if (currentSong.value && deletedSet.has(currentSong.value.path)) {
+        void stopPlayback?.().catch(error => console.warn('Failed to stop missing song:', error));
+      }
       removeSongPathsFromPlaybackState({
         playQueuePaths,
         tempQueuePaths,

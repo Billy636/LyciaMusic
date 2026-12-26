@@ -724,13 +724,30 @@ export const createPlayerPlayback = ({
     reanchorPlaybackClock(trackTime);
   };
 
-  const dispose = () => {
+  const invalidatePlayback = () => {
+    playRequestId += 1;
+    playbackIntentId += 1;
+    latestSeekRequestId += 1;
+    isSeeking = false;
     stopPlaybackRuntime();
     pendingPlayRequest = null;
     activePlaybackRequest = null;
     pendingPlaybackErrors.clear();
     pendingPlaybackFinished.clear();
     pendingPlaybackStarted.clear();
+  };
+
+  const stopPlaybackAndReset = async () => {
+    invalidatePlayback();
+    const recorded = flushPlaySession();
+    lastStartedSongPath = null;
+    finishedPlaybackId = null;
+    playbackStore.resetCurrentTrack();
+    await Promise.all([playbackApi.stopAudio(), recorded]);
+  };
+
+  const dispose = () => {
+    invalidatePlayback();
     stopPowerModeWatcher();
     stopQueueOriginWatcher();
   };
@@ -745,6 +762,7 @@ export const createPlayerPlayback = ({
     getPlayRequestId: () => playRequestId,
     cancelTrackInterval,
     flushPlaySession,
+    stopPlaybackAndReset,
     playSong,
     pauseSong,
     togglePlay,

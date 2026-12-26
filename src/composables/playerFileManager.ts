@@ -13,10 +13,11 @@ import { useLibraryCollectionSongPathCache } from './useLibraryCollectionSongPat
 import { useLibraryDetailSongPathCache } from './useLibraryDetailSongPathCache';
 import { useLibraryFolderSongPathCache } from './useLibraryFolderSongPathCache';
 import { useLibrarySongResolver } from './useLibrarySongResolver';
-import { removeSongPathsFromPlaybackState } from './playbackCleanup';
+import { matchesPlaybackFile, removeSongPathsFromPlaybackState } from './playbackCleanup';
 import { remapFolderPath } from '../utils/folderMove';
 
 interface CreatePlayerFileManagerDeps {
+  stopPlayback?: () => Promise<void>;
   collectScanDeletions?: <T>(scan: () => Promise<T>) => Promise<{ result: T; deleted: Set<string> }>;
   removeLibraryFolderLinked: (
     path: string,
@@ -57,6 +58,7 @@ const isSongInFolderScope = (folderPath: string, songPath: string) => {
 };
 
 export const createPlayerFileManager = ({
+  stopPlayback,
   collectScanDeletions,
   removeLibraryFolderLinked,
   removeFromHistory,
@@ -102,6 +104,11 @@ export const createPlayerFileManager = ({
   };
 
   const deleteFolder = async (path: string) => {
+    const song = currentSong.value;
+    if (song && (isSongInFolderScope(path, song.path)
+      || (song.cue_source_path && isSongInFolderScope(path, song.cue_source_path)))) {
+      await stopPlayback?.();
+    }
     await fileApi.deleteFolder(path);
 
     const isRoot = libraryHierarchy.value.some(node => node.path === path);
@@ -309,7 +316,8 @@ export const createPlayerFileManager = ({
       tempQueuePaths.value = tempQueuePaths.value.filter(path => !removedPathSet.has(normalizePathForMatch(path)));
 
       if (currentSong.value && removedPathSet.has(normalizePathForMatch(currentSong.value.path))) {
-        currentSong.value = null;
+        if (stopPlayback) await stopPlayback();
+        else playbackStore.resetCurrentTrack();
       }
     }
 
@@ -382,7 +390,9 @@ export const createPlayerFileManager = ({
 
   const deleteFromDisk = async (song: Song) => {
     try {
+      if (matchesPlaybackFile(currentSong.value, song.path)) await stopPlayback?.();
       await fileApi.deleteMusicFile(song.path);
+      if (matchesPlaybackFile(currentSong.value, song.path)) await stopPlayback?.();
       libraryStore.patchLibrarySongPaths({ added_paths: [], deleted_paths: [song.path] });
       favoritePaths.value = favoritePaths.value.filter(path => path !== song.path);
       removeSongPathsFromPlaybackState({ playQueuePaths, tempQueuePaths, currentSong }, [song.path]);

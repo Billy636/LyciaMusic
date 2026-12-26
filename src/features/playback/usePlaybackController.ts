@@ -29,6 +29,7 @@ export function usePlaybackController() {
     showPlayerDetail: uiRefs.showPlayerDetail,
     dominantColors: uiRefs.dominantColors,
     playSong: playbackDomain.playSong,
+    stopPlaybackAndReset: playbackDomain.stopPlaybackAndReset,
     pauseSong: playbackDomain.pauseSong,
     togglePlay: playbackDomain.togglePlay,
     peekSwitchPath: playbackDomain.peekSwitchPath,

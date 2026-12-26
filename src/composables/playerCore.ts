@@ -201,10 +201,8 @@ function createPlayerCore() {
     currentSongPath,
     playMode,
     isPlaying,
-    isSongLoaded,
     currentCover,
     currentCoverFull,
-    currentTime,
   } = playbackRefs;
 
   const libraryView = usePlayerLibraryView();
@@ -231,6 +229,7 @@ function createPlayerCore() {
     dispose: disposeLibraryBatch,
   } = createPlayerLibraryBatch({
     createSongLookup,
+    stopPlayback: stopPlaybackAndReset,
   });
 
   let librarySync: ReturnType<typeof useLibrarySync>;
@@ -427,6 +426,7 @@ function createPlayerCore() {
 
   const playerFileManager = createPlayerFileManager({
     collectScanDeletions,
+    stopPlayback: stopPlaybackAndReset,
     removeLibraryFolderLinked,
     removeFromHistory: (songPaths: string[]) => playerHistoryFavorites.removeFromHistory(songPaths),
     onFolderMetadataRefreshed: async (folderPaths) => {
@@ -612,7 +612,7 @@ function createPlayerCore() {
   });
 
   playerQueue = createPlayerQueue({
-    flushPlaySession: () => playerPlayback.flushPlaySession(),
+    stopPlaybackAndReset,
     playSong: (song, options) => playSong(song, options),
     stopPlaybackRuntime: () => playerPlayback.stopPlaybackRuntime(),
     cancelTrackInterval: () => playerPlayback.cancelTrackInterval(),
@@ -632,22 +632,7 @@ function createPlayerCore() {
   });
 
   const performDuplicateDeletion = createDuplicateDeletion({
-    stopPlayback: async () => {
-      await playbackApi.stopAudio();
-      playerPlayback.flushPlaySession();
-      playerPlayback.stopPlaybackRuntime();
-      isPlaying.value = false;
-      isSongLoaded.value = false;
-      playbackStore.currentPlaybackId = 0;
-      currentSong.value = null;
-      currentSongPath.value = null;
-      currentTime.value = 0;
-      playbackStore.clockRevision += 1;
-      playbackStore.seekRevision += 1;
-      currentCover.value = '';
-      playbackStore.currentCoverPath = '';
-      currentCoverFull.value = '';
-    },
+    stopPlayback: stopPlaybackAndReset,
     clearMetadataCaches: () => {
       clearCoverCaches();
       clearSongDetailCache();
@@ -782,18 +767,15 @@ function createPlayerCore() {
     }
   }
 
+  function stopPlaybackAndReset() {
+    playerQueue.cancelPendingNavigation();
+    return playerPlayback.stopPlaybackAndReset();
+  }
+
   const stopPlaybackForMissingSong = async () => {
-    await playbackApi.stopAudio().catch(async () => {
+    await stopPlaybackAndReset().catch(async () => {
       await playbackApi.pauseAudio().catch(() => {});
     });
-    playerPlayback.stopPlaybackRuntime();
-    isPlaying.value = false;
-    isSongLoaded.value = false;
-    currentSong.value = null;
-    currentSongPath.value = null;
-    currentTime.value = 0;
-    currentCover.value = '';
-    currentCoverFull.value = '';
   };
 
   const refreshLibraryAndCollectSummary = async (
@@ -893,6 +875,7 @@ function createPlayerCore() {
   };
 
   const playbackDomain = {
+    stopPlaybackAndReset,
     playSong,
     pauseSong: playbackActions.pauseSong,
     togglePlay,

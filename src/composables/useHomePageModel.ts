@@ -58,7 +58,7 @@ export function useHomePageModel() {
     folderTree,
     searchQuery,
   } = usePlayerLibraryView();
-  const { playSong } = usePlaybackController();
+  const { playSong, stopPlaybackAndReset } = usePlaybackController();
   const { loadSong } = useLibrarySongResolver();
   const { loadFolderViewSongPaths } = useLibraryFolderSongPathCache();
   const {
@@ -177,6 +177,7 @@ export function useHomePageModel() {
     confirmBatchMove,
     openConfirm,
   } = useHomeBatchActions({
+    stopPlayback: stopPlaybackAndReset,
     currentViewMode,
     filterCondition,
     selectedPaths,
