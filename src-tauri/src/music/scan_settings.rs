@@ -67,7 +67,7 @@ fn allowed_extensions(remote: bool) -> &'static [&'static str] {
     }
 }
 
-fn path_is_within(path: &str, root: &str, case_insensitive: bool) -> bool {
+pub(super) fn path_is_within(path: &str, root: &str, case_insensitive: bool) -> bool {
     let root = root.trim_end_matches('/');
     let path = if case_insensitive {
         path.to_lowercase()

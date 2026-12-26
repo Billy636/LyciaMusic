@@ -93,20 +93,12 @@ fn deserialize_string_list(raw: Option<String>) -> Vec<String> {
 }
 
 fn is_descendant_path(song_path: &str, folder_path: &str) -> bool {
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
-    {
-        let sp_lower = song_path.to_lowercase();
-        let fp_lower = folder_path.to_lowercase();
-        sp_lower == fp_lower
-            || sp_lower.starts_with(&format!("{fp_lower}\\"))
-            || sp_lower.starts_with(&format!("{fp_lower}/"))
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    {
-        song_path == folder_path
-            || song_path.starts_with(&format!("{folder_path}\\"))
-            || song_path.starts_with(&format!("{folder_path}/"))
-    }
+    !folder_path.is_empty()
+        && super::scan_settings::path_is_within(
+            &song_path.replace('\\', "/"),
+            &folder_path.replace('\\', "/"),
+            cfg!(any(windows, target_os = "macos")),
+        )
 }
 
 fn remove_library_folder_from_conn(
@@ -334,11 +326,9 @@ fn load_cached_songs(
 
     if !exclude_locked.is_empty() {
         songs.retain(|song| {
-            !exclude_locked.iter().any(|locked_path| {
-                song.path == *locked_path
-                    || song.path.starts_with(&format!("{locked_path}\\"))
-                    || song.path.starts_with(&format!("{locked_path}/"))
-            })
+            !exclude_locked
+                .iter()
+                .any(|locked_path| is_descendant_path(&song.path, locked_path))
         });
     }
 
