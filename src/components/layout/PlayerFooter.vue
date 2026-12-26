@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { vSwitchHover } from '../../features/songNotification/signals';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue';
+import { useSettingsNavigationStore } from '../../features/settings/navigation';
 import { useRoute } from 'vue-router';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { X } from 'lucide-vue-next';
@@ -344,7 +345,10 @@ const isIdle = ref(false);
 const pointerInside = ref(false);
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
 const clearIdleTimer = () => { if (idleTimer) clearTimeout(idleTimer); idleTimer = undefined; };
-const mustStayVisible = () => !behavior.value.autoHide || route.path === '/settings' || pointerInside.value
+const navigation = useSettingsNavigationStore();
+const editingFooter = computed(() => route.path === '/settings' && !showPlayerDetail.value
+  && navigation.activeSection === 'personalization' && navigation.personalizationPage === 'footer');
+const mustStayVisible = () => !behavior.value.autoHide || editingFooter.value || pointerInside.value
   || popup.value !== null || showContextMenu.value || showProgressContextMenu.value || isDraggingProgress.value
   || showPlaylist.value || showLyricsPlayerSettingsPanel.value || !!footerRef.value?.querySelector(':focus-visible');
 const startIdleTimer = () => {
@@ -355,7 +359,7 @@ const startIdleTimer = () => {
 const handleFooterMouseEnter = () => { pointerInside.value = true; clearIdleTimer(); isIdle.value = false; };
 const handleFooterMouseLeave = () => { pointerInside.value = false; startIdleTimer(); };
 const handleFooterFocusOut = () => { void nextTick(startIdleTimer); };
-watch([scene, () => behavior.value.autoHide, () => route.path, popup, showContextMenu, showProgressContextMenu, isDraggingProgress, showPlaylist, showLyricsPlayerSettingsPanel], startIdleTimer);
+watch([scene, () => behavior.value.autoHide, () => route.path, editingFooter, popup, showContextMenu, showProgressContextMenu, isDraggingProgress, showPlaylist, showLyricsPlayerSettingsPanel], startIdleTimer);
 watch([hasCover, isIdle, showPlayerDetail], () => {
   footerCoverVisible.value = !showPlayerDetail.value && hasCover.value && !isIdle.value;
 }, { immediate: true });

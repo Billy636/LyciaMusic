@@ -28,7 +28,13 @@ const mainHasCover = computed(() => ['cover', 'song', 'both'].includes(footer.va
 // even when collapsed: only opacity changes, never a flight from empty space.
 const usesLargeCoverLayout = computed(() => !!props.isExpanded || !mainHasCover.value);
 const edgeToEdge = computed(() => props.immersiveArtwork && props.isExpanded && !props.isCoverFocused);
-const isCircleCover = computed(() => !edgeToEdge.value && footer.value.coverShape[usesLargeCoverLayout.value ? 'detail' : 'main'] === 'circle');
+const coverScene = computed(() => usesLargeCoverLayout.value ? 'detail' : 'main');
+const coverShape = computed(() => edgeToEdge.value ? 'square' : footer.value.coverShape[coverScene.value]);
+const coverClass = computed(() => {
+  if (coverShape.value === 'circle') return 'rounded-[50%]';
+  if (coverShape.value === 'square') return 'rounded-none';
+  return usesLargeCoverLayout.value ? 'cover-rounded-large' : 'cover-rounded-small';
+});
 const isCoverFocusMove = ref(false);
 watch([() => !!props.isExpanded, () => !!props.isCoverFocused], ([expanded, focused], [wasExpanded, wasFocused]) => {
   // Only an in-page layout toggle uses the focus timing. A remembered layout
@@ -229,7 +235,7 @@ const rotationSurfaceRef = ref<HTMLElement | null>(null);
 const reflectionRotationRef = ref<HTMLElement | null>(null);
 const { isMainWindowLowPower, mainWindowRenderingSnapshot } = useRenderingPower();
 useCoverRotation(rotationSurfaceRef, reflectionRotationRef,
-  () => isCircleCover.value && !!currentSong.value,
+  () => coverShape.value === 'circle' && footer.value.behavior[coverScene.value].coverRotate && !!currentSong.value,
   () => isPlaying.value && !isMainWindowLowPower.value
     && (!!props.isExpanded || (mainHasCover.value && footerCoverVisible.value)), 700);
 useCoverTilt(detailCoverRef, tiltSurfaceRef, () => !!props.isExpanded
@@ -256,7 +262,7 @@ defineExpose({ detailCoverRef });
       :class="[
         edgeToEdge ? 'shared-cover--edge-to-edge' : '',
         usesLargeCoverLayout ? 'top-[45%] left-[calc(75px+18%)] -translate-x-1/2 -translate-y-1/2 w-[clamp(220px,45vh,580px)]' : 'top-[calc(100vh-64px)] left-[16px] translate-x-0 translate-y-0 w-12',
-        isCircleCover ? 'rounded-[50%]' : usesLargeCoverLayout ? 'rounded-2xl' : 'rounded-lg',
+        coverClass,
         props.isExpanded ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none',
       ]"
       :style="[coverTransitionStyle, {
@@ -300,7 +306,7 @@ defineExpose({ detailCoverRef });
           <div v-if="props.isExpanded && !edgeToEdge" class="absolute top-[calc(100%+2px)] left-0 w-full h-[65%] pointer-events-none z-10 reflection-wrapper overflow-hidden">
             <div class="absolute inset-0 reflection-glass overflow-hidden">
               <div class="absolute top-0 left-0 w-full aspect-square scale-y-[-1]">
-                <div ref="reflectionRotationRef" class="reflection-mask cover-rotation-surface w-full h-full overflow-hidden" :class="isCircleCover ? 'rounded-[50%]' : 'rounded-2xl'">
+                <div ref="reflectionRotationRef" class="reflection-mask cover-rotation-surface w-full h-full overflow-hidden" :class="coverClass">
                   <transition name="song-switch-cover" mode="out-in">
                     <div :key="currentSongPath" class="w-full h-full relative">
                       <img v-if="reflectionCoverUrl" :src="reflectionCoverUrl" class="absolute top-0 left-0 w-full aspect-square object-cover transition-opacity duration-[240ms] ease-out" draggable="false" decoding="async" />
@@ -340,6 +346,12 @@ defineExpose({ detailCoverRef });
     transform var(--cover-move-duration) var(--cover-move-easing);
 }
 
+.cover-rounded-large { border-radius: 14%; }
+.cover-rounded-small { border-radius: 22%; }
+@supports (corner-shape: squircle) {
+  .cover-rounded-large, .cover-rounded-small { corner-shape: squircle; }
+  .cover-tilt-surface, .cover-rotation-surface, .cover-rotation-surface > div { corner-shape: inherit; }
+}
 .shared-cover.shared-cover--edge-to-edge {
   inset: 0 auto 0 0;
   width: 63%;

@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 import { Check, RotateCcw } from 'lucide-vue-next';
 import { useFooterSettings } from '../../features/settings/useFooterSettings';
-import type { FooterBehavior, FooterScene } from '../../types/footer';
+import type { FooterBehavior, FooterCoverShape, FooterScene } from '../../types/footer';
 import FooterLayoutEditor from './FooterLayoutEditor.vue';
 import ModernModal from '../common/ModernModal.vue';
 import SettingsSelect from './SettingsSelect.vue';
@@ -10,6 +10,7 @@ import SettingsSelect from './SettingsSelect.vue';
 const { footer, setBehavior, setCoverShape, setLinked, resetScene } = useFooterSettings();
 const scene = ref<FooterScene>('main');
 const behavior = computed(() => footer.value.behavior[scene.value]);
+const showCoverRotation = computed(() => footer.value.coverShape[scene.value] === 'circle');
 const pending = ref<'link' | 'reset' | null>(null);
 function changeBehavior(key: keyof FooterBehavior, event: Event) {
   const value = (event.target as HTMLSelectElement).value;
@@ -25,7 +26,11 @@ const mainInfoOptions = [
   { value: 'both', label: '封面、标题与播放时间' },
   { value: 'none', label: '不显示' },
 ];
-const coverShapeOptions = [{ value: 'square', label: '方形' }, { value: 'circle', label: '圆形' }];
+const coverShapeOptions = [
+  { value: 'rounded', label: '圆角矩形' },
+  { value: 'square', label: '直角方形' },
+  { value: 'circle', label: '圆形' },
+];
 const infoOptions = computed(() => scene.value === 'detail'
   ? mainInfoOptions.filter(option => option.value === 'time' || option.value === 'none')
   : mainInfoOptions);
@@ -84,7 +89,7 @@ function confirm() {
   pending.value = null;
 }
 const confirmation = computed(() => pending.value === 'link'
-  ? '将当前场景的封面形状、按钮布局、间距、进度条显示与颜色、底栏自动隐藏设置应用到另一个场景。歌曲信息和播放页专属音频频谱始终独立，不会同步。'
+  ? '将当前场景的封面形状与旋转、按钮布局、间距、进度条显示与颜色、底栏自动隐藏设置应用到另一个场景。歌曲信息和播放页专属音频频谱始终独立，不会同步。'
   : `恢复当前场景的原版布局、间距和显示设置。${footer.value.linked ? '通用按钮和可同步的显示设置会同时恢复；另一场景的歌曲信息不变。' : ''}不会修改播放状态或音频参数。`);
 </script>
 
@@ -95,7 +100,7 @@ const confirmation = computed(() => pending.value === 'link'
         <button v-for="entry in ([['main', '主界面'], ['detail', '播放页']] as const)" :key="entry[0]" type="button" :aria-pressed="scene === entry[0]"
           class="rounded-md px-6 py-2 text-sm transition-colors" :class="scene === entry[0] ? 'bg-white text-[#EC4141] shadow-sm dark:bg-white/10' : 'app-text-secondary'" @click="scene = entry[0]">{{ entry[1] }}</button>
       </div>
-      <label class="flex items-center gap-2 text-xs" title="同步封面形状、按钮布局、间距和进度条等设置；歌曲信息始终按场景独立保存"><input type="checkbox" class="accent-[#EC4141]" :checked="footer.linked" @change="changeLinked" />两个场景保持一致</label>
+      <label class="flex items-center gap-2 text-xs" title="同步封面形状与旋转、按钮布局、间距和进度条等设置；歌曲信息始终按场景独立保存"><input type="checkbox" class="accent-[#EC4141]" :checked="footer.linked" @change="changeLinked" />两个场景保持一致</label>
     </div>
     <section class="space-y-4">
       <h2 class="text-sm font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
@@ -110,11 +115,24 @@ const confirmation = computed(() => pending.value === 'link'
         显示设置
       </h2>
       <div class="display-rows">
-        <div class="display-row">
-          <label for="footer-cover-shape" class="display-label">封面形状</label>
-          <SettingsSelect class="display-info-select" label="封面形状" hide-label trigger-id="footer-cover-shape"
-            :model-value="footer.coverShape[scene]" :options="coverShapeOptions"
-            @update:model-value="setCoverShape(scene, $event === 'circle' ? 'circle' : 'square')" />
+        <div class="cover-group">
+          <div class="display-row">
+            <label for="footer-cover-shape" class="display-label">封面形状</label>
+            <SettingsSelect class="display-info-select" label="封面形状" hide-label trigger-id="footer-cover-shape"
+              :model-value="footer.coverShape[scene]" :options="coverShapeOptions"
+              @update:model-value="setCoverShape(scene, $event as FooterCoverShape)" />
+          </div>
+          <div class="cover-rotation" :class="{ 'is-expanded': showCoverRotation }" :inert="!showCoverRotation">
+            <div class="cover-rotation-clip">
+              <div class="display-row cover-rotation-row">
+                <span id="footer-cover-rotate-label" class="display-label">播放时旋转封面</span>
+                <button type="button" role="switch" aria-labelledby="footer-cover-rotate-label" :aria-checked="behavior.coverRotate"
+                  class="display-switch" :class="{ 'is-on': behavior.coverRotate }" @click="setBehavior(scene, { coverRotate: !behavior.coverRotate })">
+                  <span aria-hidden="true"></span>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="display-row">
           <label for="footer-song-info" class="display-label">歌曲信息</label>
@@ -182,6 +200,25 @@ const confirmation = computed(() => pending.value === 'link'
 .display-row { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:66px; padding:14px 2px; border-bottom:1px solid var(--settings-divider); }
 .display-row:last-child { border-bottom:0; }
 .display-label { font-size:13px; font-weight:500; }
+.cover-group { border-bottom:1px solid var(--settings-divider); }
+.cover-group .display-row { border-bottom:0; }
+.cover-rotation {
+  display:grid;
+  grid-template-rows:0fr;
+  opacity:0;
+  transition:grid-template-rows 200ms ease, opacity 200ms ease;
+}
+.cover-rotation.is-expanded { grid-template-rows:1fr; opacity:1; }
+.cover-rotation-clip { min-height:0; overflow:hidden; }
+.cover-rotation-row { min-height:0; padding:4px 2px 16px; }
+.cover-rotation-row .display-label {
+  margin-left:6px;
+  padding-left:14px;
+  border-left:2px solid rgb(232 76 61 / 25%);
+  line-height:22px;
+  color:var(--display-muted);
+  font-weight:400;
+}
 .display-info-select { width:224px; max-width:100%; flex-shrink:0; }
 .display-info-select :deep(.settings-select-trigger:not(:hover):not(:focus-visible):not(.is-open)) { background:transparent; border-color:transparent; box-shadow:none; }
 .progress-controls { display:flex; align-items:center; gap:12px; }
@@ -201,8 +238,8 @@ const confirmation = computed(() => pending.value === 'link'
 .progress-color-trigger { display:flex; align-items:center; justify-content:center; width:32px; height:32px; border-radius:50%; }
 .progress-color-trigger:hover, .progress-color-trigger[aria-expanded="true"] { background:rgb(128 128 128 / .1); }
 .progress-color-trigger>span { display:block; width:18px; height:18px; border-radius:50%; border:1px solid rgb(128 128 128 / .25); box-shadow:0 0 0 3px rgb(128 128 128 / .07); }
-.progress-color-popover { position:absolute; z-index:150; top:calc(100% + 9px); right:0; width:244px; padding:14px; border:1px solid rgb(148 163 184 / .2); border-radius:12px; background:rgb(255 255 255 / .9); box-shadow:0 12px 36px rgb(0 0 0 / .15); backdrop-filter:blur(24px); -webkit-backdrop-filter:blur(24px); }
-.dark .progress-color-popover { border-color:rgb(255 255 255 / .1); background:rgb(24 32 40 / .92); }
+.progress-color-popover { position:absolute; z-index:150; top:calc(100% + 9px); right:0; width:244px; padding:14px; border:1px solid rgb(148 163 184 / .2); border-radius:14px; background:rgb(255 255 255 / .86); box-shadow:0 12px 36px rgb(0 0 0 / .15); backdrop-filter:blur(24px); -webkit-backdrop-filter:blur(24px); }
+.dark .progress-color-popover { border-color:rgb(255 255 255 / .1); background:rgb(24 32 40 / .86); }
 .color-popover-heading { margin-bottom:12px; font-size:12px; font-weight:500; }
 .color-presets { display:flex; justify-content:space-between; gap:8px; }
 .color-presets button { display:flex; align-items:center; justify-content:center; width:26px; height:26px; border:1px solid rgb(0 0 0 / .08); border-radius:50%; color:#111827; }
@@ -213,6 +250,6 @@ const confirmation = computed(() => pending.value === 'link'
 .color-reset:disabled { opacity:.4; cursor:default; }
 .display-rows button:focus-visible { outline:2px solid rgb(236 65 65 / .65); outline-offset:3px; }
 @container (max-width:420px) { .display-row:has(.progress-controls), .display-row:has(.display-info-select) { flex-wrap:wrap; } .progress-controls, .display-info-select { margin-left:auto; } }
-@media(prefers-reduced-motion:reduce) { .progress-selection, .progress-segments button, .display-switch, .display-switch span { transition:none; } }
+@media(prefers-reduced-motion:reduce) { .cover-rotation, .progress-selection, .progress-segments button, .display-switch, .display-switch span { transition:none; } }
 .progress-color-input { width: 36px; height: 28px; padding: 2px; border: 1px solid rgb(128 128 128 / .25); border-radius: 6px; background: transparent; cursor: pointer; }
 </style>

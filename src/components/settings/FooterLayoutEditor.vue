@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import SettingsNumberControl from './SettingsNumberControl.vue';
 import { computed, nextTick, onDeactivated, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
-import { AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, MoveHorizontal, X } from 'lucide-vue-next';
+import { AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, MoveHorizontal, RotateCcw, X } from 'lucide-vue-next';
 import { useFooterSettings } from '../../features/settings/useFooterSettings';
 import { footerAction } from '../../features/settings/footer';
 import { footerAlignedPositions, footerButtonWidth, footerDropPosition, resolveFreeFooterLayout, type FooterAlignment, type FooterDropGuides } from '../../features/settings/freeFooterLayout';
@@ -204,7 +204,9 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
-        <button type="button" class="editor-reset" @click="$emit('reset')">恢复原版布局</button>
+        <button type="button" class="editor-reset" title="恢复原版布局" aria-label="恢复原版布局" @click="$emit('reset')">
+          <RotateCcw :size="15" aria-hidden="true" />
+        </button>
       </div>
     </div>
     <div ref="viewport" class="free-bar" :class="{ 'detail-scene': live.expanded, dragging: drag?.active }"
@@ -279,7 +281,8 @@ onBeforeUnmount(() => {
 .alignment-gap-guide::before { left:0; } .alignment-gap-guide::after { right:0; }
 .alignment-gap-label { position:absolute; top:calc(50% + 32px); transform:translateX(-50%); color:#ec4141; font-size:10px; white-space:nowrap; pointer-events:none; }
 .editor-caption { margin:0; font-size:13px; color:var(--app-text-secondary); }
-.editor-reset { display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; height:30px; min-width:104px; padding:0 12px; border:1px solid rgb(128 128 128 / .25); border-radius:6px; font-size:12px; white-space:nowrap; }
+.editor-reset { display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; height:30px; width:30px; color:var(--app-text-secondary); border-radius:6px; font-size:12px; white-space:nowrap; }
+.editor-reset:focus-visible { outline:2px solid #ec4141; }
 .editor-reset:hover { background:rgb(128 128 128 / .06); }
 .free-bar { position:relative; height:104px; border-radius:12px; background:rgb(128 128 128 / .035); outline:1px solid rgb(128 128 128 / .15); }
 .detail-scene { background:linear-gradient(125deg,rgb(128 100 150 / .14),rgb(60 120 160 / .14)); }
