@@ -87,6 +87,7 @@ async function setupFooter(withSong = true, expanded = false) {
   const mounted: Array<() => unknown> = [];
   const unmounted: Array<() => void> = [];
   const modules: Record<string, unknown> = {
+    '../../features/settings/navigation': { useSettingsNavigationStore: () => ({ activeSection: 'general', personalizationPage: null }) },
     vue: { ...Vue, onMounted: (callback: () => unknown) => mounted.push(callback), onUnmounted: (callback: () => void) => unmounted.push(callback) },
     'lucide-vue-next': { AudioLines: 'AudioLines', Eye: 'Eye', EyeOff: 'EyeOff', SlidersHorizontal: 'SlidersHorizontal' },
     '@tauri-apps/api/event': { listen: vi.fn().mockResolvedValue(vi.fn()) },
