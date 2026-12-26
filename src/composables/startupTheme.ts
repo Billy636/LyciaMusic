@@ -7,6 +7,7 @@ const MAIN_WINDOW_LABEL = 'main';
 type PersistedSettings = {
   theme?: {
     mode?: unknown;
+    customFollowsSystem?: boolean;
     customBackground?: {
       foregroundStyle?: unknown;
     };
@@ -49,7 +50,7 @@ const isPersistedDarkTheme = (settings: PersistedSettings | null) => {
     return false;
   }
 
-  if (theme.mode === 'system') {
+  if (theme.mode === 'system' || (theme.mode === 'custom' && theme.customFollowsSystem)) {
     return prefersDarkColorScheme();
   }
 

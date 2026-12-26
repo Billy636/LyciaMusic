@@ -145,7 +145,7 @@ onMounted(() => {
         type="button"
         :disabled="isCheckingUpdate"
         @click="handleCheckUpdate"
-        class="flex shrink-0 items-center gap-2 rounded-xl bg-[#EC4141] px-4 py-2 sm:px-5 sm:py-2.5 text-xs sm:text-sm font-medium text-white shadow-lg shadow-red-500/20 transition active:scale-95 hover:bg-[#d13a3a] disabled:cursor-not-allowed disabled:opacity-70 whitespace-nowrap"
+        class="flex shrink-0 items-center gap-2 rounded-xl bg-brand px-4 py-2 sm:px-5 sm:py-2.5 text-xs sm:text-sm font-medium text-white shadow-lg shadow-red-500/20 transition active:scale-95 hover:bg-[#d13a3a] disabled:cursor-not-allowed disabled:opacity-70 whitespace-nowrap"
       >
         <svg v-if="isCheckingUpdate" class="h-4 w-4 sm:h-5 sm:w-5 animate-spin" viewBox="0 0 24 24" fill="none">
           <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />

@@ -138,12 +138,12 @@ watch([activeSection, personalizationPage, toolboxPage], ([section, page, toolPa
           :data-settings-section="tab.id"
           :aria-current="activeSection === tab.id ? 'page' : undefined"
           class="settings-nav-item relative flex w-full cursor-pointer items-center rounded-md px-4 py-2.5 text-left text-sm transition-all duration-300 active:scale-[0.97]"
-          :class="activeSection === tab.id ? 'translate-x-1 bg-black/10 font-semibold text-black shadow-sm dark:bg-white/10 dark:text-white' : 'font-medium text-gray-800 hover:translate-x-1 hover:bg-black/5 hover:text-black dark:text-gray-200 dark:hover:bg-white/5 dark:hover:text-white'"
+          :class="activeSection === tab.id ? 'translate-x-1 bg-black/10 font-semibold text-black shadow-sm dark:bg-white/10 dark:text-white' : 'font-medium text-gray-800 hover:translate-x-1 hover:bg-black/5 hover:text-black dark:text-gray-200 dark:hover:bg-white/10 dark:hover:text-white'"
           @click="selectSection(tab.id)"
         >
           <div
             v-if="activeSection === tab.id"
-            class="absolute left-0 top-1/2 h-[18px] w-1 -translate-y-1/2 rounded-r-md bg-[#EC4141]"
+            class="absolute left-0 top-1/2 h-[18px] w-1 -translate-y-1/2 rounded-r-md bg-brand"
           ></div>
           {{ tab.name }}
         </button>
@@ -180,7 +180,7 @@ watch([activeSection, personalizationPage, toolboxPage], ([section, page, toolPa
                   :key="page.id"
                   type="button"
                   :data-personalization-page="page.id"
-                  class="group flex min-h-16 w-full cursor-pointer items-center gap-4 rounded-md px-4 py-4 text-left text-gray-800 transition-colors hover:bg-black/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#EC4141]/60 dark:text-gray-100 dark:hover:bg-white/5"
+                  class="group flex min-h-16 w-full cursor-pointer items-center gap-4 rounded-md px-4 py-4 text-left text-gray-800 transition-colors hover:bg-black/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/60 dark:text-gray-100 dark:hover:bg-white/10"
                   @click="navigation.openPersonalizationPage(page.id)"
                 >
                   <component :is="page.icon" class="h-5 w-5 shrink-0" :stroke-width="1.7" aria-hidden="true" />
@@ -218,7 +218,7 @@ watch([activeSection, personalizationPage, toolboxPage], ([section, page, toolPa
                   :key="page.id"
                   type="button"
                   :data-toolbox-page="page.id"
-                  class="group flex min-h-16 w-full cursor-pointer items-center gap-4 rounded-md px-4 py-4 text-left text-gray-800 transition-colors hover:bg-black/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#EC4141]/60 dark:text-gray-100 dark:hover:bg-white/5"
+                  class="group flex min-h-16 w-full cursor-pointer items-center gap-4 rounded-md px-4 py-4 text-left text-gray-800 transition-colors hover:bg-black/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/60 dark:text-gray-100 dark:hover:bg-white/10"
                   @click="navigation.openToolboxPage(page.id)"
                 >
                   <component :is="page.icon" class="h-5 w-5 shrink-0" :stroke-width="1.7" aria-hidden="true" />

@@ -38,7 +38,7 @@ const rowError = (path: string) => store.applyFailures[path] ?? '';
           </span>
           <span
             v-if="store.changedCount > 0"
-            class="rounded-full bg-[#EC4141]/10 px-2 py-0.5 text-[#EC4141]"
+            class="rounded-full bg-brand/10 px-2 py-0.5 text-brand"
           >
             将改名 {{ store.changedCount }}
           </span>
@@ -55,7 +55,7 @@ const rowError = (path: string) => store.applyFailures[path] ?? '';
             缺标签 {{ store.missingTagCount }}
           </span>
           <label
-            class="ml-1 flex cursor-pointer items-center gap-1.5 text-xs app-text-secondary transition hover:text-[#EC4141]"
+            class="ml-1 flex cursor-pointer items-center gap-1.5 text-xs app-text-secondary transition hover:text-brand"
             title="目标名冲突时自动追加 (2)、(3) 后缀，让同名文件都能改名"
           >
             <AppCheckbox
@@ -69,7 +69,7 @@ const rowError = (path: string) => store.applyFailures[path] ?? '';
 
       <button
         type="button"
-        class="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs app-text-secondary transition hover:bg-white/60 hover:text-[#EC4141] disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-white/10"
+        class="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs app-text-secondary transition hover:bg-white/60 hover:text-brand disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-white/10"
         :disabled="store.isScanning || !store.hasTarget"
         title="重新扫描当前文件夹"
         @click="store.refreshPreview()"
@@ -117,7 +117,7 @@ const rowError = (path: string) => store.applyFailures[path] ?? '';
       <p class="mt-2 break-all text-xs app-text-secondary">{{ store.scanError }}</p>
       <button
         type="button"
-        class="mt-4 rounded-lg border border-gray-200 bg-white/70 px-4 py-2 text-xs app-text-secondary transition hover:border-[#EC4141] hover:text-[#EC4141] dark:border-white/10 dark:bg-white/5"
+        class="mt-4 rounded-lg border border-gray-200 bg-white/70 px-4 py-2 text-xs app-text-secondary transition hover:border-brand hover:text-brand dark:border-white/10 dark:bg-white/5"
         @click="store.refreshPreview()"
       >
         重试
@@ -158,7 +158,7 @@ const rowError = (path: string) => store.applyFailures[path] ?? '';
 
         <div
           class="text-center text-xs"
-          :class="item.will_change ? 'text-[#EC4141]' : 'text-gray-300 dark:text-white/20'"
+          :class="item.will_change ? 'text-brand' : 'text-gray-300 dark:text-white/20'"
         >
           →
         </div>

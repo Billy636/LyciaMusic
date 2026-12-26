@@ -145,7 +145,7 @@ const handleClearCaches = async () => {
     <!-- Startup & Behavior -->
     <section class="space-y-3">
       <h2 class="text-sm font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
-        <span class="w-1 h-4 bg-[#EC4141] rounded-full"></span>
+        <span class="w-1 h-4 bg-brand rounded-full"></span>
         常规与启动
       </h2>
       <div class="flex flex-col rounded-xl">
@@ -154,7 +154,7 @@ const handleClearCaches = async () => {
             <div class="text-sm font-medium text-gray-800 dark:text-gray-200">开机自动运行</div>
             <div v-if="launchOnStartupError" class="mt-1 flex items-center gap-2 text-xs app-text-secondary">
               <span>读取开机启动状态失败</span>
-              <button type="button" class="text-[#EC4141] hover:underline" @click="loadLaunchOnStartup">重试</button>
+              <button type="button" class="text-brand hover:underline" @click="loadLaunchOnStartup">重试</button>
             </div>
             <div v-else-if="isLoadingLaunchOnStartup" class="mt-1 text-xs app-text-secondary">正在读取设置…</div>
           </div>
@@ -166,8 +166,8 @@ const handleClearCaches = async () => {
             :aria-busy="isLoadingLaunchOnStartup || isChangingLaunchOnStartup"
             :disabled="isLoadingLaunchOnStartup || isChangingLaunchOnStartup || launchOnStartupError"
             @click="handleLaunchOnStartupChange"
-            class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#EC4141]"
-            :class="launchOnStartup ? 'bg-[#EC4141]' : 'bg-gray-300 dark:bg-gray-700'"
+            class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            :class="launchOnStartup ? 'bg-brand' : 'bg-gray-300 dark:bg-gray-700'"
           >
             <span class="inline-block h-4 w-4 transform rounded-full bg-white transition duration-200 ease-in-out shadow-sm" :class="launchOnStartup ? 'translate-x-6' : 'translate-x-1'" />
           </button>
@@ -177,7 +177,7 @@ const handleClearCaches = async () => {
           <div>
             <div class="text-sm font-medium text-gray-800 dark:text-gray-200">GPU 加速</div>
           </div>
-          <button @click="handleGpuAccelerationChange" class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none shrink-0" :class="settings.gpuAcceleration ? 'bg-[#EC4141]' : 'bg-gray-300 dark:bg-gray-700'">
+          <button @click="handleGpuAccelerationChange" class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none shrink-0" :class="settings.gpuAcceleration ? 'bg-brand' : 'bg-gray-300 dark:bg-gray-700'">
             <span class="inline-block h-4 w-4 transform rounded-full bg-white transition duration-200 ease-in-out shadow-sm" :class="settings.gpuAcceleration ? 'translate-x-6' : 'translate-x-1'" />
           </button>
         </div>
@@ -198,7 +198,7 @@ const handleClearCaches = async () => {
             <button
               @click="settings.autoScanLibraryOnStartup = !settings.autoScanLibraryOnStartup"
               class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none shrink-0"
-              :class="settings.autoScanLibraryOnStartup ? 'bg-[#EC4141]' : 'bg-gray-300 dark:bg-gray-700'"
+              :class="settings.autoScanLibraryOnStartup ? 'bg-brand' : 'bg-gray-300 dark:bg-gray-700'"
             >
               <span
                 class="inline-block h-4 w-4 transform rounded-full bg-white transition duration-200 ease-in-out shadow-sm"
@@ -218,8 +218,8 @@ const handleClearCaches = async () => {
             aria-label="启动时检查更新"
             :aria-checked="settings.autoCheckUpdatesOnStartup"
             @click="settings.autoCheckUpdatesOnStartup = !settings.autoCheckUpdatesOnStartup"
-            class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#EC4141]"
-            :class="settings.autoCheckUpdatesOnStartup ? 'bg-[#EC4141]' : 'bg-gray-300 dark:bg-gray-700'"
+            class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            :class="settings.autoCheckUpdatesOnStartup ? 'bg-brand' : 'bg-gray-300 dark:bg-gray-700'"
           >
             <span class="inline-block h-4 w-4 transform rounded-full bg-white transition duration-200 ease-in-out shadow-sm" :class="settings.autoCheckUpdatesOnStartup ? 'translate-x-6' : 'translate-x-1'" />
           </button>
@@ -229,7 +229,7 @@ const handleClearCaches = async () => {
           <div>
             <div class="text-sm font-medium text-gray-800 dark:text-gray-200">关闭时最小化至托盘</div>
           </div>
-          <button @click="settings.closeToTray = !settings.closeToTray" class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none" :class="settings.closeToTray ? 'bg-[#EC4141]' : 'bg-gray-300 dark:bg-gray-700'">
+          <button @click="settings.closeToTray = !settings.closeToTray" class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none" :class="settings.closeToTray ? 'bg-brand' : 'bg-gray-300 dark:bg-gray-700'">
             <span class="inline-block h-4 w-4 transform rounded-full bg-white transition duration-200 ease-in-out shadow-sm" :class="settings.closeToTray ? 'translate-x-6' : 'translate-x-1'" />
           </button>
         </div>
@@ -245,8 +245,8 @@ const handleClearCaches = async () => {
             aria-label="切歌提示"
             :aria-checked="settings.showSongNotification"
             @click="settings.showSongNotification = !settings.showSongNotification"
-            class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#EC4141]"
-            :class="settings.showSongNotification ? 'bg-[#EC4141]' : 'bg-gray-300 dark:bg-gray-700'"
+            class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            :class="settings.showSongNotification ? 'bg-brand' : 'bg-gray-300 dark:bg-gray-700'"
           >
             <span class="inline-block h-4 w-4 transform rounded-full bg-white transition duration-200 ease-in-out shadow-sm" :class="settings.showSongNotification ? 'translate-x-6' : 'translate-x-1'" />
           </button>
@@ -265,7 +265,7 @@ const handleClearCaches = async () => {
               <CircleAlert class="h-4 w-4" aria-hidden="true" />
               <span class="settings-side-effect-tip-popover" role="tooltip">{{ writeArtistAvatarToTagsTip }}</span>
             </span>
-            <button @click="settings.writeArtistAvatarToTags = !settings.writeArtistAvatarToTags" class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none shrink-0" :class="settings.writeArtistAvatarToTags ? 'bg-[#EC4141]' : 'bg-gray-300 dark:bg-gray-700'">
+            <button @click="settings.writeArtistAvatarToTags = !settings.writeArtistAvatarToTags" class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none shrink-0" :class="settings.writeArtistAvatarToTags ? 'bg-brand' : 'bg-gray-300 dark:bg-gray-700'">
               <span class="inline-block h-4 w-4 transform rounded-full bg-white transition duration-200 ease-in-out shadow-sm" :class="settings.writeArtistAvatarToTags ? 'translate-x-6' : 'translate-x-1'" />
             </button>
           </div>
@@ -276,7 +276,7 @@ const handleClearCaches = async () => {
     <!-- Storage -->
     <section class="space-y-3">
       <h2 class="text-sm font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
-        <span class="w-1 h-4 bg-[#EC4141] rounded-full"></span>
+        <span class="w-1 h-4 bg-brand rounded-full"></span>
         存储空间
       </h2>
       <div class="flex flex-col rounded-xl overflow-hidden">
@@ -347,11 +347,13 @@ const handleClearCaches = async () => {
   width: min(280px, calc(100vw - 48px));
   max-width: calc(100vw - 48px);
   pointer-events: none;
-  border: 1px solid rgba(148, 163, 184, 0.22);
+  border: 1px solid var(--panel-surface-border);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.16);
-  color: rgb(31 41 55);
+  background: var(--panel-surface-bg);
+  box-shadow: var(--panel-surface-shadow);
+  color: var(--panel-surface-fg);
+  -webkit-backdrop-filter: blur(var(--panel-surface-blur)) saturate(140%);
+  backdrop-filter: blur(var(--panel-surface-blur)) saturate(140%);
   font-size: 12px;
   font-weight: 500;
   line-height: 1.55;
@@ -371,7 +373,7 @@ const handleClearCaches = async () => {
 .settings-action-button {
   min-height: 38px;
   padding: 0 16px;
-  border: 1px solid rgba(236, 65, 65, 0.14);
+  border: 1px solid color-mix(in srgb, var(--app-accent) 14%, transparent);
   border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
@@ -385,17 +387,17 @@ const handleClearCaches = async () => {
 
 .settings-action-button:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 10px 20px rgba(236, 65, 65, 0.08);
+  box-shadow: 0 10px 20px color-mix(in srgb, var(--app-accent) 8%, transparent);
 }
 
 .settings-action-button--soft {
-  background: rgba(236, 65, 65, 0.06);
-  color: #ec4141;
+  background: color-mix(in srgb, var(--app-accent) 6%, transparent);
+  color: var(--app-accent);
 }
 
 .settings-action-button--soft:hover:not(:disabled) {
-  border-color: rgba(236, 65, 65, 0.34);
-  background: rgba(236, 65, 65, 0.1);
+  border-color: color-mix(in srgb, var(--app-accent) 34%, transparent);
+  background: color-mix(in srgb, var(--app-accent) 10%, transparent);
 }
 
 .settings-action-button--disabled {
@@ -411,9 +413,9 @@ const handleClearCaches = async () => {
 }
 
 .dark .settings-side-effect-tip-popover {
-  border-color: rgba(255, 255, 255, 0.1);
-  background: rgba(31, 31, 31, 0.96);
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.28);
+  border-color: var(--panel-surface-border);
+  background: var(--panel-surface-bg);
+  box-shadow: var(--panel-surface-shadow);
   color: rgba(255, 255, 255, 0.92);
 }
 

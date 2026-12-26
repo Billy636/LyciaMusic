@@ -82,12 +82,12 @@ function moveItem(id: SidebarNavigationId, direction: -1 | 1) {
   <div class="interface-navigation-settings w-full space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-300">
     <section class="space-y-3">
       <h2 class="text-sm font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
-        <span class="w-1 h-4 bg-[#EC4141] rounded-full"></span>
+        <span class="w-1 h-4 bg-brand rounded-full"></span>
         首页
       </h2>
       <div class="p-4 flex items-center justify-between gap-3 rounded-xl hover:bg-white/40 dark:hover:bg-white/10 transition-colors">
         <div class="min-w-0 flex items-center gap-3">
-          <span class="w-8 h-8 rounded-full text-[#EC4141] bg-red-100/50 dark:bg-red-500/15 flex items-center justify-center shrink-0">
+          <span class="w-8 h-8 rounded-full text-brand bg-brand/10 dark:bg-brand/15 flex items-center justify-center shrink-0">
             <House :size="18" aria-hidden="true" />
           </span>
           <span class="text-sm font-medium text-gray-800 dark:text-gray-200">启动页面</span>
@@ -99,7 +99,7 @@ function moveItem(id: SidebarNavigationId, direction: -1 | 1) {
 
     <section class="space-y-3">
       <h2 class="text-sm font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
-        <span class="w-1 h-4 bg-[#EC4141] rounded-full"></span>
+        <span class="w-1 h-4 bg-brand rounded-full"></span>
         侧边栏
       </h2>
       <ol
@@ -127,7 +127,7 @@ function moveItem(id: SidebarNavigationId, direction: -1 | 1) {
             :data-reorder="item.id"
             :aria-label="`调整${item.label}顺序，使用上下方向键移动`"
             title="拖动排序，或使用上下方向键"
-            class="reorder-handle shrink-0 p-1.5 -ml-1.5 rounded-md text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#EC4141]"
+            class="reorder-handle shrink-0 p-1.5 -ml-1.5 rounded-md text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
             @pointerdown.prevent.stop="beginDrag($event, item.id)"
             @lostpointercapture="handleLostPointerCapture"
             @keydown.up.prevent.stop="moveItem(item.id, -1)"
@@ -136,12 +136,12 @@ function moveItem(id: SidebarNavigationId, direction: -1 | 1) {
           >
             <GripVertical :size="18" aria-hidden="true" />
           </button>
-          <button type="button" class="min-w-0 flex flex-1 items-center gap-3 text-left rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#EC4141]" :aria-label="`${isVisible(item) ? '隐藏' : '显示'}${item.label}`" @click="toggleItem(item)">
-            <span class="w-8 h-8 rounded-full bg-gray-100 dark:bg-white/10 flex items-center justify-center shrink-0" :class="isVisible(item) ? 'text-[#EC4141] bg-red-100/50' : 'text-gray-500'">
+          <button type="button" class="min-w-0 flex flex-1 items-center gap-3 text-left rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand" :aria-label="`${isVisible(item) ? '隐藏' : '显示'}${item.label}`" @click="toggleItem(item)">
+            <span class="w-8 h-8 rounded-full bg-gray-100 dark:bg-white/10 flex items-center justify-center shrink-0" :class="isVisible(item) ? 'text-brand bg-brand/10' : 'text-gray-500'">
               <SidebarNavigationIcon :id="item.id" />
             </span>
             <span class="navigation-item-label text-sm font-medium text-gray-800 dark:text-gray-200">{{ item.label }}</span>
-            <span v-if="homepageId === item.id" class="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium text-[#EC4141] bg-red-100/60 dark:bg-red-500/15">首页</span>
+            <span v-if="homepageId === item.id" class="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium text-brand bg-brand/10 dark:bg-brand/15">首页</span>
           </button>
           <button
             type="button"
@@ -149,8 +149,8 @@ function moveItem(id: SidebarNavigationId, direction: -1 | 1) {
             :aria-label="`显示${item.label}导航入口`"
             :aria-checked="isVisible(item)"
             :disabled="!!drag"
-            class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#EC4141]"
-            :class="isVisible(item) ? 'bg-[#EC4141]' : 'bg-gray-300 dark:bg-gray-700'"
+            class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            :class="isVisible(item) ? 'bg-brand' : 'bg-gray-300 dark:bg-gray-700'"
             @click.stop="toggleItem(item)"
           >
             <span class="inline-block h-4 w-4 transform rounded-full bg-white transition duration-200 ease-in-out shadow-sm" :class="isVisible(item) ? 'translate-x-6' : 'translate-x-1'" />
@@ -160,15 +160,15 @@ function moveItem(id: SidebarNavigationId, direction: -1 | 1) {
       <p v-if="!visibleItems.length" class="text-xs app-text-secondary">未开启导航栏目，首页将显示本地音乐。</p>
       <p class="sr-only" role="status" aria-live="polite">{{ announcement }}</p>
       <div class="p-4 flex items-center justify-between gap-3 rounded-xl hover:bg-white/40 dark:hover:bg-white/10 transition-colors">
-        <button type="button" class="flex flex-1 items-center gap-3 text-left rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#EC4141]" :aria-label="`${settings.sidebar.showPlaylists ? '隐藏' : '显示'}歌单快捷列表`" @click="settings.sidebar.showPlaylists = !settings.sidebar.showPlaylists">
-          <span class="w-8 h-8 rounded-full bg-gray-100 dark:bg-white/10 flex items-center justify-center shrink-0" :class="settings.sidebar.showPlaylists ? 'text-[#EC4141] bg-red-100/50' : 'text-gray-500'">
+        <button type="button" class="flex flex-1 items-center gap-3 text-left rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand" :aria-label="`${settings.sidebar.showPlaylists ? '隐藏' : '显示'}歌单快捷列表`" @click="settings.sidebar.showPlaylists = !settings.sidebar.showPlaylists">
+          <span class="w-8 h-8 rounded-full bg-gray-100 dark:bg-white/10 flex items-center justify-center shrink-0" :class="settings.sidebar.showPlaylists ? 'text-brand bg-brand/10' : 'text-gray-500'">
             <SidebarNavigationIcon id="playlists" />
           </span>
           <span class="text-sm font-medium text-gray-800 dark:text-gray-200">歌单快捷列表</span>
         </button>
         <button type="button" role="switch" aria-label="显示歌单快捷列表" :aria-checked="settings.sidebar.showPlaylists"
-          class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#EC4141]"
-          :class="settings.sidebar.showPlaylists ? 'bg-[#EC4141]' : 'bg-gray-300 dark:bg-gray-700'"
+          class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          :class="settings.sidebar.showPlaylists ? 'bg-brand' : 'bg-gray-300 dark:bg-gray-700'"
           @click="settings.sidebar.showPlaylists = !settings.sidebar.showPlaylists">
           <span class="inline-block h-4 w-4 transform rounded-full bg-white transition duration-200 ease-in-out shadow-sm" :class="settings.sidebar.showPlaylists ? 'translate-x-6' : 'translate-x-1'" />
         </button>
@@ -177,7 +177,7 @@ function moveItem(id: SidebarNavigationId, direction: -1 | 1) {
 
     <section class="space-y-3">
       <h2 class="text-sm font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
-        <span class="w-1 h-4 bg-[#EC4141] rounded-full" aria-hidden="true"></span>
+        <span class="w-1 h-4 bg-brand rounded-full" aria-hidden="true"></span>
         显示元素
       </h2>
       <div class="display-elements-grid">
@@ -249,7 +249,7 @@ function moveItem(id: SidebarNavigationId, direction: -1 | 1) {
   width: 15px;
   height: 15px;
   margin: 0;
-  accent-color: #ec4141;
+  accent-color: var(--app-accent);
   cursor: pointer;
 }
 
@@ -258,7 +258,7 @@ function moveItem(id: SidebarNavigationId, direction: -1 | 1) {
 }
 
 .display-element-option input:focus-visible {
-  outline: 2px solid rgb(236 65 65 / .65);
+  outline: 2px solid color-mix(in srgb, var(--app-accent) 65%, transparent);
   outline-offset: 3px;
 }
 
@@ -300,14 +300,14 @@ function moveItem(id: SidebarNavigationId, direction: -1 | 1) {
   will-change: transform;
   border-bottom-color: transparent;
   background: rgb(244 244 245 / .98);
-  box-shadow: 0 8px 24px rgb(15 23 42 / .09), 0 2px 6px rgb(15 23 42 / .04), inset 0 0 0 1px rgb(236 65 65 / .18);
+  box-shadow: 0 8px 24px rgb(15 23 42 / .09), 0 2px 6px rgb(15 23 42 / .04), inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 18%, transparent);
 }
 
 .dark .navigation-setting-row.is-dragged {
   --drag-text: #f4f4f5;
   --drag-handle: #a1a1aa;
   background: rgb(41 41 44 / .98);
-  box-shadow: 0 8px 24px rgb(0 0 0 / .22), 0 2px 6px rgb(0 0 0 / .12), inset 0 0 0 1px rgb(236 65 65 / .18);
+  box-shadow: 0 8px 24px rgb(0 0 0 / .22), 0 2px 6px rgb(0 0 0 / .12), inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 18%, transparent);
 }
 
 .navigation-setting-row.is-dragged .navigation-item-label {
@@ -325,13 +325,13 @@ function moveItem(id: SidebarNavigationId, direction: -1 | 1) {
   z-index: 0;
   pointer-events: none;
   list-style: none;
-  border: 1px dashed rgb(236 65 65 / .3);
+  border: 1px dashed color-mix(in srgb, var(--app-accent) 30%, transparent);
   border-radius: 8px;
-  background: rgb(236 65 65 / .04);
+  background: color-mix(in srgb, var(--app-accent) 4%, transparent);
 }
 
 .dark .navigation-drop-slot {
-  background: rgb(236 65 65 / .06);
+  background: color-mix(in srgb, var(--app-accent) 6%, transparent);
 }
 
 .reorder-handle {

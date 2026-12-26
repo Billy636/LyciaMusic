@@ -1090,8 +1090,8 @@ describe('EqualizerPanel source code verification', () => {
     expect(source).toContain('v-if="eq.enabled"');
   });
 
-  it('save dialog input has focus:border-[#EC4141] for visual feedback', () => {
-    expect(source).toContain('focus:border-[#EC4141]');
+  it('save dialog input has focus:border-brand for visual feedback', () => {
+    expect(source).toContain('focus:border-brand');
   });
 });
 

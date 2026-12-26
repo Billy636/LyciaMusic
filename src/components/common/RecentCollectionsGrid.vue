@@ -102,7 +102,7 @@ const dateFormat = new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'nume
   <section class="flex-1 overflow-y-auto custom-scrollbar px-6 pt-3 pb-8" :aria-busy="loading">
     <div v-if="failed" class="empty">
       无法读取播放记录
-      <button class="text-[#ec4141]" @click="retry++">重试</button>
+      <button class="text-brand" @click="retry++">重试</button>
     </div>
     <div v-else-if="!cards.length" class="empty">
       <component :is="tab === 'albums' ? Disc3 : ListMusic" :size="36" :stroke-width="1.4" />

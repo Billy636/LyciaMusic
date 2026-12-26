@@ -13,7 +13,17 @@ export function useAppThemeSync() {
     loadWindowMaterialCapabilities,
   } = useWindowMaterial();
   const { theme, isDarkTheme, setResolvedSystemTheme } = useThemeSettings();
+  watch(() => theme.value.accentColor, (color) => {
+    const root = document.documentElement.style;
+    if (!root) return;
+    root.setProperty('--app-accent', color ?? '#ec4141');
+    if (!color || color.toLowerCase() === '#ec4141') root.removeProperty('--panel-surface-accent');
+    else root.setProperty('--panel-surface-accent', 'var(--accent-ink)');
+  }, { immediate: true });
+
   const appWindow = getCurrentWindow();
+  const followsSystem = computed(() => theme.value.mode === 'system'
+    || (theme.value.mode === 'custom' && theme.value.customFollowsSystem === true));
 
   const hasWindowMaterial = computed(() => activeWindowMaterial.value !== 'none');
   const isMicaWindowMaterial = computed(() => activeWindowMaterial.value === 'mica');
@@ -34,7 +44,7 @@ export function useAppThemeSync() {
   };
 
   const handleMediaThemeChange = (e: MediaQueryListEvent) => {
-    if (theme.value.mode === 'system') {
+    if (followsSystem.value) {
       setResolvedSystemTheme(e.matches ? 'dark' : 'light');
     }
   };
@@ -42,7 +52,7 @@ export function useAppThemeSync() {
   const applyTheme = async () => {
     if (theme.value.mode === 'custom') document.documentElement.classList.add('custom-background-theme');
     else document.documentElement.classList.remove('custom-background-theme');
-    if (theme.value.mode === 'system') {
+    if (followsSystem.value) {
       try {
         await appWindow.setTheme(null);
         setResolvedSystemTheme(await appWindow.theme());
@@ -54,7 +64,7 @@ export function useAppThemeSync() {
 
     if (isDarkTheme.value) {
       document.documentElement.classList.add('dark');
-      if (theme.value.mode !== 'system') {
+      if (!followsSystem.value) {
         try {
           await appWindow.setTheme('dark');
         } catch (error) {
@@ -65,7 +75,7 @@ export function useAppThemeSync() {
     }
 
     document.documentElement.classList.remove('dark');
-    if (theme.value.mode !== 'system') {
+    if (!followsSystem.value) {
       try {
         await appWindow.setTheme('light');
       } catch (error) {
@@ -173,6 +183,7 @@ export function useAppThemeSync() {
   watch(
     [
       () => theme.value.mode,
+      followsSystem,
       () => theme.value.windowMaterial,
       () => theme.value.windowBlurTint,
       () => theme.value.customBackground.foregroundStyle,

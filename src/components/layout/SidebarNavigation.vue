@@ -67,7 +67,7 @@ function handleItemLeave() {
 onBeforeUnmount(() => clearTimeout(leaveTimer));
 
 // Animate interaction feedback, not font metrics or the item's layout width.
-const baseNavClasses = 'w-full px-3 py-2 rounded-md cursor-pointer flex items-center text-left transition-[color,background-color,box-shadow,translate,scale] duration-100 text-sm font-medium active:scale-[0.97] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#EC4141]';
+const baseNavClasses = 'w-full px-3 py-2 rounded-md cursor-pointer flex items-center text-left transition-[color,background-color,box-shadow,translate,scale] duration-100 text-sm font-medium active:scale-[0.97] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand';
 const activeNavClasses = 'bg-black/10 dark:bg-white/10 text-black dark:text-white font-semibold shadow-sm translate-x-1';
 const idleClasses = 'text-gray-800 dark:text-gray-200';
 const hoverClasses = 'bg-black/5 dark:bg-white/5 text-black dark:text-white translate-x-1';

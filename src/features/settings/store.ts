@@ -91,6 +91,9 @@ export const normalizeThemeMode = (
 
 export const defaultThemeSettings: ThemeSettings = {
   mode: 'system',
+  solidColor: '#dce9e5',
+  accentColor: '#ec4141',
+  solidTheme: false,
   dynamicBgType: 'none',
   ...normalizePlayerBackgroundSettings({}),
   windowMaterial: 'none',
@@ -260,6 +263,8 @@ export const mergeThemeSettings = (
     ...patch,
     ...normalizePlayerBackgroundSettings({ ...base, ...patch, customBackground: mergedCustomBackground }),
     mode: normalizeThemeMode(patch.mode, base.mode),
+    accentColor: /^#[0-9a-f]{6}$/i.test(patch.accentColor ?? '') ? patch.accentColor : base.accentColor,
+    solidColor: /^#[0-9a-f]{6}$/i.test(patch.solidColor ?? '') ? patch.solidColor : base.solidColor,
     windowTransparentOpacity: Number.isFinite(transparentOpacity)
       ? Math.min(100, Math.max(0, Math.round(transparentOpacity)))
       : defaultThemeSettings.windowTransparentOpacity,

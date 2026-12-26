@@ -111,7 +111,7 @@ defineEmits<{
         :key="album.key"
         :data-cover-path="album.firstSongPath"
         @click="$emit('openAlbum', album.key)"
-        class="group cursor-pointer rounded-xl p-2 md:p-3 transition-all duration-300 flex flex-col relative select-none hover:bg-white/40 dark:hover:bg-white/5"
+        class="group cursor-pointer rounded-xl p-2 md:p-3 transition-all duration-300 flex flex-col relative select-none hover:bg-white/40 dark:hover:bg-white/10"
       >
         <div class="relative w-full aspect-square mb-3 mt-4">
           <div class="absolute inset-x-2 top-0 bottom-1/2 bg-[#1c1c1c] rounded-t-full shadow-inner origin-bottom translate-y-[-10%] group-hover:translate-y-[-24%] transition-transform duration-500 ease-out z-0 flex items-center justify-center overflow-hidden border border-[#333]">
@@ -138,7 +138,7 @@ defineEmits<{
         </div>
 
         <div class="flex flex-col items-start px-1 z-20">
-          <h3 class="font-bold text-sm md:text-base text-gray-800 dark:text-gray-200 truncate w-full group-hover:text-[#EC4141] transition-colors leading-tight">
+          <h3 class="font-bold text-sm md:text-base text-gray-800 dark:text-gray-200 truncate w-full group-hover:text-brand transition-colors leading-tight">
             {{ album.name }}
           </h3>
           <p class="text-xs text-gray-500 dark:text-gray-400 truncate w-full mt-1.5 flex items-center gap-1.5 opacity-80">

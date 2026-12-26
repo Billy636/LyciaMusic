@@ -118,13 +118,13 @@ async function restart() {
 .storage-button {
   min-height: 38px;
   padding: 0 16px;
-  border: 1px solid rgba(236, 65, 65, 0.14);
+  border: 1px solid color-mix(in srgb, var(--app-accent) 14%, transparent);
   border-radius: 999px;
-  background: rgba(236, 65, 65, 0.06);
-  color: #ec4141;
+  background: color-mix(in srgb, var(--app-accent) 6%, transparent);
+  color: var(--app-accent);
   font-size: 12px;
   font-weight: 600;
 }
-.storage-button:hover:not(:disabled) { background: rgba(236, 65, 65, 0.1); }
+.storage-button:hover:not(:disabled) { background: color-mix(in srgb, var(--app-accent) 10%, transparent); }
 .storage-button:disabled { opacity: 0.45; cursor: not-allowed; }
 </style>

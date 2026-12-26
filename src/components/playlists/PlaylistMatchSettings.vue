@@ -130,13 +130,13 @@ onBeforeUnmount(() => {
 .match-settings-menu { position: fixed; z-index: 10040; box-sizing: border-box; overflow-y: auto; padding: 6px; border: 1px solid #949da43d; border-radius: 10px; background: #fff; color: #282830; box-shadow: 0 12px 32px #0003; font-size: 13px; }
 .match-field { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 12px; border-radius: 6px; cursor: pointer; user-select: none; }
 .match-field:hover:not(.disabled) { background: #ec414114; }
-.match-field input { width: 15px; height: 15px; margin: 0; accent-color: #ec4141; }
+.match-field input { width: 15px; height: 15px; margin: 0; accent-color: var(--app-accent); }
 .match-field.disabled { opacity: .4; cursor: default; }
 .custom-fields { border-top: 1px solid #80809025; margin-top: 4px; padding-top: 4px; }
-.apply-fields { display: block; width: calc(100% - 12px); margin: 6px; border-radius: 6px; padding: 7px; background: #ec4141; color: #fff; cursor: pointer; }
+.apply-fields { display: block; width: calc(100% - 12px); margin: 6px; border-radius: 6px; padding: 7px; background: var(--app-accent); color: #fff; cursor: pointer; }
 .apply-fields:hover { background: #d93737; }
 button:disabled { opacity: .45; cursor: default; }
-button:focus-visible, input:focus-visible { outline: 2px solid #ec4141; outline-offset: 2px; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
 .dark .match-settings-trigger { border-color: #ffffff1a; background: #ffffff07; }
 .dark .match-settings-trigger.active { color: #ff9393; border-color: #ec414180; background: #ec414114; }
 .dark .match-settings-trigger:hover, .dark .match-settings-trigger.opened { border-color: #ec414180; }

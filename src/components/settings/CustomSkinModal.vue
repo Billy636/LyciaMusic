@@ -467,7 +467,7 @@ const handleSelectNewMedia = async () => {
       <div class="flex max-h-[calc(100vh-2rem)] w-full max-w-[500px] flex-col overflow-hidden rounded-2xl border border-white/20 bg-black/40 text-white shadow-2xl backdrop-blur-md">
         <div class="flex items-center justify-between border-b border-white/10 px-6 py-4">
           <div class="flex items-center gap-3">
-            <span id="skin-editor-title" class="text-base font-bold">{{ target === 'player' ? '编辑播放页背景' : '自定义皮肤' }}</span>
+            <span id="skin-editor-title" class="text-base font-bold">{{ target === 'player' ? '编辑播放页背景' : '自定义背景' }}</span>
             <button
               @click="handleSelectNewMedia"
               :disabled="isPreparingMedia"
@@ -662,7 +662,7 @@ const handleSelectNewMedia = async () => {
                   min="0"
                   max="50"
                   step="1"
-                  class="w-full cursor-pointer appearance-none rounded-lg bg-white/10 accent-[#EC4141]"
+                  class="w-full cursor-pointer appearance-none rounded-lg bg-white/10 accent-brand"
                 />
               </div>
 
@@ -678,7 +678,7 @@ const handleSelectNewMedia = async () => {
                   min="0"
                   max="1"
                   step="0.01"
-                  class="w-full cursor-pointer appearance-none rounded-lg bg-white/10 accent-[#EC4141]"
+                  class="w-full cursor-pointer appearance-none rounded-lg bg-white/10 accent-brand"
                 />
               </div>
 
@@ -694,7 +694,7 @@ const handleSelectNewMedia = async () => {
                   min="0.1"
                   max="1"
                   step="0.01"
-                  class="w-full cursor-pointer appearance-none rounded-lg bg-white/10 accent-[#EC4141]"
+                  class="w-full cursor-pointer appearance-none rounded-lg bg-white/10 accent-brand"
                 />
               </div>
 
@@ -710,7 +710,7 @@ const handleSelectNewMedia = async () => {
                   min="1"
                   max="2.0"
                   step="0.01"
-                  class="w-full cursor-pointer appearance-none rounded-lg bg-white/10 accent-[#EC4141]"
+                  class="w-full cursor-pointer appearance-none rounded-lg bg-white/10 accent-brand"
                 />
               </div>
 
@@ -725,7 +725,7 @@ const handleSelectNewMedia = async () => {
                     :key="option.value"
                     @click="preview.foregroundStyle = option.value"
                     class="flex-1 rounded-md py-1.5 text-xs font-medium transition-all"
-                    :class="preview.foregroundStyle === option.value ? 'bg-[#EC4141] text-white shadow-sm' : 'text-white/60 hover:bg-white/5 hover:text-white'"
+                    :class="preview.foregroundStyle === option.value ? 'bg-brand text-white shadow-sm' : 'text-white/60 hover:bg-white/10 hover:text-white'"
                   >
                     {{ option.label }}
                   </button>
@@ -736,13 +736,13 @@ const handleSelectNewMedia = async () => {
         </div>
 
         <div class="flex gap-4 border-t border-white/10 bg-[#242424] px-6 py-4">
-          <button @click="handleCancel" class="flex-1 rounded-full border border-white/10 py-2.5 text-sm font-medium transition hover:bg-white/5">
+          <button @click="handleCancel" class="flex-1 rounded-full border border-white/10 py-2.5 text-sm font-medium transition hover:bg-white/10">
             取消
           </button>
           <button
             @click="handleSave"
             :disabled="!preview.imagePath || !!mediaError || isPreparingMedia"
-            class="flex-1 rounded-full bg-[#EC4141] py-2.5 text-sm font-bold text-white transition hover:bg-[#d13a3a] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-[#EC4141]"
+            class="flex-1 rounded-full bg-brand py-2.5 text-sm font-bold text-white transition hover:bg-[#d13a3a] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-brand"
           >
             保存并使用
           </button>

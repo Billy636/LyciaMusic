@@ -464,7 +464,7 @@ onUnmounted(() => {
               <h2 class="text-lg font-bold text-gray-900 dark:text-gray-100 italic">{{ TEXT.behaviorTitle }}</h2>
               <button
                 type="button"
-                class="rounded-full border border-[#EC4141]/20 px-3 py-1.5 text-xs font-medium text-[#EC4141] transition-colors hover:bg-[#EC4141]/8 disabled:cursor-not-allowed disabled:opacity-60"
+                class="rounded-full border border-brand/20 px-3 py-1.5 text-xs font-medium text-brand transition-colors hover:bg-brand/8 disabled:cursor-not-allowed disabled:opacity-60"
                 :disabled="exportPending"
                 @click="handleExportStatistics"
               >
@@ -472,7 +472,7 @@ onUnmounted(() => {
               </button>
               <button
                 type="button"
-                class="rounded-full border border-[#EC4141]/20 px-3 py-1.5 text-xs font-medium text-[#EC4141] transition-colors hover:bg-[#EC4141]/8 disabled:cursor-not-allowed disabled:opacity-60"
+                class="rounded-full border border-brand/20 px-3 py-1.5 text-xs font-medium text-brand transition-colors hover:bg-brand/8 disabled:cursor-not-allowed disabled:opacity-60"
                 :disabled="importPending"
                 @click="handleSelectImportFile"
               >

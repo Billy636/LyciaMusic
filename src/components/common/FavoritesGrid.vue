@@ -285,7 +285,7 @@ onUnmounted(() => {
         </div>
 
         <div class="mt-2 text-center">
-          <span class="font-bold text-gray-800 dark:text-gray-200 text-sm truncate block group-hover:text-[#EC4141] transition-colors">{{ item.name }}</span>
+          <span class="font-bold text-gray-800 dark:text-gray-200 text-sm truncate block group-hover:text-brand transition-colors">{{ item.name }}</span>
           <span class="text-xs text-gray-400">{{ item.count }} 首</span>
         </div>
       </div>

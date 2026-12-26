@@ -49,7 +49,7 @@ const setAsDefault = () => {
 <template>
   <section>
     <h3 class="flex items-center gap-2 text-sm font-bold text-gray-800 dark:text-gray-200">
-      <span class="h-4 w-1 rounded-full bg-[#EC4141]"></span>
+      <span class="h-4 w-1 rounded-full bg-brand"></span>
       命名模板
     </h3>
     <p class="mt-1 pl-3 text-xs app-text-secondary">
@@ -64,8 +64,8 @@ const setAsDefault = () => {
         class="rounded-lg border px-2.5 py-1.5 text-xs font-medium transition"
         :class="
           activePreset?.value === preset.value
-            ? 'border-[#EC4141] bg-[#EC4141] text-white'
-            : 'border-gray-200/80 bg-white/45 app-text-secondary hover:border-[#EC4141] hover:text-[#EC4141] dark:border-white/10 dark:bg-white/[0.06]'
+            ? 'border-brand bg-brand text-white'
+            : 'border-gray-200/80 bg-white/45 app-text-secondary hover:border-brand hover:text-brand dark:border-white/10 dark:bg-white/[0.06]'
         "
         @click="store.setTemplate(preset.value)"
       >
@@ -78,7 +78,7 @@ const setAsDefault = () => {
       v-model="template"
       type="text"
       placeholder="自定义模板，如 {track}. {title}"
-      class="mt-3 w-full rounded-lg border border-gray-200/80 bg-white/50 px-3 py-2 font-mono text-sm text-gray-800 transition focus:outline-none focus:ring-2 focus:ring-[#EC4141] dark:border-white/10 dark:bg-black/20 dark:text-gray-100"
+      class="mt-3 w-full rounded-lg border border-gray-200/80 bg-white/50 px-3 py-2 font-mono text-sm text-gray-800 transition focus:outline-none focus:ring-2 focus:ring-brand dark:border-white/10 dark:bg-black/20 dark:text-gray-100"
     />
 
     <div class="mt-3 flex flex-wrap gap-1.5">
@@ -86,7 +86,7 @@ const setAsDefault = () => {
         v-for="variable in variables"
         :key="variable.code"
         type="button"
-        class="rounded-md border border-gray-200/80 bg-white/45 px-2 py-1 text-xs transition hover:border-[#EC4141] dark:border-white/10 dark:bg-white/[0.06]"
+        class="rounded-md border border-gray-200/80 bg-white/45 px-2 py-1 text-xs transition hover:border-brand dark:border-white/10 dark:bg-white/[0.06]"
         :title="`插入变量 ${variable.name}`"
         @click="insertVariable(variable.code)"
       >
@@ -98,7 +98,7 @@ const setAsDefault = () => {
     <div class="mt-3 flex items-center justify-between">
       <button
         type="button"
-        class="text-xs app-text-secondary transition hover:text-[#EC4141] dark:hover:text-[#EC4141]"
+        class="text-xs app-text-secondary transition hover:text-brand dark:hover:text-brand"
         :disabled="template === DEFAULT_TOOLBOX_TEMPLATE"
         @click="setAsDefault"
       >

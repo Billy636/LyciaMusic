@@ -562,7 +562,7 @@ onUnmounted(() => {
                 type="button"
                 :aria-pressed="albumSortMode === option.value"
                 class="w-full text-left px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-white/10 focus-visible:bg-gray-100 dark:focus-visible:bg-white/10 flex items-center justify-between"
-                :class="albumSortMode === option.value ? 'text-[#EC4141] font-medium' : 'text-gray-700 dark:text-gray-200'"
+                :class="albumSortMode === option.value ? 'text-brand font-medium' : 'text-gray-700 dark:text-gray-200'"
                 @click="handleSortChange(option.value)"
               >
                 <span>{{ option.label }}</span>
@@ -583,7 +583,7 @@ onUnmounted(() => {
         <button
           v-if="folderAlbumCollections.error"
           type="button"
-          class="text-[#EC4141] hover:underline disabled:opacity-50"
+          class="text-brand hover:underline disabled:opacity-50"
           :disabled="folderAlbumCollections.loading"
           @click.stop="folderAlbumCollections.refresh()"
         >重试</button>
@@ -634,7 +634,7 @@ onUnmounted(() => {
               :key="item.album.key"
               data-album-card
               :title="item.album.folderPath ? `文件夹合集：${item.album.folderPath}` : undefined"
-              class="group cursor-pointer rounded-xl p-2 md:p-3 transition-all duration-300 flex flex-col relative select-none hover:bg-white/40 dark:hover:bg-white/5"
+              class="group cursor-pointer rounded-xl p-2 md:p-3 transition-all duration-300 flex flex-col relative select-none hover:bg-white/40 dark:hover:bg-white/10"
               @click="handleAlbumClick(item.album)"
               @contextmenu.prevent="handleContextMenu($event, item.album)"
             >
@@ -667,7 +667,7 @@ onUnmounted(() => {
               </div>
 
               <div class="flex flex-col items-start px-1 z-20">
-                <h3 class="font-bold text-sm md:text-base text-gray-800 dark:text-gray-200 truncate w-full group-hover:text-[#EC4141] transition-colors leading-tight">
+                <h3 class="font-bold text-sm md:text-base text-gray-800 dark:text-gray-200 truncate w-full group-hover:text-brand transition-colors leading-tight">
                   {{ item.album.name }}
                 </h3>
                 <p class="text-xs text-gray-500 dark:text-gray-400 truncate w-full mt-1.5 flex items-center gap-1.5 opacity-80">
@@ -692,7 +692,7 @@ onUnmounted(() => {
           :key="item.album.key"
           data-album-card
           :title="item.album.folderPath ? `文件夹合集：${item.album.folderPath}` : undefined"
-          class="group cursor-pointer rounded-xl p-2 md:p-3 transition-all duration-300 flex flex-col relative select-none hover:bg-white/40 dark:hover:bg-white/5"
+          class="group cursor-pointer rounded-xl p-2 md:p-3 transition-all duration-300 flex flex-col relative select-none hover:bg-white/40 dark:hover:bg-white/10"
           @click="handleAlbumClick(item.album)"
           @contextmenu.prevent="handleContextMenu($event, item.album)"
         >
@@ -725,7 +725,7 @@ onUnmounted(() => {
           </div>
 
           <div class="flex flex-col items-start px-1 z-20">
-            <h3 class="font-bold text-sm md:text-base text-gray-800 dark:text-gray-200 truncate w-full group-hover:text-[#EC4141] transition-colors leading-tight">
+            <h3 class="font-bold text-sm md:text-base text-gray-800 dark:text-gray-200 truncate w-full group-hover:text-brand transition-colors leading-tight">
               {{ item.album.name }}
             </h3>
             <p class="text-xs text-gray-500 dark:text-gray-400 truncate w-full mt-1.5 flex items-center gap-1.5 opacity-80">

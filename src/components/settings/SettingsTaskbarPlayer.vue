@@ -231,7 +231,7 @@ async function alignLeft() {
 <style scoped>
 .taskbar-settings { display: flex; flex-direction: column; gap: 24px; }
 .taskbar-section-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
-.taskbar-section-title > span { height: 16px; width: 4px; border-radius: 999px; background: #ec4141; }
+.taskbar-section-title > span { height: 16px; width: 4px; border-radius: 999px; background: var(--app-accent); }
 .taskbar-setting-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; min-height: 58px; padding: 10px 2px; border-bottom: 1px solid var(--settings-divider); }
 .taskbar-setting-row:last-child { border-bottom: 0; }
 .taskbar-setting-label { font-size: 14px; font-weight: 500; }
@@ -249,13 +249,13 @@ async function alignLeft() {
 .taskbar-switch { width: 44px; height: 24px; padding: 3px; border-radius: 999px; flex-shrink: 0; background: #d1d5db; transition: background-color 160ms; }
 .taskbar-switch span { display: block; width: 18px; height: 18px; border-radius: 50%; background: white; box-shadow: 0 1px 3px rgb(0 0 0 / .12); transition: transform 160ms; }
 :global(.dark .taskbar-switch) { background: #374151; }
-.taskbar-switch.is-on { background: #ec4141; }
+.taskbar-switch.is-on { background: var(--app-accent); }
 .taskbar-switch.is-on span { transform: translateX(20px); }
 .taskbar-switch:disabled { opacity: .35; cursor: not-allowed; }
-.taskbar-switch:focus-visible, .taskbar-position-action:focus-visible { outline: 2px solid #ec4141; outline-offset: 4px; }
+.taskbar-switch:focus-visible, .taskbar-position-action:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 4px; }
 .taskbar-position-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; max-width: 100%; }
 .taskbar-offset-stepper { display: inline-flex; align-items: center; min-height: 34px; border: 1px solid rgb(128 128 128 / .2); border-radius: 8px; overflow: hidden; }
-.taskbar-offset-stepper:focus-within { border-color: rgb(236 65 65 / .55); box-shadow: 0 0 0 3px rgb(236 65 65 / .1); }
+.taskbar-offset-stepper:focus-within { border-color: color-mix(in srgb, var(--app-accent) 55%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-accent) 10%, transparent); }
 .taskbar-offset-stepper button { display: flex; align-items: center; justify-content: center; width: 30px; height: 32px; color: var(--app-text-secondary); }
 .taskbar-offset-stepper button:hover:not(:disabled) { background: rgb(128 128 128 / .08); }
 .taskbar-offset-stepper button:disabled { opacity: .3; }
@@ -263,16 +263,16 @@ async function alignLeft() {
 .taskbar-offset-stepper input::-webkit-inner-spin-button, .taskbar-offset-stepper input::-webkit-outer-spin-button { margin: 0; appearance: none; }
 .taskbar-offset-unit { padding: 0 8px 0 4px; color: var(--app-text-secondary); font-size: 12px; }
 .taskbar-position-action { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 34px; padding: 6px 9px; border: 1px solid rgb(128 128 128 / .18); border-radius: 8px; font-size: 12px; color: var(--app-text-secondary); transition: background-color 160ms, color 160ms; }
-.taskbar-position-action:hover:not(:disabled) { color: #ec4141; background: rgb(236 65 65 / .06); border-color: rgb(236 65 65 / .2); }
+.taskbar-position-action:hover:not(:disabled) { color: var(--app-accent); background: color-mix(in srgb, var(--app-accent) 6%, transparent); border-color: color-mix(in srgb, var(--app-accent) 20%, transparent); }
 .taskbar-position-action:disabled { opacity: .35; cursor: not-allowed; }
 .taskbar-slider-controls { max-width: 432px; }
 .taskbar-color-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px 12px; width: min(100%, 432px); margin-left: auto; }
 .taskbar-color-presets { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
 .taskbar-color-preset { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 24px; height: 24px; border: 1px solid rgb(128 128 128 / .2); border-radius: 50%; transition: transform 160ms; }
 .taskbar-color-preset:hover { transform: scale(1.1); }
-.taskbar-color-preset:focus-visible, .taskbar-color-follow:focus-visible { outline: 2px solid #ec4141; outline-offset: 4px; }
+.taskbar-color-preset:focus-visible, .taskbar-color-follow:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 4px; }
 .taskbar-custom-color { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--app-text-secondary); }
 .taskbar-color-follow { min-height: 30px; padding: 4px 8px; border-radius: 6px; font-size: 12px; color: var(--app-text-secondary); transition: color 160ms, background-color 160ms; }
-.taskbar-color-follow:hover, .taskbar-color-follow[aria-pressed="true"] { color: #ec4141; background: rgb(236 65 65 / .08); }
+.taskbar-color-follow:hover, .taskbar-color-follow[aria-pressed="true"] { color: var(--app-accent); background: color-mix(in srgb, var(--app-accent) 8%, transparent); }
 .taskbar-color-input { width: 30px; height: 26px; padding: 2px; border: 1px solid rgb(128 128 128 / 25%); border-radius: 6px; background: transparent; cursor: pointer; }
 </style>

@@ -172,7 +172,7 @@ onUnmounted(() => {
               ? 'liquid-glass shadow-md'
               : 'bg-gray-50 text-gray-500 hover:bg-gray-100 dark:bg-white/5 dark:text-gray-400 dark:hover:bg-white/10',
             isRootDropTarget(rootNode.path)
-              ? 'ring-2 ring-[#EC4141] ring-inset bg-red-50 text-[#EC4141] dark:bg-red-500/10 dark:text-red-300'
+              ? 'ring-2 ring-brand ring-inset bg-red-50 text-brand dark:bg-red-500/10 dark:text-red-300'
               : ''
           ]"
         >
@@ -215,7 +215,7 @@ onUnmounted(() => {
           <div
             @click="toggleManagementMode(false)"
             class="flex-1 flex items-center justify-center text-[11px] font-medium transition-colors z-10"
-            :class="!isManagementMode ? 'text-[#EC4141] dark:text-red-400' : 'text-gray-400'"
+            :class="!isManagementMode ? 'text-brand dark:text-red-400' : 'text-gray-400'"
           >
             浏览
           </div>
@@ -223,7 +223,7 @@ onUnmounted(() => {
           <div
             @click="toggleManagementMode(true)"
             class="flex-1 flex items-center justify-center text-[11px] font-medium transition-colors z-10"
-            :class="isManagementMode ? 'text-[#EC4141] dark:text-red-400' : 'text-gray-400'"
+            :class="isManagementMode ? 'text-brand dark:text-red-400' : 'text-gray-400'"
           >
             管理
           </div>
@@ -249,7 +249,7 @@ onUnmounted(() => {
         <button
           @click="emit('update:isBatchMode', !isBatchMode)"
           class="bg-white/1 hover:bg-white/10 border border-white/1 text-gray-900 dark:text-gray-100 hover:text-black dark:hover:text-white w-7 h-7 flex items-center justify-center rounded-full transition active:scale-95 shadow-sm hover:border-gray-200 dark:hover:border-white/20"
-          :class="isBatchMode ? 'text-[#EC4141] dark:text-[#EC4141] border-red-200 bg-red-50/60 dark:bg-red-500/10' : ''"
+          :class="isBatchMode ? 'text-brand dark:text-brand border-red-200 bg-red-50/60 dark:bg-red-500/10' : ''"
           :title="isBatchMode ? '退出批量操作' : '批量操作'"
         >
           <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" /></svg>
@@ -283,7 +283,7 @@ onUnmounted(() => {
                 }
                 showSortMenu = false;
               "
-              class="px-3 py-2 text-xs cursor-pointer flex items-center justify-between hover:bg-gray-50 dark:hover:bg-white/5 transition-colors"
+              class="px-3 py-2 text-xs cursor-pointer flex items-center justify-between hover:bg-gray-50 dark:hover:bg-white/10 transition-colors"
               :class="(folderSortMode || '').startsWith(mode) ? 'text-blue-500 font-medium' : 'text-gray-600 dark:text-gray-300'"
             >
               <span>{{ { title: '\u6b4c\u66f2\u540d', name: '\u6587\u4ef6\u540d', artist: '\u6b4c\u624b', track_number: '\u97f3\u8f68\u53f7', added_at: '\u6dfb\u52a0\u65f6\u95f4', custom: '\u81ea\u5b9a\u4e49' }[mode] }}</span>
@@ -410,7 +410,7 @@ onUnmounted(() => {
 }
 
 .floating-action.subtle {
-  color: #ec4141;
+  color: var(--app-accent);
 }
 
 .floating-action.subtle:hover {

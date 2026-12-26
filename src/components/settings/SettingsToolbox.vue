@@ -92,7 +92,7 @@ const handleReset = () => {
     <!-- 标题说明 -->
     <section class="w-full px-5 pt-1">
       <h2 class="flex items-center gap-2 text-sm font-bold text-gray-800 dark:text-gray-200">
-        <span class="h-4 w-1 rounded-full bg-[#EC4141]"></span>
+        <span class="h-4 w-1 rounded-full bg-brand"></span>
         歌曲标签管理
       </h2>
       <p class="mt-2 text-xs leading-6 app-text-secondary">
@@ -107,7 +107,7 @@ const handleReset = () => {
       >
         <div class="min-w-0">
           <h3 class="flex items-center gap-2 text-sm font-bold text-gray-800 dark:text-gray-200">
-            <span class="h-4 w-1 rounded-full bg-[#EC4141]"></span>
+            <span class="h-4 w-1 rounded-full bg-brand"></span>
             目标文件夹
           </h3>
           <p
@@ -126,7 +126,7 @@ const handleReset = () => {
           </span>
           <button
             type="button"
-            class="rounded-lg border border-gray-200/80 bg-white/45 px-4 py-2 text-xs app-text-secondary transition hover:border-[#EC4141] hover:text-[#EC4141] dark:border-white/10 dark:bg-white/[0.06]"
+            class="rounded-lg border border-gray-200/80 bg-white/45 px-4 py-2 text-xs app-text-secondary transition hover:border-brand hover:text-brand dark:border-white/10 dark:bg-white/[0.06]"
             @click="selectTargetFolder"
           >
             {{ store.hasTarget ? '更换文件夹' : '选择文件夹' }}
@@ -137,7 +137,7 @@ const handleReset = () => {
       <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-4">
         <div class="min-w-0">
           <h3 class="flex items-center gap-2 text-sm font-bold text-gray-800 dark:text-gray-200">
-            <span class="h-4 w-1 rounded-full bg-[#EC4141]"></span>
+            <span class="h-4 w-1 rounded-full bg-brand"></span>
             MusicTag 获取标签
           </h3>
           <div class="mt-1 pl-3 text-xs app-text-secondary">
@@ -149,7 +149,7 @@ const handleReset = () => {
         </div>
         <button
           type="button"
-          class="flex items-center gap-2 rounded-lg border border-gray-200/80 bg-white/45 px-4 py-2 text-xs app-text-secondary transition hover:border-[#EC4141] hover:text-[#EC4141] disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.06]"
+          class="flex items-center gap-2 rounded-lg border border-gray-200/80 bg-white/45 px-4 py-2 text-xs app-text-secondary transition hover:border-brand hover:text-brand disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.06]"
           :disabled="!store.hasTarget"
           @click="launchMusicTag"
         >
@@ -168,7 +168,7 @@ const handleReset = () => {
       <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-4">
         <div class="min-w-0">
           <h3 class="flex items-center gap-2 text-sm font-bold text-gray-800 dark:text-gray-200">
-            <span class="h-4 w-1 rounded-full bg-[#EC4141]"></span>
+            <span class="h-4 w-1 rounded-full bg-brand"></span>
             LDDC 获取歌词
           </h3>
           <p class="mt-1 pl-3 text-xs leading-6 app-text-secondary">
@@ -179,7 +179,7 @@ const handleReset = () => {
           <button
             v-if="store.lddcConfigured"
             type="button"
-            class="text-xs app-text-secondary transition hover:text-[#EC4141] disabled:cursor-not-allowed disabled:opacity-50 dark:hover:text-[#EC4141]"
+            class="text-xs app-text-secondary transition hover:text-brand disabled:cursor-not-allowed disabled:opacity-50 dark:hover:text-brand"
             :disabled="store.isLddcBusy"
             :title="store.lddcPath"
             aria-label="更换 LDDC 程序"
@@ -189,7 +189,7 @@ const handleReset = () => {
           </button>
           <button
             type="button"
-            class="flex items-center gap-2 rounded-lg border border-gray-200/80 bg-white/45 px-4 py-2 text-xs app-text-secondary transition hover:border-[#EC4141] hover:text-[#EC4141] disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.06]"
+            class="flex items-center gap-2 rounded-lg border border-gray-200/80 bg-white/45 px-4 py-2 text-xs app-text-secondary transition hover:border-brand hover:text-brand disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.06]"
             :disabled="store.isLddcBusy"
             :aria-busy="store.isLddcBusy"
             title="仅打开 LDDC，不会传入当前歌曲或文件夹"

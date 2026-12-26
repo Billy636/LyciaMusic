@@ -331,6 +331,11 @@ export type PlayerBackgroundPalette = 'indigo' | 'rose' | 'teal' | 'cover';
 
 export interface ThemeSettings {
   mode: 'system' | 'light' | 'dark' | 'custom';
+  baseMode?: 'system' | 'light' | 'dark';
+  solidTheme?: boolean;
+  solidColor?: string;
+  accentColor?: string;
+  customFollowsSystem?: boolean;
   dynamicBgType: 'none' | 'flow' | 'blur' | 'mist';
   playerBackgroundMode?: PlayerBackgroundMode;
   playerBackgroundPalette?: PlayerBackgroundPalette;

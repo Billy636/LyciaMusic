@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { clampRgb, clampPercent, rgbToHex, rgbToHsv, hsvToHex } from './colorPicker';
 import { desktopBackgroundStyle } from '../../features/desktopLyrics/background';
 import SettingsNumberControl from './SettingsNumberControl.vue';
 import { emit } from '@tauri-apps/api/event';
@@ -513,16 +514,6 @@ function clampLyricsSyncOffset(value: number) {
 
 
 
-function clampPercent(value: number) {
-  if (!Number.isFinite(value)) return 0;
-  return Math.min(100, Math.max(0, value));
-}
-
-function clampRgb(value: number) {
-  if (!Number.isFinite(value)) return 0;
-  return Math.min(255, Math.max(0, Math.round(value)));
-}
-
 function hexToRgb(value: string) {
   const normalized = normalizeHexColor(value, '#000000');
   return {
@@ -531,71 +522,6 @@ function hexToRgb(value: string) {
     b: Number.parseInt(normalized.slice(5, 7), 16),
   };
 }
-
-function rgbToHex(r: number, g: number, b: number) {
-  return `#${[r, g, b].map((channel) => clampRgb(channel).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
-}
-
-function rgbToHsv(r: number, g: number, b: number) {
-  const red = clampRgb(r) / 255;
-  const green = clampRgb(g) / 255;
-  const blue = clampRgb(b) / 255;
-  const max = Math.max(red, green, blue);
-  const min = Math.min(red, green, blue);
-  const delta = max - min;
-  let hue = 0;
-
-  if (delta !== 0) {
-    if (max === red) {
-      hue = 60 * (((green - blue) / delta) % 6);
-    } else if (max === green) {
-      hue = 60 * ((blue - red) / delta + 2);
-    } else {
-      hue = 60 * ((red - green) / delta + 4);
-    }
-  }
-
-  if (hue < 0) hue += 360;
-
-  return {
-    h: Math.round(hue),
-    s: max === 0 ? 0 : Math.round((delta / max) * 100),
-    v: Math.round(max * 100),
-  };
-}
-
-function hsvToHex(h: number, s: number, v: number) {
-  const hue = ((h % 360) + 360) % 360;
-  const saturation = clampPercent(s) / 100;
-  const value = clampPercent(v) / 100;
-  const chroma = value * saturation;
-  const x = chroma * (1 - Math.abs((hue / 60) % 2 - 1));
-  const match = value - chroma;
-  let red = 0;
-  let green = 0;
-  let blue = 0;
-
-  if (hue < 60) {
-    red = chroma; green = x;
-  } else if (hue < 120) {
-    red = x; green = chroma;
-  } else if (hue < 180) {
-    green = chroma; blue = x;
-  } else if (hue < 240) {
-    green = x; blue = chroma;
-  } else if (hue < 300) {
-    red = x; blue = chroma;
-  } else {
-    red = chroma; blue = x;
-  }
-
-  return rgbToHex(
-    (red + match) * 255,
-    (green + match) * 255,
-    (blue + match) * 255,
-  );
-}
-
 
 function setDesktopTextShadowStrength(value: number) {
   const val = Number(clampTextShadowStrength(value).toFixed(0));
@@ -875,7 +801,7 @@ onUnmounted(() => {
   <div class="desktop-lyrics-settings w-full space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-300">
     <section class="space-y-3">
       <h2 class="flex items-center gap-2 text-sm font-bold text-gray-800 dark:text-gray-200">
-        <span class="h-4 w-1 rounded-full bg-[#EC4141]"></span>
+        <span class="h-4 w-1 rounded-full bg-brand"></span>
         显示与行为
       </h2>
       <div class="flex flex-col rounded-xl overflow-hidden">
@@ -1037,7 +963,7 @@ onUnmounted(() => {
 
     <section class="space-y-3">
       <h2 class="flex items-center gap-2 text-sm font-bold text-gray-800 dark:text-gray-200">
-        <span class="h-4 w-1 rounded-full bg-[#EC4141]"></span>
+        <span class="h-4 w-1 rounded-full bg-brand"></span>
         歌词同步
       </h2>
       <div class="flex flex-col rounded-xl overflow-hidden">
@@ -1050,13 +976,13 @@ onUnmounted(() => {
             <div class="text-sm font-medium text-gray-800 dark:text-gray-200">同步偏移（全局）</div>
           </div>
           <div class="flex items-center gap-3 shrink-0">
-            <div class="rounded-full bg-[#EC4141]/10 px-3 py-1 text-xs font-medium text-[#EC4141] tabular-nums">
+            <div class="rounded-full bg-brand/10 px-3 py-1 text-xs font-medium text-brand tabular-nums">
               {{ lyricsSyncOffsetLabel }}
             </div>
             <ChevronDown
               :size="16"
               class="text-gray-400 transition-transform duration-200 dark:text-white/45"
-              :class="showLyricsSyncOffsetPanel ? 'rotate-180 text-[#EC4141]' : ''"
+              :class="showLyricsSyncOffsetPanel ? 'rotate-180 text-brand' : ''"
             />
           </div>
         </button>
@@ -1084,11 +1010,11 @@ onUnmounted(() => {
                     min="-1000"
                     max="1000"
                     step="10"
-                    class="w-28 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 outline-none transition focus:border-[#EC4141] dark:border-white/10 dark:bg-white/5 dark:text-gray-100"
+                    class="w-28 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 outline-none transition focus:border-brand dark:border-white/10 dark:bg-white/5 dark:text-gray-100"
                   />
                   <button
                     type="button"
-                    class="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 transition hover:border-[#EC4141] hover:text-[#EC4141] dark:border-white/10 dark:bg-white/5 dark:text-gray-200"
+                    class="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 transition hover:border-brand hover:text-brand dark:border-white/10 dark:bg-white/5 dark:text-gray-200"
                     @click="resetLyricsSyncOffset"
                   >
                     重置
@@ -1103,7 +1029,7 @@ onUnmounted(() => {
 
     <section class="space-y-3">
       <h2 class="flex items-center gap-2 text-sm font-bold text-gray-800 dark:text-gray-200">
-        <span class="h-4 w-1 rounded-full bg-[#EC4141]"></span>
+        <span class="h-4 w-1 rounded-full bg-brand"></span>
         排版与字体
       </h2>
 
@@ -1686,9 +1612,9 @@ onUnmounted(() => {
   --desktop-chip-border: rgba(15, 23, 42, 0.08);
   --desktop-chip-text: rgb(55 65 81);
 
-  --desktop-chip-active-bg: rgba(236, 65, 65, 0.12);
-  --desktop-chip-active-border: rgba(236, 65, 65, 0.28);
-  --desktop-chip-active-text: #ec4141;
+  --desktop-chip-active-bg: color-mix(in srgb, var(--app-accent) 12%, transparent);
+  --desktop-chip-active-border: color-mix(in srgb, var(--app-accent) 28%, transparent);
+  --desktop-chip-active-text: var(--app-accent);
 
   --desktop-font-trigger-bg: #f5f6f9;
   --desktop-font-trigger-text: #273449;
@@ -1696,8 +1622,8 @@ onUnmounted(() => {
   --desktop-font-trigger-shadow: none;
 
   --desktop-font-trigger-active-bg: #fff5f5;
-  --desktop-font-trigger-active-border: rgba(236, 65, 65, 0.32);
-  --desktop-font-trigger-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 14px 30px rgba(236, 65, 65, 0.08);
+  --desktop-font-trigger-active-border: color-mix(in srgb, var(--app-accent) 32%, transparent);
+  --desktop-font-trigger-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 14px 30px color-mix(in srgb, var(--app-accent) 8%, transparent);
 
   --desktop-font-menu-bg: #fafbfc;
   --desktop-font-menu-border: #d7dce5;
@@ -1706,12 +1632,12 @@ onUnmounted(() => {
   --desktop-font-menu-header-border: rgba(148, 163, 184, 0.12);
 
   --desktop-font-option-text: rgb(55 65 81);
-  --desktop-font-option-hover-bg: rgba(236, 65, 65, 0.06);
-  --desktop-font-option-hover-border: rgba(236, 65, 65, 0.16);
+  --desktop-font-option-hover-bg: color-mix(in srgb, var(--app-accent) 6%, transparent);
+  --desktop-font-option-hover-border: color-mix(in srgb, var(--app-accent) 16%, transparent);
   --desktop-font-option-hover-text: rgb(17 24 39);
 
-  --desktop-font-option-active-bg: linear-gradient(180deg, rgba(236, 65, 65, 0.12), rgba(236, 65, 65, 0.06));
-  --desktop-font-option-active-border: rgba(236, 65, 65, 0.2);
+  --desktop-font-option-active-bg: linear-gradient(180deg, color-mix(in srgb, var(--app-accent) 12%, transparent), color-mix(in srgb, var(--app-accent) 6%, transparent));
+  --desktop-font-option-active-border: color-mix(in srgb, var(--app-accent) 20%, transparent);
   --desktop-font-option-active-text: #c83232;
 }
 
@@ -1723,9 +1649,9 @@ onUnmounted(() => {
   --desktop-chip-border: rgba(255, 255, 255, 0.08);
   --desktop-chip-text: rgba(255, 255, 255, 0.82);
 
-  --desktop-chip-active-bg: rgba(236, 65, 65, 0.14);
-  --desktop-chip-active-border: rgba(236, 65, 65, 0.35);
-  --desktop-chip-active-text: #ff8b8b;
+  --desktop-chip-active-bg: color-mix(in srgb, var(--app-accent) 14%, transparent);
+  --desktop-chip-active-border: color-mix(in srgb, var(--app-accent) 35%, transparent);
+  --desktop-chip-active-text: var(--accent-ink);
 
   --desktop-font-trigger-bg: #30343e;
   --desktop-font-trigger-text: #edf0f5;
@@ -1733,7 +1659,7 @@ onUnmounted(() => {
   --desktop-font-trigger-shadow: none;
 
   --desktop-font-trigger-active-bg: #3b2d35;
-  --desktop-font-trigger-active-border: rgba(236, 65, 65, 0.34);
+  --desktop-font-trigger-active-border: color-mix(in srgb, var(--app-accent) 34%, transparent);
   --desktop-font-trigger-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 16px 36px rgba(0, 0, 0, 0.24);
 
   --desktop-font-menu-bg: #24262d;
@@ -1743,12 +1669,12 @@ onUnmounted(() => {
   --desktop-font-menu-header-border: rgba(255, 255, 255, 0.06);
 
   --desktop-font-option-text: rgba(255, 255, 255, 0.84);
-  --desktop-font-option-hover-bg: rgba(236, 65, 65, 0.1);
-  --desktop-font-option-hover-border: rgba(236, 65, 65, 0.22);
+  --desktop-font-option-hover-bg: color-mix(in srgb, var(--app-accent) 10%, transparent);
+  --desktop-font-option-hover-border: color-mix(in srgb, var(--app-accent) 22%, transparent);
   --desktop-font-option-hover-text: rgba(255, 255, 255, 0.98);
 
-  --desktop-font-option-active-bg: linear-gradient(180deg, rgba(236, 65, 65, 0.18), rgba(236, 65, 65, 0.08));
-  --desktop-font-option-active-border: rgba(236, 65, 65, 0.28);
+  --desktop-font-option-active-bg: linear-gradient(180deg, color-mix(in srgb, var(--app-accent) 18%, transparent), color-mix(in srgb, var(--app-accent) 8%, transparent));
+  --desktop-font-option-active-border: color-mix(in srgb, var(--app-accent) 28%, transparent);
   --desktop-font-option-active-text: #ff9a9a;
 }
 
@@ -1833,7 +1759,7 @@ onUnmounted(() => {
 }
 
 .desktop-inline-value {
-  color: #ec4141;
+  color: var(--app-accent);
   font-size: 15px;
   font-weight: 700;
   line-height: 1;
@@ -1846,10 +1772,10 @@ onUnmounted(() => {
   width: 18px;
   height: 18px;
   padding: 0;
-  border: 1px solid rgba(236, 65, 65, 0.16);
+  border: 1px solid color-mix(in srgb, var(--app-accent) 16%, transparent);
   border-radius: 999px;
-  background: rgba(236, 65, 65, 0.06);
-  color: #ec4141;
+  background: color-mix(in srgb, var(--app-accent) 6%, transparent);
+  color: var(--app-accent);
   flex-shrink: 0;
   line-height: 0;
 }
@@ -1875,7 +1801,7 @@ onUnmounted(() => {
 }
 
 .desktop-switch--on {
-  background: #ec4141;
+  background: var(--app-accent);
 }
 
 .dark .desktop-switch {
@@ -1883,7 +1809,7 @@ onUnmounted(() => {
 }
 
 .dark .desktop-switch--on {
-  background: #ec4141;
+  background: var(--app-accent);
 }
 
 .desktop-switch-thumb {
@@ -1918,7 +1844,7 @@ onUnmounted(() => {
 
 .desktop-card-value {
   margin-top: 14px;
-  color: #ec4141;
+  color: var(--app-accent);
   font-size: 1.4rem;
   font-weight: 700;
   line-height: 1;
@@ -2085,9 +2011,9 @@ onUnmounted(() => {
   width: 30px;
   height: 30px;
   border-radius: 999px;
-  border: 1px solid rgba(236, 65, 65, 0.14);
-  background: rgba(236, 65, 65, 0.06);
-  color: #ec4141;
+  border: 1px solid color-mix(in srgb, var(--app-accent) 14%, transparent);
+  background: color-mix(in srgb, var(--app-accent) 6%, transparent);
+  color: var(--app-accent);
   font-size: 16px;
 }
 
@@ -2095,26 +2021,26 @@ onUnmounted(() => {
 .desktop-inline-reset:hover,
 .desktop-reset-button:hover,
 .desktop-chip:hover {
-  border-color: rgba(236, 65, 65, 0.38);
-  background: rgba(236, 65, 65, 0.1);
+  border-color: color-mix(in srgb, var(--app-accent) 38%, transparent);
+  background: color-mix(in srgb, var(--app-accent) 10%, transparent);
 }
 
 .desktop-reset-button {
-  border: 1px solid rgba(236, 65, 65, 0.14);
+  border: 1px solid color-mix(in srgb, var(--app-accent) 14%, transparent);
   border-radius: 999px;
-  background: rgba(236, 65, 65, 0.06);
+  background: color-mix(in srgb, var(--app-accent) 6%, transparent);
   padding: 6px 10px;
-  color: #ec4141;
+  color: var(--app-accent);
   font-size: 12px;
 }
 
 .desktop-action-button {
   flex-shrink: 0;
-  border: 1px solid rgba(236, 65, 65, 0.14);
+  border: 1px solid color-mix(in srgb, var(--app-accent) 14%, transparent);
   border-radius: 999px;
-  background: rgba(236, 65, 65, 0.06);
+  background: color-mix(in srgb, var(--app-accent) 6%, transparent);
   padding: 8px 14px;
-  color: #ec4141;
+  color: var(--app-accent);
   font-size: 12px;
 }
 
@@ -2205,13 +2131,13 @@ onUnmounted(() => {
 }
 
 .desktop-color-picker:hover {
-  border-color: rgba(236, 65, 65, 0.38);
-  background: rgba(236, 65, 65, 0.06);
+  border-color: color-mix(in srgb, var(--app-accent) 38%, transparent);
+  background: color-mix(in srgb, var(--app-accent) 6%, transparent);
 }
 
 .desktop-color-picker--active {
-  border-color: rgba(236, 65, 65, 0.45);
-  background: rgba(236, 65, 65, 0.08);
+  border-color: color-mix(in srgb, var(--app-accent) 45%, transparent);
+  background: color-mix(in srgb, var(--app-accent) 8%, transparent);
 }
 
 .desktop-color-input-shell {
@@ -2508,7 +2434,7 @@ onUnmounted(() => {
   width: 100%;
   height: 6px;
   border-radius: 999px;
-  background: linear-gradient(90deg, rgba(236, 65, 65, 0.88), rgba(251, 146, 60, 0.88));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--app-accent) 88%, transparent), rgba(251, 146, 60, 0.88));
   appearance: none;
   cursor: pointer;
 }
@@ -2518,8 +2444,8 @@ onUnmounted(() => {
   height: 16px;
   border: 2px solid #fff;
   border-radius: 999px;
-  background: #ec4141;
-  box-shadow: 0 2px 8px rgba(236, 65, 65, 0.3);
+  background: var(--app-accent);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--app-accent) 30%, transparent);
   appearance: none;
 }
 
@@ -2528,8 +2454,8 @@ onUnmounted(() => {
   height: 16px;
   border: 2px solid #fff;
   border-radius: 999px;
-  background: #ec4141;
-  box-shadow: 0 2px 8px rgba(236, 65, 65, 0.3);
+  background: var(--app-accent);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--app-accent) 30%, transparent);
 }
 
 /* 桌面歌词排版效果预览区样式 */
@@ -2577,24 +2503,24 @@ onUnmounted(() => {
 }
 
 .desktop-preview-btn--apply {
-  border: 1px solid rgba(236, 65, 65, 0.18);
-  background: #ec4141;
+  border: 1px solid color-mix(in srgb, var(--app-accent) 18%, transparent);
+  background: var(--app-accent);
   color: #fff;
-  box-shadow: 0 4px 14px rgba(236, 65, 65, 0.22);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--app-accent) 22%, transparent);
 }
 .desktop-preview-btn--apply:hover {
   background: #d93838;
-  box-shadow: 0 6px 18px rgba(236, 65, 65, 0.3);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--app-accent) 30%, transparent);
 }
 
 .desktop-preview-btn--default {
-  border: 1px solid rgba(236, 65, 65, 0.16);
-  background: rgba(236, 65, 65, 0.06);
-  color: #ec4141;
+  border: 1px solid color-mix(in srgb, var(--app-accent) 16%, transparent);
+  background: color-mix(in srgb, var(--app-accent) 6%, transparent);
+  color: var(--app-accent);
 }
 .desktop-preview-btn--default:hover {
-  border-color: rgba(236, 65, 65, 0.42);
-  background: rgba(236, 65, 65, 0.12);
+  border-color: color-mix(in srgb, var(--app-accent) 42%, transparent);
+  background: color-mix(in srgb, var(--app-accent) 12%, transparent);
 }
 
 .desktop-lyrics-preview-card {
@@ -2834,7 +2760,7 @@ onUnmounted(() => {
 
 /* 自定义配色圆圈渐变 */
 .desktop-compact-color-preset--custom {
-  background: linear-gradient(135deg, #EC4141 0%, #60a5fa 50%, #34d399 100%) !important;
+  background: linear-gradient(135deg, var(--app-accent) 0%, #60a5fa 50%, #34d399 100%) !important;
 }
 
 /* 封面取色圆圈渐变 */
@@ -2855,13 +2781,13 @@ onUnmounted(() => {
 
 .desktop-compact-color-preset:hover {
   transform: scale(1.2);
-  box-shadow: 0 0 0 1px #ec4141, 0 2px 6px rgba(236, 65, 65, 0.15);
+  box-shadow: 0 0 0 1px var(--app-accent), 0 2px 6px color-mix(in srgb, var(--app-accent) 15%, transparent);
 }
 
 .desktop-compact-color-preset--active {
   transform: scale(1.15);
   border-color: #fff !important;
-  box-shadow: 0 0 0 2px #ec4141, 0 3px 8px rgba(236, 65, 65, 0.24) !important;
+  box-shadow: 0 0 0 2px var(--app-accent), 0 3px 8px color-mix(in srgb, var(--app-accent) 24%, transparent) !important;
 }
 
 .dark .desktop-compact-color-preset {
@@ -2870,11 +2796,11 @@ onUnmounted(() => {
 }
 
 .dark .desktop-compact-color-preset:hover {
-  box-shadow: 0 0 0 1.5px #ff8b8b, 0 2px 6px rgba(236, 65, 65, 0.2);
+  box-shadow: 0 0 0 1.5px var(--accent-ink), 0 2px 6px color-mix(in srgb, var(--app-accent) 20%, transparent);
 }
 
 .dark .desktop-compact-color-preset--active {
-  box-shadow: 0 0 0 2px #ff8b8b, 0 3px 8px rgba(236, 65, 65, 0.3) !important;
+  box-shadow: 0 0 0 2px var(--accent-ink), 0 3px 8px color-mix(in srgb, var(--app-accent) 30%, transparent) !important;
 }
 
 /* 自定义阴影色块容器 */
@@ -2917,20 +2843,20 @@ onUnmounted(() => {
 
 .desktop-compact-color-custom:hover {
   transform: scale(1.2);
-  box-shadow: 0 0 0 1px #ec4141, 0 2px 6px rgba(236, 65, 65, 0.15);
+  box-shadow: 0 0 0 1px var(--app-accent), 0 2px 6px color-mix(in srgb, var(--app-accent) 15%, transparent);
 }
 
 .desktop-compact-color-custom--active {
   transform: scale(1.15);
-  box-shadow: 0 0 0 2px #ec4141, 0 3px 8px rgba(236, 65, 65, 0.24) !important;
+  box-shadow: 0 0 0 2px var(--app-accent), 0 3px 8px color-mix(in srgb, var(--app-accent) 24%, transparent) !important;
 }
 
 .dark .desktop-compact-color-custom:hover {
-  box-shadow: 0 0 0 1.5px #ff8b8b, 0 2px 6px rgba(236, 65, 65, 0.2);
+  box-shadow: 0 0 0 1.5px var(--accent-ink), 0 2px 6px color-mix(in srgb, var(--app-accent) 20%, transparent);
 }
 
 .dark .desktop-compact-color-custom--active {
-  box-shadow: 0 0 0 2px #ff8b8b, 0 3px 8px rgba(236, 65, 65, 0.3) !important;
+  box-shadow: 0 0 0 2px var(--accent-ink), 0 3px 8px color-mix(in srgb, var(--app-accent) 30%, transparent) !important;
 }
 
 /* 分段对齐控制器 (Segmented Control) */
@@ -2972,25 +2898,25 @@ onUnmounted(() => {
 }
 
 .desktop-segmented-btn:hover {
-  color: #ec4141;
+  color: var(--app-accent);
   background: rgba(255, 255, 255, 0.5);
 }
 
 .dark .desktop-segmented-btn:hover {
-  color: #ff8b8b !important;
+  color: var(--accent-ink) !important;
   background: rgba(255, 255, 255, 0.1) !important;
 }
 
 /* 激活态的分段按钮 */
 .desktop-segmented-btn--active {
   background: #fff !important;
-  color: #ec4141 !important;
+  color: var(--app-accent) !important;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 4px 10px rgba(15, 23, 42, 0.03);
 }
 
 .dark .desktop-segmented-btn--active {
   background: rgba(255, 255, 255, 0.18) !important;
-  color: #ff8b8b !important;
+  color: var(--accent-ink) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 

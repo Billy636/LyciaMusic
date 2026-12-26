@@ -311,12 +311,12 @@ onScopeDispose(() => {
     <template v-if="currentView === 'list'">
       <section class="space-y-3">
         <h2 class="flex items-center gap-2 text-sm font-bold text-gray-800 dark:text-gray-200">
-          <span class="h-4 w-1 rounded-full bg-[#EC4141]"></span>
+          <span class="h-4 w-1 rounded-full bg-brand"></span>
           添加远程音乐库
         </h2>
         <button
           type="button"
-          class="w-full flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-gray-300 dark:border-gray-600/50 bg-transparent py-5 text-sm font-bold app-text-secondary hover:border-[#EC4141] hover:text-[#EC4141] hover:bg-[#EC4141]/5 transition-all duration-200"
+          class="w-full flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-gray-300 dark:border-gray-600/50 bg-transparent py-5 text-sm font-bold app-text-secondary hover:border-brand hover:text-brand hover:bg-brand/5 transition-all duration-200"
           :disabled="isSaving"
           @click="openAddForm"
         >
@@ -327,7 +327,7 @@ onScopeDispose(() => {
 
       <section class="space-y-3">
         <h2 class="flex items-center gap-2 text-sm font-bold text-gray-800 dark:text-gray-200">
-          <span class="h-4 w-1 rounded-full bg-[#EC4141]"></span>
+          <span class="h-4 w-1 rounded-full bg-brand"></span>
           已添加
         </h2>
 
@@ -339,7 +339,7 @@ onScopeDispose(() => {
               <div class="min-w-0 flex-1">
                 <div class="truncate text-sm font-semibold text-gray-900 dark:text-white">{{ source.name }}</div>
                 <div class="mt-1 truncate text-xs text-gray-600 dark:text-white/55">{{ source.baseUrl }}{{ source.rootPath }}</div>
-                <div v-if="source.lastSyncError" class="mt-1 text-xs text-[#EC4141]">{{ source.lastSyncError }}</div>
+                <div v-if="source.lastSyncError" class="mt-1 text-xs text-brand">{{ source.lastSyncError }}</div>
                 <div v-if="syncProgress?.sourceId === source.id && !syncProgress.done" class="remote-progress">
                   <div class="remote-progress__top">
                     <span>{{ syncProgressText }}</span>
@@ -377,7 +377,7 @@ onScopeDispose(() => {
 
       <section class="space-y-3">
         <h2 class="flex items-center gap-2 text-sm font-bold text-gray-800 dark:text-gray-200">
-          <span class="h-4 w-1 rounded-full bg-[#EC4141]"></span>
+          <span class="h-4 w-1 rounded-full bg-brand"></span>
           远程缓存
         </h2>
         <div class="remote-cache-row">
@@ -390,7 +390,7 @@ onScopeDispose(() => {
 
       <section v-if="browsingSourceId" class="space-y-3">
         <h2 class="flex items-center gap-2 text-sm font-bold text-gray-800 dark:text-gray-200">
-          <span class="h-4 w-1 rounded-full bg-[#EC4141]"></span>
+          <span class="h-4 w-1 rounded-full bg-brand"></span>
           远程目录
         </h2>
         <div class="remote-browser">
@@ -514,7 +514,7 @@ onScopeDispose(() => {
 }
 
 .remote-scan-options { margin-top: 20px; }
-.remote-form-error { margin: 0 0 14px; color: #ec4141; font-size: 12px; overflow-wrap: anywhere; }
+.remote-form-error { margin: 0 0 14px; color: var(--app-accent); font-size: 12px; overflow-wrap: anywhere; }
 
 .remote-field {
   display: flex;
@@ -539,16 +539,16 @@ onScopeDispose(() => {
 }
 
 .remote-input:focus {
-  border-color: rgba(236, 65, 65, 0.34);
-  box-shadow: 0 0 0 3px rgba(236, 65, 65, 0.08);
+  border-color: color-mix(in srgb, var(--app-accent) 34%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-accent) 8%, transparent);
 }
 
 .remote-action,
 .remote-icon-action {
   min-height: 36px;
-  border: 1px solid rgba(236, 65, 65, 0.18);
+  border: 1px solid color-mix(in srgb, var(--app-accent) 18%, transparent);
   border-radius: 999px;
-  background: rgba(236, 65, 65, 0.95);
+  background: color-mix(in srgb, var(--app-accent) 95%, transparent);
   color: white;
   font-size: 12px;
   font-weight: 700;
@@ -557,8 +557,8 @@ onScopeDispose(() => {
 
 .remote-action--soft,
 .remote-icon-action {
-  background: rgba(236, 65, 65, 0.07);
-  color: #ec4141;
+  background: color-mix(in srgb, var(--app-accent) 7%, transparent);
+  color: var(--app-accent);
 }
 
 .remote-action:disabled,
@@ -583,8 +583,8 @@ onScopeDispose(() => {
 }
 
 .remote-icon-action--danger {
-  border-color: rgba(236, 65, 65, 0.18);
-  color: #ec4141;
+  border-color: color-mix(in srgb, var(--app-accent) 18%, transparent);
+  color: var(--app-accent);
 }
 
 .remote-progress {
@@ -612,7 +612,7 @@ onScopeDispose(() => {
 .remote-progress__fill {
   height: 100%;
   border-radius: inherit;
-  background: #ec4141;
+  background: var(--app-accent);
   transition: width 160ms ease;
 }
 
@@ -657,7 +657,7 @@ onScopeDispose(() => {
 }
 
 .remote-browser__entry span {
-  color: #ec4141;
+  color: var(--app-accent);
   font-size: 11px;
   font-weight: 800;
 }

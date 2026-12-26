@@ -167,7 +167,7 @@ const createFromModal = (name: string) => {
 </template>
 
 <style scoped>
-.playlist-page { --ink: #29292f; --muted: #85858f; --line: #72727f1c; --surface: #ffffff60; --hover: #72727f0b; --accent: #ec4141; display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 8px 24px 0; color: var(--ink); }
+.playlist-page { --ink: #29292f; --muted: #85858f; --line: #72727f1c; --surface: #ffffff60; --hover: #72727f0b; --accent: var(--app-accent); display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 8px 24px 0; color: var(--ink); }
 :global(.dark .playlist-page) { --ink: #eeeef2; --muted: #9999a5; --line: #ffffff12; --surface: #ffffff05; --hover: #ffffff07; }
 .page-header { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 12px; flex-shrink: 0; }
 h1 { font-size: 20px; font-weight: 700; line-height: 28px; }

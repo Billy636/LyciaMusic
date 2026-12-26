@@ -20,8 +20,8 @@ describe('shared player side-panel skin', () => {
       position: 'fixed', top: '84px', bottom: '96px', width: '320px',
       'max-width': 'calc(100vw - 24px)', 'min-height': '0',
       'z-index': '100', overflow: 'hidden',
-      background: 'rgba(0, 0, 0, 0.3)', border: '1px solid rgba(255, 255, 255, 0.1)',
-      'backdrop-filter': 'blur(24px)',
+      background: 'var(--panel-surface-bg)', border: '1px solid var(--panel-surface-border)',
+      'backdrop-filter': 'blur(var(--panel-surface-blur)) saturate(140%)',
     });
   });
 
@@ -46,8 +46,7 @@ describe('shared player side-panel skin', () => {
     });
   });
 
-  it('respects reduced motion and gives non-player pages a readable backdrop', () => {
+  it('respects reduced motion', () => {
     expect(styles).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*transition: none/);
-    expect(declarations('.player-side-panel--solid-backdrop').background).toBe('rgba(24, 24, 27, 0.85)');
   });
 });

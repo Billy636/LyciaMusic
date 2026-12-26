@@ -25,7 +25,7 @@ const toggleRule = (key: keyof ToolboxRules, value: boolean) => {
 <template>
   <section>
     <h3 class="flex items-center gap-2 text-sm font-bold text-gray-800 dark:text-gray-200">
-      <span class="h-4 w-1 rounded-full bg-[#EC4141]"></span>
+      <span class="h-4 w-1 rounded-full bg-brand"></span>
       清理规则
     </h3>
     <p class="mt-1 pl-3 text-xs app-text-secondary">按需勾选，预览实时更新</p>

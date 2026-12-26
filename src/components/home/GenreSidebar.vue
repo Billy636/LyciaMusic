@@ -122,11 +122,11 @@ const selectGenre = (name: string) => {
   bottom: 7px;
   width: 3px;
   border-radius: 3px;
-  background: #EC4141;
+  background: var(--app-accent);
 }
 
 .genre-nav-item.active .genre-nav-name {
-  color: #EC4141;
+  color: var(--app-accent);
   font-weight: 600;
 }
 

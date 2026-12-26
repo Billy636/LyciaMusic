@@ -81,7 +81,7 @@ const previewControls = computed(() => controls.slice(4).filter(({ key }) =>
 </template>
 
 <style scoped>
-.song-settings { display: grid; gap: 16px; padding-bottom: 32px; accent-color: #ec4141; }
+.song-settings { display: grid; gap: 16px; padding-bottom: 32px; accent-color: var(--app-accent); }
 .row, .choices, label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .row .settings-number-control { width: min(100%, 420px); }
 .row { justify-content: space-between; min-height: 34px; }
@@ -89,8 +89,8 @@ label, button, input { cursor: pointer; }
 input[type=checkbox] { width: 16px; height: 16px; }
 button { border-radius: 9px; padding: 7px 14px; background: #80808016; }
 button:hover { background: #8080802b; }
-button[aria-pressed=true] { color: #ec4141; background: #ec414115; box-shadow: inset 0 0 0 1px #ec4141; }
-.send { background: #ec4141; color: white; }
+button[aria-pressed=true] { color: var(--app-accent); background: color-mix(in srgb, var(--app-accent) 8%, transparent); box-shadow: inset 0 0 0 1px var(--app-accent); }
+.send { background: var(--app-accent); color: white; }
 .send:hover { background: #d33232; }
 .preview { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; min-height: 172px; padding: 16px; border-radius: 16px;
   background: linear-gradient(120deg, #7498a8, #aeb3c7 48%, #897b95); }

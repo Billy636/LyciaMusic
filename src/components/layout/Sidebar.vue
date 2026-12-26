@@ -280,8 +280,8 @@ const handleOpenStatisticsView = () => {
     :style="{ width: `${sidebarWidth}px` }"
   >
     <div
-      class="absolute right-0 top-0 z-20 h-full w-1 cursor-col-resize touch-none transition-colors hover:bg-[#EC4141]"
-      :class="{ 'bg-[#EC4141]': isResizing }"
+      class="absolute right-0 top-0 z-20 h-full w-1 cursor-col-resize touch-none transition-colors hover:bg-brand"
+      :class="{ 'bg-brand': isResizing }"
       role="separator"
       aria-label="调整首页侧边栏宽度"
       aria-orientation="vertical"

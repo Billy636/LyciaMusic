@@ -84,7 +84,7 @@ const handleTabClick = (id: GenreTabId) => {
 }
 
 .genre-tab.active {
-  background: #EC4141;
+  background: var(--app-accent);
   color: #fff;
   font-weight: 600;
 }

@@ -75,7 +75,7 @@ const store = useToolboxStore();
 
       <button
         type="button"
-        class="flex items-center justify-center gap-2 rounded-xl bg-[#EC4141] px-6 py-2.5 text-sm font-semibold text-white shadow-[0_12px_24px_-12px_rgba(236,65,65,0.6)] transition hover:bg-[#d63a3a] disabled:cursor-not-allowed disabled:opacity-45"
+        class="flex items-center justify-center gap-2 rounded-xl bg-brand px-6 py-2.5 text-sm font-semibold text-white shadow-[0_12px_24px_-12px_rgba(236,65,65,0.6)] transition hover:bg-[#d63a3a] disabled:cursor-not-allowed disabled:opacity-45"
         :disabled="!store.canApply"
         @click="emit('apply')"
       >

@@ -98,20 +98,20 @@ const confirmation = computed(() => pending.value === 'link'
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex rounded-lg bg-black/5 p-1 dark:bg-white/5" aria-label="底栏场景">
         <button v-for="entry in ([['main', '主界面'], ['detail', '播放页']] as const)" :key="entry[0]" type="button" :aria-pressed="scene === entry[0]"
-          class="rounded-md px-6 py-2 text-sm transition-colors" :class="scene === entry[0] ? 'bg-white text-[#EC4141] shadow-sm dark:bg-white/10' : 'app-text-secondary'" @click="scene = entry[0]">{{ entry[1] }}</button>
+          class="rounded-md px-6 py-2 text-sm transition-colors" :class="scene === entry[0] ? 'bg-white text-brand shadow-sm dark:bg-white/10' : 'app-text-secondary'" @click="scene = entry[0]">{{ entry[1] }}</button>
       </div>
-      <label class="flex items-center gap-2 text-xs" title="同步封面形状与旋转、按钮布局、间距和进度条等设置；歌曲信息始终按场景独立保存"><input type="checkbox" class="accent-[#EC4141]" :checked="footer.linked" @change="changeLinked" />两个场景保持一致</label>
+      <label class="flex items-center gap-2 text-xs" title="同步封面形状与旋转、按钮布局、间距和进度条等设置；歌曲信息始终按场景独立保存"><input type="checkbox" class="accent-brand" :checked="footer.linked" @change="changeLinked" />两个场景保持一致</label>
     </div>
     <section class="space-y-4">
       <h2 class="text-sm font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
-        <span class="w-1 h-4 bg-[#EC4141] rounded-full" aria-hidden="true"></span>
+        <span class="w-1 h-4 bg-brand rounded-full" aria-hidden="true"></span>
         自定义控件位置
       </h2>
       <FooterLayoutEditor :scene="scene" @reset="pending = 'reset'" />
     </section>
     <section class="space-y-3">
       <h2 class="text-sm font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
-        <span class="w-1 h-4 bg-[#EC4141] rounded-full" aria-hidden="true"></span>
+        <span class="w-1 h-4 bg-brand rounded-full" aria-hidden="true"></span>
         显示设置
       </h2>
       <div class="display-rows">
@@ -226,13 +226,13 @@ const confirmation = computed(() => pending.value === 'link'
 .progress-selection { position:absolute; z-index:0; top:3px; bottom:3px; left:3px; width:calc((100% - 6px) / 3); border-radius:6px; background:rgb(255 255 255 / .85); box-shadow:0 1px 4px rgb(0 0 0 / .07); pointer-events:none; transition:transform 240ms cubic-bezier(.22, 1, .36, 1); }
 .dark .progress-selection { background:rgb(255 255 255 / .1); box-shadow:inset 0 1px 0 rgb(255 255 255 / .03); }
 .progress-segments button { position:relative; z-index:1; min-width:56px; padding:5px 12px; border-radius:6px; color:var(--display-muted); font-size:12px; transition:color 150ms; }
-.progress-segments button:hover { color:#ec4141; }
+.progress-segments button:hover { color:var(--app-accent); }
 .progress-segments button.is-selected { color:#d73535; }
-.dark .progress-segments button.is-selected { color:#ff8b8b; }
+.dark .progress-segments button.is-selected { color:var(--accent-ink); }
 .display-switch { width:44px; height:24px; padding:3px; border-radius:999px; flex-shrink:0; background:#d1d5db; transition:background-color 160ms; }
 .display-switch span { display:block; width:18px; height:18px; border-radius:50%; background:white; box-shadow:0 1px 3px rgb(0 0 0 / .12); transition:transform 160ms; }
 .dark .display-switch { background:#374151; }
-.display-switch.is-on { background:#ec4141; }
+.display-switch.is-on { background:var(--app-accent); }
 .display-switch.is-on span { transform:translateX(20px); }
 .progress-color-control { position:relative; flex-shrink:0; }
 .progress-color-trigger { display:flex; align-items:center; justify-content:center; width:32px; height:32px; border-radius:50%; }
@@ -246,9 +246,9 @@ const confirmation = computed(() => pending.value === 'link'
 .color-presets button[aria-pressed="true"] { outline:2px solid rgb(128 128 128 / .45); outline-offset:2px; }
 .custom-color-row { display:flex; align-items:center; justify-content:space-between; margin-top:14px; padding-top:12px; border-top:1px solid var(--settings-divider); font-size:12px; }
 .color-reset { display:flex; align-items:center; justify-content:center; gap:6px; width:100%; margin-top:10px; padding:6px; border-radius:6px; font-size:12px; color:var(--display-muted); }
-.color-reset:hover:not(:disabled) { color:#ec4141; background:rgb(236 65 65 / .06); }
+.color-reset:hover:not(:disabled) { color:var(--app-accent); background:color-mix(in srgb, var(--app-accent) 6%, transparent); }
 .color-reset:disabled { opacity:.4; cursor:default; }
-.display-rows button:focus-visible { outline:2px solid rgb(236 65 65 / .65); outline-offset:3px; }
+.display-rows button:focus-visible { outline:2px solid color-mix(in srgb, var(--app-accent) 65%, transparent); outline-offset:3px; }
 @container (max-width:420px) { .display-row:has(.progress-controls), .display-row:has(.display-info-select) { flex-wrap:wrap; } .progress-controls, .display-info-select { margin-left:auto; } }
 @media(prefers-reduced-motion:reduce) { .cover-rotation, .progress-selection, .progress-segments button, .display-switch, .display-switch span { transition:none; } }
 .progress-color-input { width: 36px; height: 28px; padding: 2px; border: 1px solid rgb(128 128 128 / .25); border-radius: 6px; background: transparent; cursor: pointer; }

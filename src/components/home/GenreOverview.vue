@@ -100,7 +100,7 @@ const selectGenre = (name: string) => {
 }
 
 .genre-tag:hover .genre-tag-meta b {
-  color: #EC4141;
+  color: var(--app-accent);
 }
 
 .genre-tag-meta > span {

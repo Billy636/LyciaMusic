@@ -21,7 +21,7 @@ const getSystemThemeFallback = (): ResolvedSystemTheme => {
 const systemTheme = ref<ResolvedSystemTheme>(getSystemThemeFallback());
 
 const resolveThemeDarkMode = (theme: ThemeSettings) => {
-  if (theme.mode === 'system') {
+  if (theme.mode === 'system' || (theme.mode === 'custom' && theme.customFollowsSystem)) {
     return systemTheme.value === 'dark';
   }
 
@@ -64,6 +64,7 @@ export function useThemeSettings() {
     if (mode === 'custom') {
       patchTheme({
         mode,
+        solidTheme: false,
         dynamicBgType: 'none',
         windowMaterial: 'none',
       });
@@ -75,11 +76,9 @@ export function useThemeSettings() {
 
   const toggleThemeMode = () => {
     if (theme.value.mode === 'custom') {
-      const foregroundStyle = normalizeForegroundStyle(
-        theme.value.customBackground.foregroundStyle,
-      );
-      updateCustomBackground({
-        foregroundStyle: foregroundStyle === 'light' ? 'dark' : 'light',
+      patchTheme({
+        customFollowsSystem: false,
+        customBackground: { foregroundStyle: isDarkTheme.value ? 'dark' : 'light' },
       });
       return;
     }

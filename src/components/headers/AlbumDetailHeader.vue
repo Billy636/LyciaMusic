@@ -154,7 +154,7 @@ const getGradientForAlbum = (name: string) => {
   <div class="px-8 shrink-0 select-none flex flex-col pt-6 pb-0 h-auto justify-start border-b border-black/5 dark:border-white/5 relative z-10 w-full bg-transparent">
     <div v-if="isBatchMode" class="flex items-center justify-between mb-4 animate-in fade-in slide-in-from-top-1 duration-200">
       <div class="flex items-center gap-3">
-        <button @click="emit('batchPlay')" class="bg-[#EC4141] hover:bg-[#d13b3b] text-white px-4 py-1.5 rounded-full text-sm transition flex items-center gap-1 active:scale-95 shadow-sm">
+        <button @click="emit('batchPlay')" class="bg-brand hover:bg-[#d13b3b] text-white px-4 py-1.5 rounded-full text-sm transition flex items-center gap-1 active:scale-95 shadow-sm">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" /></svg>
         </button>
         <BatchSelectAllButton :all-selected="canCancelSelectAll" :disabled="!songPaths?.length && !canCancelSelectAll" @click="emit('selectAll')" />
@@ -166,7 +166,7 @@ const getGradientForAlbum = (name: string) => {
         </button>
       </div>
       <div class="flex items-center gap-4">
-        <button @click="emit('update:isBatchMode', false)" class="text-[#EC4141] hover:bg-red-50 dark:hover:bg-red-500/10 px-3 py-1 rounded transition">完成</button>
+        <button @click="emit('update:isBatchMode', false)" class="text-brand hover:bg-red-50 dark:hover:bg-red-500/10 px-3 py-1 rounded transition">完成</button>
       </div>
     </div>
 
@@ -182,7 +182,7 @@ const getGradientForAlbum = (name: string) => {
       <div class="h-36 flex flex-col justify-start pt-2 pb-1 flex-1 min-w-0">
         <div class="mb-4">
           <h1 class="text-[32px] font-bold text-gray-900 dark:text-white truncate max-w-[600px] leading-tight flex items-center gap-2">
-            <span class="bg-[#EC4141] text-white text-[12px] px-1.5 py-0.5 rounded border border-[#EC4141] font-normal leading-none -mt-1 relative top-[1px]">专辑</span>
+            <span class="bg-brand text-white text-[12px] px-1.5 py-0.5 rounded border border-brand font-normal leading-none -mt-1 relative top-[1px]">专辑</span>
             {{ albumName }}
           </h1>
           <p class="text-[14px] app-text-secondary mt-2 truncate w-full flex items-center gap-2">
@@ -243,7 +243,7 @@ const getGradientForAlbum = (name: string) => {
                   }
                   showSortMenu = false;
                 "
-                class="px-3 py-2 text-xs cursor-pointer flex items-center justify-between hover:bg-gray-50 dark:hover:bg-white/5 transition-colors"
+                class="px-3 py-2 text-xs cursor-pointer flex items-center justify-between hover:bg-gray-50 dark:hover:bg-white/10 transition-colors"
                 :class="(albumDetailSortMode || '').startsWith(mode) ? 'text-blue-500 font-medium' : 'text-gray-600 dark:text-gray-300'"
               >
                 <span>{{ sortLabelMap[mode] }}</span>
@@ -265,7 +265,7 @@ const getGradientForAlbum = (name: string) => {
     <div class="flex gap-8 text-[15px] font-medium mt-auto w-full">
       <div class="pb-1.5 transition-colors relative text-gray-900 dark:text-white font-bold">
         歌曲
-        <div class="absolute bottom-0 left-1/2 -translate-x-1/2 w-3/4 h-[3px] bg-[#EC4141] rounded-t-full"></div>
+        <div class="absolute bottom-0 left-1/2 -translate-x-1/2 w-3/4 h-[3px] bg-brand rounded-t-full"></div>
       </div>
     </div>
   </div>

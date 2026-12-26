@@ -88,7 +88,7 @@ const handleEnterBatchMode = () => {
   <div class="px-6 shrink-0 select-none flex flex-col pt-2 pb-3 h-auto justify-center">
     <div v-if="isBatchMode" class="flex items-center justify-between animate-in fade-in slide-in-from-top-1 duration-200">
       <div class="flex items-center gap-3">
-        <button @click="emit('batchPlay')" class="bg-[#EC4141] hover:bg-[#d13b3b] text-white px-4 py-1.5 rounded-full text-sm transition flex items-center gap-1 active:scale-95 shadow-sm">
+        <button @click="emit('batchPlay')" class="bg-brand hover:bg-[#d13b3b] text-white px-4 py-1.5 rounded-full text-sm transition flex items-center gap-1 active:scale-95 shadow-sm">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" /></svg>
         </button>
         <BatchSelectAllButton :all-selected="canCancelSelectAll" :disabled="!hasSongs && !canCancelSelectAll" @click="emit('selectAll')" />
@@ -106,7 +106,7 @@ const handleEnterBatchMode = () => {
         </button>
       </div>
       <div class="flex items-center gap-4">
-        <button @click="emit('update:isBatchMode', false)" class="text-[#EC4141] hover:bg-red-50 dark:hover:bg-red-500/10 px-3 py-1 rounded transition">&#21462;&#28040;</button>
+        <button @click="emit('update:isBatchMode', false)" class="text-brand hover:bg-red-50 dark:hover:bg-red-500/10 px-3 py-1 rounded transition">&#21462;&#28040;</button>
       </div>
     </div>
 
@@ -185,7 +185,7 @@ const handleEnterBatchMode = () => {
                 }
                 showSortMenu = false;
               "
-              class="px-3 py-2 text-xs cursor-pointer flex items-center justify-between hover:bg-gray-50 dark:hover:bg-white/5 transition-colors"
+              class="px-3 py-2 text-xs cursor-pointer flex items-center justify-between hover:bg-gray-50 dark:hover:bg-white/10 transition-colors"
               :class="(localSortMode || '').startsWith(mode) ? 'text-blue-500 font-medium' : 'text-gray-600 dark:text-gray-300'"
             >
               <span>{{ sortLabelMap[mode] }}</span>

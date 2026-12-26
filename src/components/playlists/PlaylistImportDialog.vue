@@ -454,8 +454,8 @@ header > div { min-width: 0; } header > button { flex-shrink: 0; }
 .is-dragging header { cursor: grabbing; }
 header { cursor: grab; touch-action: none; user-select: none; border-bottom: 1px solid var(--line); padding: 8px 22px; } h2 { margin: 0; font-size: 18px; font-weight: 650; line-height: 1.4; }
 button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 12px; border-radius: 8px; cursor: pointer; background: var(--field); }
-button:hover { background: #80809020; } button:disabled { opacity: .45; cursor: default; } button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #ec4141; outline-offset: 2px; } .icon-button { padding: 8px; background: transparent; }
-.primary { background: #ec4141; color: white; } .primary:hover { background: #d93737; }
+button:hover { background: #80809020; } button:disabled { opacity: .45; cursor: default; } button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; } .icon-button { padding: 8px; background: transparent; }
+.primary { background: var(--app-accent); color: white; } .primary:hover { background: #d93737; }
 input:not([type="checkbox"]), textarea { box-sizing: border-box; min-width: 0; max-width: 100%; width: 100%; padding: 11px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--field); } textarea { resize: vertical; min-height: 120px; }
 label { display: flex; flex-direction: column; gap: 8px; } small, .hint { font-size: 11px; color: var(--muted); line-height: 1.6; } p { line-height: 1.7; }
 .import-dialog .custom-scrollbar { scrollbar-color: #80809066 transparent; overscroll-behavior: contain; }
@@ -469,14 +469,14 @@ label { display: flex; flex-direction: column; gap: 8px; } small, .hint { font-s
 .import-body { flex: 1; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .import-source, .import-preview, .match-list, .search-results { min-width: 0; overflow-x: hidden; }
 .import-source { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; margin-block: 12px; padding: 8px 24px 12px; display: flex; flex-direction: column; gap: 20px; }
-nav { display: flex; flex-shrink: 0; gap: 8px; padding: 18px 24px 0; } nav button { flex: 1; min-width: 0; padding: 12px 8px; white-space: nowrap; } .active { color: #ec4141; background: #ec414114; }
+nav { display: flex; flex-shrink: 0; gap: 8px; padding: 18px 24px 0; } nav button { flex: 1; min-width: 0; padding: 12px 8px; white-space: nowrap; } .active { color: var(--app-accent); background: #ec414114; }
 .import-source > * { flex-shrink: 0; }
 .text-source { flex: 1; min-height: 200px; } .text-source textarea { flex: 1; min-height: 100px; resize: none; }
 .file-picker { width: 100%; min-width: 0; height: 120px; display: flex; flex-direction: column; gap: 12px; border: 1px dashed var(--line); } .file-picker span { max-width: 100%; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 details { color: var(--muted); font-size: 12px; } summary { cursor: pointer; } details label { margin-top: 14px; } details p { margin-top: 12px; }
 .import-preview { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 12px 22px 0; } .preview-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-bottom: 12px; } .preview-heading .playlist-name { flex: 1 1 220px; max-width: 360px; width: auto; padding-block: 9px; }
 .import-preview > * { flex-shrink: 0; }
-.link-option { flex-direction: row; align-items: flex-start; gap: 10px; padding: 12px; margin-bottom: 12px; background: var(--field); border-radius: 10px; } .link-option input { margin-top: 3px; accent-color: #ec4141; } .link-option small { display: block; margin-top: 3px; }
+.link-option { flex-direction: row; align-items: flex-start; gap: 10px; padding: 12px; margin-bottom: 12px; background: var(--field); border-radius: 10px; } .link-option input { margin-top: 3px; accent-color: var(--app-accent); } .link-option small { display: block; margin-top: 3px; }
 .warning, .error { overflow-wrap: anywhere; padding: 10px 12px; border-radius: 8px; background: #d99a1012; color: #aa7410; margin: 0 0 8px; font-size: 12px; } .error { color: #d94343; background: #ec41410c; margin: 8px 26px; flex-shrink: 0; max-height: min(80px, 25%); overflow-y: auto; overflow-wrap: anywhere; }
 .mapping-editor { margin-bottom: 12px; } .mapping-editor > div { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; padding-bottom: 4px; } .mapping-editor label { flex: 1; min-width: min(200px, 100%); }
 .preview-tools { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; } .preview-tools button { white-space: nowrap; }

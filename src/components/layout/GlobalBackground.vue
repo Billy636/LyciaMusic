@@ -630,7 +630,8 @@ const customBgTransform = computed(() => {
 
     <div
       v-if="!activeBackgroundInfo"
-      class="absolute inset-0 transition-colors duration-300"
+      :style="theme.solidTheme && !hasWindowMaterial ? { '--solid-color': theme.solidColor, backgroundColor: 'var(--solid-surface, var(--solid-color))' } : undefined"
+      class="solid-layer absolute inset-0 transition-colors duration-300"
       :class="hasWindowMaterial ? 'bg-transparent' : 'bg-white dark:bg-[#121212]'"
     ></div>
   </div>
@@ -662,5 +663,11 @@ const customBgTransform = computed(() => {
   animation-play-state: paused !important;
   transition: none !important;
   will-change: auto !important;
+}
+
+/* Keep the stored color intact when the foreground theme changes. */
+@supports (color: oklch(from white l c h)) {
+  .solid-layer { --solid-surface: oklch(from var(--solid-color) max(l, 0.79) c h); }
+  .dark .solid-layer { --solid-surface: oklch(from var(--solid-color) min(l, 0.4) c h); }
 }
 </style>

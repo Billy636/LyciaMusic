@@ -91,7 +91,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown));
             v-model="inputValue"
             type="text"
             :placeholder="placeholder"
-            class="w-full px-4 py-2 rounded-xl bg-gray-50 dark:bg-black/20 border border-gray-200 dark:border-gray-700 focus:outline-none focus:ring-2 focus:ring-[#EC4141] focus:border-transparent transition-all text-gray-900 dark:text-white placeholder-gray-400"
+            class="w-full px-4 py-2 rounded-xl bg-gray-50 dark:bg-black/20 border border-gray-200 dark:border-gray-700 focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent transition-all text-gray-900 dark:text-white placeholder-gray-400"
           />
         </div>
 
@@ -100,7 +100,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown));
           <button 
             @click="handleConfirm" 
             :disabled="!inputValue.trim()"
-            class="w-full inline-flex justify-center rounded-xl border border-transparent shadow-sm px-4 py-2 text-base font-medium text-white focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#EC4141] sm:text-sm transition-all duration-200 bg-[#EC4141] hover:bg-red-600 disabled:opacity-50 disabled:cursor-not-allowed"
+            class="w-full inline-flex justify-center rounded-xl border border-transparent shadow-sm px-4 py-2 text-base font-medium text-white focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand sm:text-sm transition-all duration-200 bg-brand hover:bg-red-600 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {{ confirmText || '确定' }}
           </button>

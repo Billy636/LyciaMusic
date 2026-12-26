@@ -522,8 +522,8 @@ onDeactivated(() => { showFolderMoveModal.value = false; showMenu.value = false;
     :style="{ width: `${sidebarWidth}px` }"
   >
     <div
-      class="absolute right-0 top-0 w-1 h-full cursor-col-resize hover:bg-[#EC4141] transition-colors z-10"
-      :class="{ 'bg-[#EC4141]': isResizing }"
+      class="absolute right-0 top-0 w-1 h-full cursor-col-resize hover:bg-brand transition-colors z-10"
+      :class="{ 'bg-brand': isResizing }"
       @mousedown="startResize"
     ></div>
 

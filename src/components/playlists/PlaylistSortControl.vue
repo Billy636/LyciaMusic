@@ -115,6 +115,6 @@ onBeforeUnmount(() => {
 .song-sort-group { margin-top: 5px; padding-top: 5px; border-top: 1px solid #80808018; }
 .playlist-sort-menu button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 8px 10px; border-radius: 7px; font-size: 12px; text-align: left; cursor: pointer; }
 .playlist-sort-menu button:hover, .playlist-sort-menu button:focus-visible { background: #80808015; outline: none; }
-.playlist-sort-menu button[aria-checked="true"] { color: #ec4141; }
+.playlist-sort-menu button[aria-checked="true"] { color: var(--app-accent); }
 :global(.dark .playlist-sort-menu) { background: #242428f5; border-color: #ffffff15; color: #ececf0; }
 </style>

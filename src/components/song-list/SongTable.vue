@@ -792,7 +792,7 @@ const getRowStyle = (songIndex: number, songPath: string) => {
           @dblclick="handleSongDoubleClick(song)"
           @contextmenu.prevent="emit('contextmenu', $event, song)"
           @dragstart.prevent
-          class="group w-full min-w-0 border-b border-black/5 dark:border-white/5 hover:bg-black/5 dark:hover:bg-white/5 select-none cursor-default relative flex items-center px-2 gap-3 touch-pan-y"
+          class="group w-full min-w-0 border-b border-black/5 dark:border-white/5 hover:bg-black/5 dark:hover:bg-white/10 select-none cursor-default relative flex items-center px-2 gap-3 touch-pan-y"
           :class="{
             'bg-red-500/10 dark:bg-red-500/20': selectedPaths.has(song.path),
             'song-drag-source': isDraggedSong(song.path),
@@ -802,27 +802,27 @@ const getRowStyle = (songIndex: number, songPath: string) => {
         >
           <div class="w-10 shrink-0 flex items-center justify-center" :data-selection-control="isBatchMode ? '' : undefined">
             <div v-if="isBatchMode" class="flex items-center justify-center gap-1">
-              <input type="checkbox" :checked="selectedPaths.has(song.path)" class="rounded text-[#EC4141] focus:ring-[#EC4141] pointer-events-none" />
-              <button type="button" data-song-drag-handle class="cursor-grab text-gray-400 hover:text-[#EC4141] active:cursor-grabbing p-0.5" aria-label="拖动选中的歌曲" title="拖动选中的歌曲" @click.stop>
+              <input type="checkbox" :checked="selectedPaths.has(song.path)" class="rounded text-brand focus:ring-brand pointer-events-none" />
+              <button type="button" data-song-drag-handle class="cursor-grab text-gray-400 hover:text-brand active:cursor-grabbing p-0.5" aria-label="拖动选中的歌曲" title="拖动选中的歌曲" @click.stop>
                 <svg xmlns="http://www.w3.org/2000/svg" class="w-3 h-4" fill="currentColor" viewBox="0 0 12 16" aria-hidden="true"><circle cx="3" cy="3" r="1"/><circle cx="9" cy="3" r="1"/><circle cx="3" cy="8" r="1"/><circle cx="9" cy="8" r="1"/><circle cx="3" cy="13" r="1"/><circle cx="9" cy="13" r="1"/></svg>
               </button>
             </div>
             <div v-else-if="currentSong?.path === song.path && isPlaying" class="flex items-center justify-center gap-[3px] w-5 h-5">
-              <span class="spectrum-bar w-[3px] rounded-full bg-[#EC4141]" style="animation-delay: 0s"></span>
-              <span class="spectrum-bar w-[3px] rounded-full bg-[#EC4141]" style="animation-delay: 0.2s"></span>
-              <span class="spectrum-bar w-[3px] rounded-full bg-[#EC4141]" style="animation-delay: 0.4s"></span>
+              <span class="spectrum-bar w-[3px] rounded-full bg-brand" style="animation-delay: 0s"></span>
+              <span class="spectrum-bar w-[3px] rounded-full bg-brand" style="animation-delay: 0.2s"></span>
+              <span class="spectrum-bar w-[3px] rounded-full bg-brand" style="animation-delay: 0.4s"></span>
             </div>
             <div v-else-if="currentSong?.path === song.path && !isPlaying" class="flex items-center justify-center gap-[3px] w-5 h-5">
-              <span class="w-[3px] h-[6px] rounded-full bg-[#EC4141]/60"></span>
-              <span class="w-[3px] h-[10px] rounded-full bg-[#EC4141]/60"></span>
-              <span class="w-[3px] h-[4px] rounded-full bg-[#EC4141]/60"></span>
+              <span class="w-[3px] h-[6px] rounded-full bg-brand/60"></span>
+              <span class="w-[3px] h-[10px] rounded-full bg-brand/60"></span>
+              <span class="w-[3px] h-[4px] rounded-full bg-brand/60"></span>
             </div>
             <div v-else class="relative flex items-center justify-center w-5 h-5">
               <span class="absolute inset-0 flex items-center justify-center text-xs font-mono text-gray-400 dark:text-white/40 transition-opacity duration-150 group-hover:opacity-0" :class="{ '[@media(any-pointer:coarse)]:opacity-0': showDragIcon }">
                 {{ song.virtualIndex + 1 < 10 ? '0' + (song.virtualIndex + 1) : song.virtualIndex + 1 }}
               </span>
               <div class="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-150 group-hover:opacity-100" :class="{ '[@media(any-pointer:coarse)]:opacity-100': showDragIcon }">
-                <span v-if="showDragIcon" data-song-drag-handle class="text-gray-500 dark:text-white/60 active:text-[#EC4141] cursor-grab">
+                <span v-if="showDragIcon" data-song-drag-handle class="text-gray-500 dark:text-white/60 active:text-brand cursor-grab">
                   <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 6h16M4 12h16M4 18h16" />
                   </svg>
@@ -865,7 +865,7 @@ const getRowStyle = (songIndex: number, songPath: string) => {
               />
               <span
                 v-if="isRemoteSong(song)"
-                class="shrink-0 rounded-full border border-[#EC4141]/20 bg-[#EC4141]/10 px-1.5 py-[1px] text-[10px] font-bold text-[#EC4141]"
+                class="shrink-0 rounded-full border border-brand/20 bg-brand/10 px-1.5 py-[1px] text-[10px] font-bold text-brand"
               >远程</span>
               <SongArtistLinks :song="song" :disabled="isBatchMode" />
             </div>
@@ -877,7 +877,7 @@ const getRowStyle = (songIndex: number, songPath: string) => {
 
           <div class="shrink-0 flex items-center gap-3 text-xs font-mono text-gray-900 dark:text-gray-100" :class="{ 'opacity-20 pointer-events-none': dragSession.active }">
             <button v-if="!isBatchMode" @click.stop="toggleFavorite(song)" class="focus:outline-none">
-              <svg v-if="isFavorite(song)" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-[#EC4141]" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3.172 5.172a4 4 0 015.656 0L10 6.343l1.172-1.171a4 4 0 115.656 5.656L10 17.657l-6.828-6.829a4 4 0 010-5.656z" clip-rule="evenodd" /></svg>
+              <svg v-if="isFavorite(song)" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-brand" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3.172 5.172a4 4 0 015.656 0L10 6.343l1.172-1.171a4 4 0 115.656 5.656L10 17.657l-6.828-6.829a4 4 0 010-5.656z" clip-rule="evenodd" /></svg>
               <svg v-else xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-gray-400 dark:text-white/40 hover:text-gray-600 dark:hover:text-white opacity-0 group-hover:opacity-100" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" /></svg>
             </button>
             <span class="w-10 text-right">{{ formatDuration(song.duration) }}</span>
@@ -896,14 +896,14 @@ const getRowStyle = (songIndex: number, songPath: string) => {
             <circle cx="18" cy="16" r="3"></circle>
           </svg>
           <p class="mb-6 text-[15px]">{{ onboardingMessage }}</p>
-          <button v-if="showLibraryOnboarding" @click="addLibraryFolder" class="flex items-center gap-2 px-6 py-2.5 bg-[#EC4141] text-white hover:bg-[#d73a3a] rounded-full text-[14px] font-medium transition-colors shadow-sm">
+          <button v-if="showLibraryOnboarding" @click="addLibraryFolder" class="flex items-center gap-2 px-6 py-2.5 bg-brand text-white hover:bg-[#d73a3a] rounded-full text-[14px] font-medium transition-colors shadow-sm">
             <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
             &#28155;&#21152;&#26412;&#22320;&#38899;&#20048;
           </button>
         </template>
         <template v-else-if="showLibraryChecking">
           <div class="flex h-14 w-14 items-center justify-center rounded-full bg-white/70 shadow-[0_10px_30px_rgba(15,23,42,0.08)] dark:bg-white/10">
-            <div class="h-6 w-6 rounded-full border-2 border-[#ec4141]/25 border-t-[#ec4141] scan-spinner"></div>
+            <div class="h-6 w-6 rounded-full border-2 border-brand/25 border-t-[#ec4141] scan-spinner"></div>
           </div>
           <p class="mt-5 text-[15px] font-medium text-gray-700 dark:text-white/80">{{ libraryCheckingTitle }}</p>
           <p class="mt-2 text-[13px] opacity-70">{{ libraryCheckingDescription }}</p>
@@ -1007,7 +1007,7 @@ const getRowStyle = (songIndex: number, songPath: string) => {
           <button
             v-if="settings.enableScrollToTopButton && showScrollToTopButton"
             type="button"
-            class="flex h-9 w-9 items-center justify-center rounded-full border border-gray-200/50 bg-white/80 text-gray-500 shadow-[0_4px_16px_rgba(0,0,0,0.08)] backdrop-blur-md transition-all duration-300 hover:-translate-y-0.5 hover:bg-white hover:text-[#ec4141] hover:shadow-[0_6px_20px_rgba(0,0,0,0.12)] cursor-pointer dark:border-white/10 dark:bg-black/50 dark:text-gray-400 dark:shadow-[0_4px_16px_rgba(0,0,0,0.3)] dark:hover:bg-gray-800 dark:hover:text-[#ec4141]"
+            class="flex h-9 w-9 items-center justify-center rounded-full border border-gray-200/50 bg-white/80 text-gray-500 shadow-[0_4px_16px_rgba(0,0,0,0.08)] backdrop-blur-md transition-all duration-300 hover:-translate-y-0.5 hover:bg-white hover:text-brand hover:shadow-[0_6px_20px_rgba(0,0,0,0.12)] cursor-pointer dark:border-white/10 dark:bg-black/50 dark:text-gray-400 dark:shadow-[0_4px_16px_rgba(0,0,0,0.3)] dark:hover:bg-gray-800 dark:hover:text-brand"
             title="回到顶部"
             @click="scrollToTop"
           >
@@ -1024,7 +1024,7 @@ const getRowStyle = (songIndex: number, songPath: string) => {
             v-if="showLocateCurrentSongButton"
             type="button"
             class="flex h-9 w-9 items-center justify-center rounded-full border border-gray-200/50 bg-white/80 text-gray-500 shadow-[0_4px_16px_rgba(0,0,0,0.08)] backdrop-blur-md transition-all duration-300 dark:border-white/10 dark:bg-black/50 dark:text-gray-400 dark:shadow-[0_4px_16px_rgba(0,0,0,0.3)]"
-            :class="canLocateCurrentSong ? 'hover:bg-white dark:hover:bg-gray-800 hover:text-[#ec4141] dark:hover:text-[#ec4141] hover:-translate-y-0.5 hover:shadow-[0_6px_20px_rgba(0,0,0,0.12)] cursor-pointer' : 'opacity-40 cursor-not-allowed'"
+            :class="canLocateCurrentSong ? 'hover:bg-white dark:hover:bg-gray-800 hover:text-brand dark:hover:text-brand hover:-translate-y-0.5 hover:shadow-[0_6px_20px_rgba(0,0,0,0.12)] cursor-pointer' : 'opacity-40 cursor-not-allowed'"
             :disabled="!canLocateCurrentSong"
             title="定位当前播放歌曲"
             @click="scrollToCurrentSong"
@@ -1058,9 +1058,9 @@ const getRowStyle = (songIndex: number, songPath: string) => {
 
 .song-drag-source { opacity: 0.3; }
 .song-reorder-slot {
-  outline: 1px dashed #EC4141;
+  outline: 1px dashed var(--app-accent);
   outline-offset: -4px;
-  background: rgb(236 65 65 / 8%);
+  background: color-mix(in srgb, var(--app-accent) 8%, transparent);
   border-radius: 8px;
 }
 
@@ -1099,17 +1099,17 @@ const getRowStyle = (songIndex: number, songPath: string) => {
 }
 
 .song-list-scroll-container.song-list-scrollbar-active {
-  scrollbar-color: rgba(236, 65, 65, 0.55) transparent;
+  scrollbar-color: color-mix(in srgb, var(--app-accent) 55%, transparent) transparent;
 }
 
 .song-list-scroll-container.song-list-scrollbar-active::-webkit-scrollbar-thumb {
   border-width: 2px;
-  background-color: rgba(236, 65, 65, 0.55);
+  background-color: color-mix(in srgb, var(--app-accent) 55%, transparent);
 }
 
 .song-list-scroll-container::-webkit-scrollbar-thumb:hover {
   border-width: 2px;
-  background-color: rgba(236, 65, 65, 0.68);
+  background-color: color-mix(in srgb, var(--app-accent) 68%, transparent);
 }
 
 .dark .song-list-scroll-container {
@@ -1121,15 +1121,15 @@ const getRowStyle = (songIndex: number, songPath: string) => {
 }
 
 .dark .song-list-scroll-container.song-list-scrollbar-active {
-  scrollbar-color: rgba(236, 65, 65, 0.7) transparent;
+  scrollbar-color: color-mix(in srgb, var(--app-accent) 70%, transparent) transparent;
 }
 
 .dark .song-list-scroll-container.song-list-scrollbar-active::-webkit-scrollbar-thumb {
-  background-color: rgba(236, 65, 65, 0.72);
+  background-color: color-mix(in srgb, var(--app-accent) 72%, transparent);
 }
 
 .dark .song-list-scroll-container::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(236, 65, 65, 0.82);
+  background-color: color-mix(in srgb, var(--app-accent) 82%, transparent);
 }
 
 .spectrum-bar {
@@ -1332,8 +1332,8 @@ const getRowStyle = (songIndex: number, songPath: string) => {
 }
 
 .index-nav-item-active {
-  background: rgba(236, 65, 65, 0.18);
-  color: #ec4141;
+  background: color-mix(in srgb, var(--app-accent) 18%, transparent);
+  color: var(--app-accent);
   transform: scale(1.06);
 }
 
@@ -1408,7 +1408,7 @@ const getRowStyle = (songIndex: number, songPath: string) => {
 }
 
 .dark .index-nav-item-active {
-  background: rgba(236, 65, 65, 0.24);
+  background: color-mix(in srgb, var(--app-accent) 24%, transparent);
   color: #fda4af;
 }
 
