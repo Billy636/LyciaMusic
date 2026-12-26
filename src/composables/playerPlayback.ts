@@ -61,6 +61,12 @@ let accumulatedTime = 0;
 let isSeeking = false;
 
 const getSmtcTitle = (song: Song) => song.title?.trim() || song.name.replace(/\.[^/.]+$/, '');
+const trackDurationMs = (song: Song) => {
+  const start = song.cue_start_offset ?? 0;
+  const end = song.cue_end_offset;
+  if (song.cue_source_path && end != null && end > start) return end - start;
+  return Math.round(song.duration * 1000);
+};
 const NORMAL_PROGRESS_UPDATE_MS = 100;
 const LOW_POWER_PROGRESS_UPDATE_MS = 1000;
 
@@ -293,7 +299,7 @@ export const createPlayerPlayback = ({
       playbackApi.recordPlay({
         songPath: song.path,
         listenedMs: Math.floor(totalDuration * 1000),
-        durationMs: Math.floor(song.duration * 1000),
+        durationMs: trackDurationMs(song),
         title: getSmtcTitle(song),
         artist: song.artist || '',
         album: song.album || '',
@@ -342,7 +348,7 @@ export const createPlayerPlayback = ({
       }
       stopPlaybackRuntime();
       flushPlaySession();
-      reanchorPlaybackClock(currentSong.value.duration || currentTime.value);
+      reanchorPlaybackClock(trackDurationMs(currentSong.value) / 1000 || currentTime.value);
       const path = currentSong.value.path;
       trackIntervalTimer = setTimeout(() => {
         trackIntervalTimer = null;
@@ -484,7 +490,8 @@ export const createPlayerPlayback = ({
     const isCueTrack = Boolean(song.cue_source_path);
     const cueStartOffset = song.cue_start_offset || 0;
     const requestedStartTime = Number.isFinite(options.startTime) ? (options.startTime as number) : 0;
-    const resumeTime = Math.max(0, Math.min(requestedStartTime, song.duration || requestedStartTime));
+    const durationMs = trackDurationMs(song);
+    const resumeTime = Math.max(0, Math.min(requestedStartTime, durationMs / 1000 || requestedStartTime));
 
     stopPlaybackRuntime();
     reanchorPlaybackClock(resumeTime);
@@ -514,7 +521,7 @@ export const createPlayerPlayback = ({
         album: song.album || 'Unknown Album',
         cover: smtcCoverPath,
         duration: Math.floor(song.duration),
-        durationMs: isCueTrack ? Math.round(song.duration * 1000) : undefined,
+        durationMs: isCueTrack && durationMs > 0 ? durationMs : undefined,
         outputMode: settingsStore.settings.audio.outputMode,
         startOffsetMs: startOffsetMs || undefined,
         cueStartOffsetMs: isCueTrack ? cueStartOffset : undefined,
@@ -651,7 +658,7 @@ export const createPlayerPlayback = ({
 
     isSeeking = true;
     stopPlaybackRuntime();
-    const trackDuration = currentSong.value.duration;
+    const trackDuration = trackDurationMs(currentSong.value) / 1000;
     const targetTime = Math.max(0, Math.min(newTime, trackDuration));
     const requestId = ++latestSeekRequestId;
     const playbackRequestId = playRequestId;
@@ -702,7 +709,7 @@ export const createPlayerPlayback = ({
     const target = event.currentTarget as HTMLElement;
     const rect = target.getBoundingClientRect();
     const progress = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    await seekTo(progress * currentSong.value.duration);
+    await seekTo(progress * trackDurationMs(currentSong.value) / 1000);
   };
 
   const stepSeek = async (step: number) => {

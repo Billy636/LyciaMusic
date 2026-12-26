@@ -464,12 +464,14 @@ fn probe_audio_duration_ms(path: &Path) -> Result<Option<u32>, String> {
     else {
         return Ok(None);
     };
-    let seconds = if let (Some(time_base), Some(frames)) =
+    let duration_ms = if let (Some(time_base), Some(frames)) =
         (track.codec_params.time_base, track.codec_params.n_frames)
     {
         if frames > 0 {
             let time = time_base.calc_time(frames);
-            time.seconds.saturating_add(u64::from(time.frac > 0.0))
+            time.seconds
+                .saturating_mul(1000)
+                .saturating_add((time.frac * 1000.0).ceil() as u64)
         } else {
             0
         }
@@ -477,21 +479,13 @@ fn probe_audio_duration_ms(path: &Path) -> Result<Option<u32>, String> {
         0
     };
 
-    let seconds = if seconds == 0 {
-        if crate::music::tags::is_mp4_path(path) {
-            crate::music::tags::probe_mp4_duration(path).unwrap_or(0) as u64
-        } else {
-            0
-        }
+    let duration_ms = if duration_ms == 0 && crate::music::tags::is_mp4_path(path) {
+        u64::from(crate::music::tags::probe_mp4_duration(path).unwrap_or(0)) * 1000
     } else {
-        seconds
+        duration_ms
     };
 
-    if seconds > 0 {
-        Ok(Some((seconds.min(u32::MAX as u64) * 1000) as u32))
-    } else {
-        Ok(None)
-    }
+    Ok((duration_ms > 0).then_some(duration_ms.min(u32::MAX as u64) as u32))
 }
 
 fn process_cue_parse_tasks(
