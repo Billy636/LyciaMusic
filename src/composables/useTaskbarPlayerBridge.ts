@@ -11,6 +11,7 @@ import { usePlayer } from './player';
 import { useLyrics } from './lyrics';
 import { useThemeSettings } from './useThemeSettings';
 import { toggleMainWindowVisibility } from './mainWindowVisibility';
+import { onMainWindowExit } from './mainWindowExit';
 import { isPlayerDetailFullscreen } from './playerDetailFullscreen';
 import { useSettings } from '../features/settings/useSettings';
 import { createTaskbarPlaybackClockTracker } from '../features/taskbarPlayer/lyrics';
@@ -326,7 +327,6 @@ export function useTaskbarPlayerBridge() {
   let checkingVisibility = false;
   let pendingVisibilityCheck = false;
   let lastGeometryFallbackAt = 0;
-  let isMainWindowClosing = false;
   let updateSequence = 0;
   let playbackSyncTimer: ReturnType<typeof setTimeout> | null = null;
   const playbackClockTracker = createTaskbarPlaybackClockTracker();
@@ -599,14 +599,7 @@ export function useTaskbarPlayerBridge() {
 
   onMounted(async () => {
     unlisteners.push(
-      await mainWindow.onCloseRequested(async (event) => {
-        if (settings.value.closeToTray) return;
-        if (isMainWindowClosing) return;
-        isMainWindowClosing = true;
-        event.preventDefault();
-        await destroyTaskbarPlayerWindow();
-        await mainWindow.close();
-      })
+      await onMainWindowExit(() => settings.value.closeToTray, destroyTaskbarPlayerWindow)
     );
 
     unlisteners.push(

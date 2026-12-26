@@ -612,6 +612,7 @@ function createPlayerCore() {
   });
 
   playerQueue = createPlayerQueue({
+    flushPlaySession: () => playerPlayback.flushPlaySession(),
     playSong: (song, options) => playSong(song, options),
     stopPlaybackRuntime: () => playerPlayback.stopPlaybackRuntime(),
     cancelTrackInterval: () => playerPlayback.cancelTrackInterval(),
@@ -975,6 +976,15 @@ function createPlayerCore() {
 
   const lifecycle = {
     init,
+    prepareExit: async () => {
+      playerPlayback.stopPlaybackRuntime();
+      const recorded = playerPlayback.flushPlaySession();
+      try {
+        playerLifecycle.saveBeforeExit();
+      } finally {
+        await recorded;
+      }
+    },
     formatTimeAgo,
   };
 

@@ -289,6 +289,7 @@ export const createPlayerLifecycle = ({
     await bootstrapLibrary();
   });
 
+  let saveBeforeExit = flushPersistedState;
   const init = () => {
     if (lifecycleInitDone) {
       return;
@@ -579,6 +580,7 @@ export const createPlayerLifecycle = ({
       flushPersistedState();
       persistCurrentPlaybackTime();
     };
+    saveBeforeExit = beforeUnloadHandler;
 
     onMounted(async () => {
       const storedVolume = playerStorage.readNumber(playerStorageKeys.volume);
@@ -663,5 +665,6 @@ export const createPlayerLifecycle = ({
 
   return {
     init,
+    saveBeforeExit: () => saveBeforeExit(),
   };
 };

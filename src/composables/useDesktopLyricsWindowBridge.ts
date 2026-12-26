@@ -2,7 +2,7 @@ import { emitTo, listen } from '@tauri-apps/api/event';
 import { PhysicalPosition, PhysicalSize } from '@tauri-apps/api/dpi';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getWebviewDataDirectory } from '../services/storage/dataStorage';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import { onMainWindowExit } from './mainWindowExit';
 import { onMounted, onUnmounted, watch, toRaw } from 'vue';
 import { storeToRefs } from 'pinia';
 
@@ -302,7 +302,6 @@ export function useDesktopLyricsWindowBridge() {
   let nativeWindowOpen = false;
   let lifecycleTask = Promise.resolve();
   let disposed = false;
-  const mainWindow = getCurrentWindow();
   const { showToast } = useToast();
   const {
     showDesktopLyrics,
@@ -590,16 +589,11 @@ export function useDesktopLyricsWindowBridge() {
       desktopLyricsSettings.isLocked = false;
     }
 
-    unlisteners.push(await mainWindow.onCloseRequested(async (event) => {
-      if (settingsStore.settings.closeToTray) return;
-      if (isMainWindowClosing) return;
-
+    unlisteners.push(await onMainWindowExit(() => settingsStore.settings.closeToTray, async () => {
       isMainWindowClosing = true;
-      event.preventDefault();
       stopSyncLoop();
       await lifecycleTask;
       await destroyDesktopLyricsWindow();
-      await mainWindow.close();
     }));
 
     unlisteners.push(await listen(DESKTOP_LYRICS_REQUEST_STATE_EVENT, () => {

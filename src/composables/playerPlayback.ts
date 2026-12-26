@@ -56,8 +56,6 @@ let playRequestId = 0;
 let latestSeekRequestId = 0;
 let playbackAnchorTime = 0;
 let playbackStartOffset = 0;
-let sessionStartTime: number | null = null;
-let accumulatedTime = 0;
 let isSeeking = false;
 
 const getSmtcTitle = (song: Song) => song.title?.trim() || song.name.replace(/\.[^/.]+$/, '');
@@ -285,18 +283,18 @@ export const createPlayerPlayback = ({
     }, 1000);
   };
 
+  let sessionStartTime: number | null = null;
+  let accumulatedTime = 0;
+  const pendingPlays = new Set<Promise<void>>();
+
   const flushPlaySession = () => {
     const song = currentSong.value;
-    if (!song) return;
-
-    let currentSession = 0;
-    if (isPlaying.value && sessionStartTime) {
-      currentSession = (Date.now() - sessionStartTime) / 1000;
-    }
-
+    const currentSession = sessionStartTime === null ? 0 : (Date.now() - sessionStartTime) / 1000;
     const totalDuration = accumulatedTime + currentSession;
-    if (totalDuration >= 10) {
-      playbackApi.recordPlay({
+    accumulatedTime = 0;
+    sessionStartTime = null;
+    if (song && totalDuration >= 10) {
+      const write = playbackApi.recordPlay({
         songPath: song.path,
         listenedMs: Math.floor(totalDuration * 1000),
         durationMs: trackDurationMs(song),
@@ -305,11 +303,11 @@ export const createPlayerPlayback = ({
         album: song.album || '',
         trackNumber: song.track_number,
       })
-        .catch(error => console.warn('record_play failed:', error));
+        .catch(error => console.warn('record_play failed:', error))
+        .finally(() => pendingPlays.delete(write));
+      pendingPlays.add(write);
     }
-
-    accumulatedTime = 0;
-    sessionStartTime = null;
+    return Promise.all(pendingPlays).then(() => {});
   };
 
   const stopAfterPlaybackError = (message: string) => {
@@ -552,7 +550,7 @@ export const createPlayerPlayback = ({
         handlePlaybackFinished({ playbackId: pId });
         return;
       }
-      sessionStartTime = Date.now();
+      if (isPlaying.value) sessionStartTime = Date.now();
       loadLyrics();
       startPlaybackRuntime();
 

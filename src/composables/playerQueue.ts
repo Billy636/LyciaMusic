@@ -21,6 +21,7 @@ interface QueuePlaySongOptions {
 interface CreatePlayerQueueDeps {
   playSong: (song: Song, options?: QueuePlaySongOptions) => void | Promise<void>;
   stopPlaybackRuntime: () => void;
+  flushPlaySession?: () => Promise<void>;
   cancelTrackInterval?: () => void;
   showToast: (message: string, type: 'success' | 'info' | 'error') => void;
 }
@@ -28,6 +29,7 @@ interface CreatePlayerQueueDeps {
 export const createPlayerQueue = ({
   playSong,
   stopPlaybackRuntime,
+  flushPlaySession,
   cancelTrackInterval,
   showToast,
 }: CreatePlayerQueueDeps) => {
@@ -199,6 +201,7 @@ export const createPlayerQueue = ({
   };
 
   const clearQueue = async () => {
+    const recorded = flushPlaySession?.();
     cancelTrackInterval?.();
     playQueuePaths.value = [];
     tempQueuePaths.value = [];
@@ -211,6 +214,7 @@ export const createPlayerQueue = ({
 
     stopPlaybackRuntime();
     currentSong.value = null;
+    await recorded;
   };
 
   const removeSongFromQueue = (song: Song) => {
