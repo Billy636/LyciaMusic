@@ -1,7 +1,6 @@
 use crate::player::device::{default_output_device_name, emit_output_status};
 use crate::player::loudness::{VolumeNormalizer, VolumeNormalizerHandle};
-use crate::player::output::shared::progress_seconds_from_samples;
-use crate::player::output::shared::{restore_current_playback, SharedOutputBackend};
+use crate::player::output::shared::{progress_seconds_from_samples, SharedOutputBackend};
 #[cfg(target_os = "windows")]
 use crate::player::output::wasapi_exclusive::{ExclusivePlayRequest, WasapiExclusivePlayback};
 use crate::player::output::OutputBackend;
@@ -233,7 +232,7 @@ fn restore_preferred_output(
     active_output_mode: &mut AudioOutputMode,
     fallback_reason: &mut Option<String>,
     requested_output_mode: AudioOutputMode,
-    current_path: &str,
+    current_source: Option<&AudioSource>,
     current_volume: f32,
     is_playing_flag: bool,
     progress: &Arc<SharedProgress>,
@@ -245,15 +244,14 @@ fn restore_preferred_output(
     total_duration: Option<Duration>,
 ) -> Result<(), String> {
     *current_normalizer_handle = None;
-    *output = SharedOutputBackend::open(host, selected_device_name.as_deref()).ok();
-    *active_device_name = output
-        .as_ref()
-        .map(|output| output.active_device_name().to_string());
+    *output = None;
 
     #[cfg(target_os = "windows")]
-    if requested_output_mode == AudioOutputMode::WasapiExclusive && !current_path.is_empty() {
+    if let (AudioOutputMode::WasapiExclusive, Some(AudioSource::LocalFile(path))) =
+        (requested_output_mode, current_source)
+    {
         match start_exclusive_playback(
-            current_path.to_string(),
+            path.clone(),
             selected_device_name.clone(),
             current_volume,
             is_playing_flag,
@@ -292,10 +290,13 @@ fn restore_preferred_output(
         };
     }
 
-    restore_current_playback(
+    restore_shared_output(
+        selected_device_name,
         output,
+        host,
         current_sink,
-        current_path,
+        active_device_name,
+        current_source,
         is_playing_flag,
         progress,
         volume_balance_gain,
@@ -313,7 +314,7 @@ fn restore_shared_output(
     host: &cpal::Host,
     current_sink: &mut Option<Sink>,
     active_device_name: &mut Option<String>,
-    current_path: &str,
+    current_source: Option<&AudioSource>,
     is_playing_flag: bool,
     progress: &Arc<SharedProgress>,
     volume_balance_gain: f32,
@@ -327,18 +328,23 @@ fn restore_shared_output(
     *active_device_name = output
         .as_ref()
         .map(|output| output.active_device_name().to_string());
-    restore_current_playback(
+    *current_normalizer_handle = None;
+    let Some(source) = current_source.filter(|_| output.is_some()) else {
+        return Ok(());
+    };
+    append_audio_source(
+        source,
         output,
         current_sink,
-        current_path,
-        is_playing_flag,
         progress,
+        Some(progress_duration(progress)),
         volume_balance_gain,
         current_normalizer_handle,
         equalizer_handle,
         user_volume,
         cue_start_offset,
         total_duration,
+        is_playing_flag,
     )
 }
 
@@ -397,6 +403,9 @@ fn initialize_media_controls(app: &AppHandle) -> Arc<Mutex<Option<MediaControls>
 }
 
 const REMOTE_STREAM_CHUNK_BYTES: u64 = 1024 * 1024;
+
+trait AudioReader: Read + Seek + Send + Sync {}
+impl<T: Read + Seek + Send + Sync> AudioReader for T {}
 
 struct RemoteRangeReader {
     client: reqwest::blocking::Client,
@@ -647,42 +656,57 @@ fn handle_play(
         None
     };
 
-    match source {
-        AudioSource::LocalFile(path) => {
-            let file = File::open(path).map_err(|error| format!("无法打开音频文件：{error}"))?;
-            append_decoded_source(
-                file,
-                output,
-                current_sink,
-                progress,
-                start_offset,
-                volume_balance_gain,
-                current_normalizer_handle,
-                equalizer_handle,
-                user_volume,
-                cue_start_offset,
-                total_duration,
-                true,
-            )
-        }
-        AudioSource::RemoteWebDav(stream) => {
-            let reader = RemoteRangeReader::new(stream)?;
-            append_decoded_source(
-                reader,
-                output,
-                current_sink,
-                progress,
-                start_offset,
-                volume_balance_gain,
-                current_normalizer_handle,
-                equalizer_handle,
-                user_volume,
-                cue_start_offset,
-                total_duration,
-                true,
-            )
-        }
-    }
+    append_audio_source(
+        &source,
+        output,
+        current_sink,
+        progress,
+        start_offset,
+        volume_balance_gain,
+        current_normalizer_handle,
+        equalizer_handle,
+        user_volume,
+        cue_start_offset,
+        total_duration,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn append_audio_source(
+    source: &AudioSource,
+    output: &Option<SharedOutputBackend>,
+    current_sink: &mut Option<Sink>,
+    progress: &Arc<SharedProgress>,
+    start_offset: Option<Duration>,
+    volume_balance_gain: f32,
+    current_normalizer_handle: &mut Option<VolumeNormalizerHandle>,
+    equalizer_handle: Arc<crate::player::equalizer::EqualizerHandle>,
+    user_volume: Arc<AtomicU32>,
+    cue_start_offset: Duration,
+    total_duration: Option<Duration>,
+    is_playing: bool,
+) -> Result<(), String> {
+    let reader: Box<dyn AudioReader> = match source {
+        AudioSource::LocalFile(path) => Box::new(
+            File::open(path).map_err(|error| format!("无法打开音频文件：{error}"))?,
+        ),
+        AudioSource::RemoteWebDav(stream) => Box::new(RemoteRangeReader::new(stream.clone())?),
+    };
+    append_decoded_source(
+        reader,
+        output,
+        current_sink,
+        progress,
+        start_offset,
+        volume_balance_gain,
+        current_normalizer_handle,
+        equalizer_handle,
+        user_volume,
+        cue_start_offset,
+        total_duration,
+        is_playing,
+    )
 }
 
 fn handle_seek(
@@ -721,51 +745,20 @@ fn handle_seek(
             None
         };
 
-        match source {
-            AudioSource::LocalFile(path) => {
-                let file =
-                    File::open(path).map_err(|error| format!("无法打开音频文件：{error}"))?;
-                append_decoded_source(
-                    file,
-                    output,
-                    current_sink,
-                    progress,
-                    Some(jump_target),
-                    volume_balance_gain,
-                    current_normalizer_handle,
-                    equalizer_handle,
-                    user_volume,
-                    cue_start_offset,
-                    total_duration,
-                    is_playing,
-                )?;
-            }
-            AudioSource::RemoteWebDav(stream) => {
-                let reader = RemoteRangeReader::new(stream.clone())?;
-                append_decoded_source(
-                    reader,
-                    output,
-                    current_sink,
-                    progress,
-                    Some(jump_target),
-                    volume_balance_gain,
-                    current_normalizer_handle,
-                    equalizer_handle,
-                    user_volume,
-                    cue_start_offset,
-                    total_duration,
-                    is_playing,
-                )?;
-            }
-        }
-
-        if let Some(new_sink) = current_sink {
-            if is_playing {
-                new_sink.play();
-            } else {
-                new_sink.pause();
-            }
-        }
+        append_audio_source(
+            source,
+            output,
+            current_sink,
+            progress,
+            Some(jump_target),
+            volume_balance_gain,
+            current_normalizer_handle,
+            equalizer_handle,
+            user_volume,
+            cue_start_offset,
+            total_duration,
+            is_playing,
+        )?;
     }
 
     let _ = app.emit(
@@ -1187,7 +1180,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                             &mut active_output_mode,
                             &mut fallback_reason,
                             requested_output_mode,
-                            &current_path,
+                            current_source.as_ref(),
                             current_volume * playback_fade.gain,
                             is_playing_flag,
                             &thread_progress,
@@ -1255,7 +1248,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                             &mut active_output_mode,
                             &mut fallback_reason,
                             requested_output_mode,
-                            &current_path,
+                            current_source.as_ref(),
                             current_volume * playback_fade.gain,
                             is_playing_flag,
                             &thread_progress,
@@ -1353,7 +1346,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                                     &host,
                                     &mut current_sink,
                                     &mut active_device_name,
-                                    &current_path,
+                                    current_source.as_ref(),
                                     is_playing_flag,
                                     &thread_progress,
                                     current_volume_balance_gain,
@@ -1463,7 +1456,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                             &mut active_output_mode,
                             &mut fallback_reason,
                             requested_output_mode,
-                            &current_path,
+                            current_source.as_ref(),
                             current_volume * playback_fade.gain,
                             is_playing_flag,
                             &thread_progress,
