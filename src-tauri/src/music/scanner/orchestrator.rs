@@ -5,7 +5,9 @@ use super::super::utils::{
 use super::diff::{collect_scan_diff_with_rules, load_db_snapshot_for_folder, DbSongSnapshot};
 use super::parser::{album_group_key, enrich_album_groups, parse_audio_files_internal};
 use super::progress::ScanProgressReporter;
-use super::repository::{apply_artist_credit_edit, apply_scan_changes};
+use super::repository::{
+    apply_artist_credit_edit, apply_scan_changes, load_cue_stamps, save_cue_stamps,
+};
 use super::{
     normalize_artist_names, resolve_song_artist_names, ScanOptions, LOCAL_METADATA_WRITE_LOCK,
 };
@@ -131,12 +133,20 @@ fn scan_single_directory_with_mode(
         ));
     }
 
-    let (db_snapshot, rules) = {
+    let (db_snapshot, rules, cue_stamps) = {
         let conn = db_conn.lock().map_err(|error| error.to_string())?;
-        (
-            load_db_snapshot_for_folder(&conn, &normalized_folder)?,
-            load_local_rules(&conn, &normalized_folder)?,
-        )
+        let snapshot = load_db_snapshot_for_folder(&conn, &normalized_folder)?;
+        let rules = load_local_rules(&conn, &normalized_folder)?;
+        let stamps = if rules.settings.read_cue
+            && snapshot
+                .values()
+                .any(|item| item.song.cue_source_path.is_some())
+        {
+            load_cue_stamps(&conn, &normalized_folder)?
+        } else {
+            HashMap::new()
+        };
+        (snapshot, rules, stamps)
     };
 
     let mut scan_diff = match collect_scan_diff_with_rules(
@@ -145,6 +155,7 @@ fn scan_single_directory_with_mode(
         reporter.as_ref(),
         options,
         &rules,
+        &cue_stamps,
     ) {
         Ok(diff) => diff,
         Err(error) => return retain_existing(error),
@@ -223,6 +234,7 @@ fn scan_single_directory_with_mode(
             &scan_diff.to_delete,
             reporter.as_ref(),
         )?;
+        save_cue_stamps(&mut conn, &scan_diff.cue_stamps)?;
     }
 
     if !scan_diff.to_add.is_empty()

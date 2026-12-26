@@ -101,6 +101,23 @@ fn is_descendant_path(song_path: &str, folder_path: &str) -> bool {
         )
 }
 
+// Compare every registered ancestor, including overlapping roots, without
+// rebuilding both strings for every (folder, song) pair.
+fn library_path_key(path: &str) -> String {
+    let path = path.trim_end_matches(['/', '\\']).replace('\\', "/");
+    if cfg!(any(windows, target_os = "macos")) {
+        path.to_lowercase()
+    } else {
+        path
+    }
+}
+
+fn ancestor_keys(key: &str) -> impl Iterator<Item = &str> {
+    key.match_indices('/')
+        .map(|(index, _)| &key[..index])
+        .chain(std::iter::once(key))
+}
+
 fn remove_library_folder_from_conn(
     conn: &mut rusqlite::Connection,
     folder_path: &str,
@@ -189,14 +206,16 @@ fn remove_library_folder_from_conn(
 
 fn cleanup_orphaned_local_songs(conn: &rusqlite::Connection) -> Result<Vec<String>, String> {
     let retained = crate::playlist_import::retained_paths(conn)?;
-    let folder_roots: Vec<String> = {
+    let folder_roots: HashSet<String> = {
         let mut stmt = conn
             .prepare("SELECT path FROM library_folders")
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |row| row.get::<_, String>(0))
             .map_err(|e| e.to_string())?;
-        rows.filter_map(Result::ok).collect()
+        rows.map(|row| row.map(|path| library_path_key(&path)))
+            .collect::<Result<_, _>>()
+            .map_err(|error| error.to_string())?
     };
 
     let local_song_paths: Vec<String> = {
@@ -206,15 +225,15 @@ fn cleanup_orphaned_local_songs(conn: &rusqlite::Connection) -> Result<Vec<Strin
         let rows = stmt
             .query_map([], |row| row.get::<_, String>(0))
             .map_err(|e| e.to_string())?;
-        rows.filter_map(Result::ok).collect()
+        rows.collect::<Result<_, _>>()
+            .map_err(|error| error.to_string())?
     };
 
     let delete_paths = local_song_paths
         .into_iter()
         .filter(|path| {
-            !retained.contains(&normalize_path(path)) && !folder_roots
-                .iter()
-                .any(|root| is_descendant_path(path, root))
+            !ancestor_keys(&library_path_key(path)).any(|root| folder_roots.contains(root))
+                && (retained.is_empty() || !retained.contains(&normalize_path(path)))
         })
         .collect::<Vec<_>>();
 
@@ -761,24 +780,33 @@ pub async fn get_library_folders(
         let paths: Vec<String> = stmt
             .query_map([], |row| row.get(0))
             .map_err(|e| e.to_string())?
-            .filter_map(|r| r.ok())
-            .collect();
-
-        let mut song_stmt = conn
-            .prepare("SELECT path FROM songs")
+            .collect::<Result<_, _>>()
             .map_err(|e| e.to_string())?;
-        let song_paths: Vec<String> = song_stmt
-            .query_map([], |row| row.get(0))
-            .map_err(|e| e.to_string())?
-            .filter_map(|r| r.ok())
+        drop(stmt);
+
+        let mut counts: HashMap<_, usize> = paths
+            .iter()
+            .map(|path| (library_path_key(path), 0))
             .collect();
+        if !counts.is_empty() {
+            let mut song_stmt = conn
+                .prepare("SELECT path FROM songs")
+                .map_err(|e| e.to_string())?;
+            let mut rows = song_stmt.query([]).map_err(|e| e.to_string())?;
+            while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+                let path: String = row.get(0).map_err(|e| e.to_string())?;
+                for key in ancestor_keys(&library_path_key(&path)) {
+                    if let Some(count) = counts.get_mut(key) {
+                        *count += 1;
+                    }
+                }
+            }
+        }
+        drop(conn);
 
         let mut folders = Vec::with_capacity(paths.len());
         for folder_path in paths {
-            let count = song_paths
-                .iter()
-                .filter(|song_path| is_descendant_path(song_path, &folder_path))
-                .count();
+            let count = counts[&library_path_key(&folder_path)];
 
             // 检测文件夹是否可访问（如 BitLocker 锁定、盘符断开）
             let folder_path_obj = std::path::Path::new(&folder_path);

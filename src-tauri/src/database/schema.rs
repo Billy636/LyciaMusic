@@ -68,6 +68,15 @@ pub(crate) fn ensure_base_schema(conn: &Connection) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
 
     conn.execute(
+        "CREATE TABLE IF NOT EXISTS cue_scan_cache (
+            song_id INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE,
+            stamp TEXT NOT NULL
+        )",
+        [],
+    )
+    .map_err(|e| e.to_string())?;
+
+    conn.execute(
         "CREATE TABLE IF NOT EXISTS remote_sources (
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,

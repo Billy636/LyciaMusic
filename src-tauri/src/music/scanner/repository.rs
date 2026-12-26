@@ -9,6 +9,49 @@ use std::collections::HashMap;
 
 const FIRST_LARGE_IMPORT_BATCH_SIZE: usize = 900;
 
+pub(super) fn load_cue_stamps(
+    conn: &rusqlite::Connection,
+    folder: &str,
+) -> Result<HashMap<String, String>, String> {
+    let (forward, backward) = crate::music::utils::descendant_like_patterns(folder);
+    let mut stmt = conn
+        .prepare(
+            "SELECT s.path, c.stamp FROM cue_scan_cache c JOIN songs s ON s.id = c.song_id
+         WHERE s.path LIKE ?1 ESCAPE '^' OR s.path LIKE ?2 ESCAPE '^'",
+        )
+        .map_err(|error| error.to_string())?;
+    let rows = stmt
+        .query_map(params![forward, backward], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .map_err(|error| error.to_string())?;
+    rows.collect::<Result<_, _>>()
+        .map_err(|error| error.to_string())
+}
+
+pub(super) fn save_cue_stamps(
+    conn: &mut rusqlite::Connection,
+    stamps: &HashMap<String, String>,
+) -> Result<(), String> {
+    if stamps.is_empty() {
+        return Ok(());
+    }
+    let tx = conn.transaction().map_err(|error| error.to_string())?;
+    {
+        let mut stmt = tx
+            .prepare(
+                "INSERT OR REPLACE INTO cue_scan_cache(song_id, stamp)
+             SELECT id, ?2 FROM songs WHERE path = ?1",
+            )
+            .map_err(|error| error.to_string())?;
+        for (path, stamp) in stamps {
+            stmt.execute(params![path, stamp])
+                .map_err(|error| error.to_string())?;
+        }
+    }
+    tx.commit().map_err(|error| error.to_string())
+}
+
 pub(super) fn scan_change_chunk_size(existing_song_count: i64, to_add_count: usize) -> usize {
     if existing_song_count == 0 && to_add_count >= 500 {
         FIRST_LARGE_IMPORT_BATCH_SIZE
