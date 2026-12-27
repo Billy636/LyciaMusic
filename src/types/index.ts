@@ -1,5 +1,5 @@
 import type { SongCardSettings } from '../features/songNotification/settings';
-import type { TaskbarContentMode, TaskbarCoverShape, TaskbarLyricEffect } from '../features/taskbarPlayer/shared';
+import type { TaskbarBackgroundMode, TaskbarContentMode, TaskbarCoverShape, TaskbarFrameShape, TaskbarFreePosition, TaskbarLyricEffect } from '../features/taskbarPlayer/shared';
 import type { PlaylistImportData } from '../features/playlistImport/types';
 
 export interface SongCore {
@@ -577,11 +577,20 @@ export interface AppSettings {
   showTaskbarPlayer: boolean;
   showTaskbarPlayerIcon: boolean;
   taskbarBackgroundOpacity: number;
+  taskbarAutoHideBackground: boolean;
+  taskbarBackgroundHideDelaySecs: number;
+  taskbarBackgroundMode: TaskbarBackgroundMode;
+  taskbarBackgroundColor: string;
+  taskbarFrameShape: TaskbarFrameShape;
+  /** 铃动窗是否置顶；关闭后可被其他窗口覆盖。 */
+  taskbarAlwaysOnTop: boolean;
   taskbarWindowWidth: number;
   taskbarTextColor: string;
-  /** Deprecated compatibility field; position locking uses taskbarPositionLocked. */
+  /** Deprecated compatibility field. The taskbar player is always draggable. */
   taskbarPlayerCanDrag: boolean;
+  /** Persisted docking state, retained under the original key for compatibility. */
   taskbarPositionLocked: boolean;
+  taskbarFreePosition: TaskbarFreePosition | null;
   taskbarContentMode: TaskbarContentMode;
   taskbarLyricEffect: TaskbarLyricEffect;
   taskbarLyricHighlightColor: string | null;

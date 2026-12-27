@@ -324,7 +324,7 @@ const goBack = () => { router.back(); };
             ? 'text-brand dark:text-brand-ink'
             : 'text-gray-900 dark:text-gray-100 hover:text-black dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5'"
           @click.stop="toggleTaskbarPlayer"
-          title="任务栏播控"
+          title="铃动窗"
         >
           <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <!-- 右下角带缺口的外侧大矩形 -->

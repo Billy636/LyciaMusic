@@ -9,6 +9,8 @@ pub(crate) mod ring_buffer;
 mod runtime;
 mod spectrum;
 mod types;
+#[cfg(windows)]
+pub(crate) use types::PlayerState;
 
 pub(crate) use commands::notify_audio_paths_relocated;
 pub use commands::{

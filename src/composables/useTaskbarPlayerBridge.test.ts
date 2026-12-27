@@ -28,6 +28,8 @@ const mocks = vi.hoisted(() => {
     currentSong: ref<Song | null>(null),
     currentTime: ref(0),
     isPlaying: ref(false),
+    volume: ref(80),
+    playQueuePaths: ref<string[]>([]),
     isDarkTheme: ref(true),
     parsedLyrics: ref<LyricLine[]>([]),
     lyricsStatus: ref<LyricsStatus>('idle'),
@@ -107,6 +109,8 @@ vi.mock('./player', () => ({
     currentSong: mocks.currentSong,
     currentTime: mocks.currentTime,
     isPlaying: mocks.isPlaying,
+    volume: mocks.volume,
+    playQueuePaths: mocks.playQueuePaths,
     togglePlay: vi.fn(),
     prevSong: vi.fn(),
     nextSong: vi.fn(),
@@ -235,7 +239,7 @@ describe('taskbar player lyrics bridge', () => {
 
     expect(mocks.emitTo).toHaveBeenCalledExactlyOnceWith(
       TASKBAR_PLAYER_WINDOW_LABEL, TASKBAR_PLAYER_PLAYBACK_EVENT, {
-        songPath: 'first.mp3', playbackTime: 12.2, syncedAt: 1_000_100,
+        songPath: 'first.mp3', playbackTime: 12.2, syncedAt: 1_000_100, volume: 80,
         isPlaying: true, audioDelay: 0.25,
       },
     );

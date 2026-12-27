@@ -31,7 +31,7 @@ export const PERSONALIZATION_PAGE_LABELS = {
   footer: '播放底栏',
   desktopLyrics: '桌面歌词',
   songCard: '切歌卡片',
-  taskbarPlayer: '任务栏播控',
+  taskbarPlayer: '铃动窗',
 } satisfies Record<PersonalizationPage, string>;
 
 export const TOOLBOX_PAGE_LABELS = {

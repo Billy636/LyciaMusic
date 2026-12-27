@@ -27,7 +27,7 @@ export const shortcutActionLabels: Record<ShortcutActionId, string> = {
   nextSong: '下一首',
   volumeUp: '音量加',
   volumeDown: '音量减',
-  toggleTaskbarPlayer: '任务栏播控',
+  toggleTaskbarPlayer: '铃动窗',
   toggleFavorite: '喜欢歌曲',
   addSongHighlight: '添加/更新高潮点',
   playSongHighlight: '跳到主高潮并播放',

@@ -403,7 +403,7 @@ fn map_library_song_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<LibrarySong
 
 const LIBRARY_SONG_BATCH_MAX_SIZE: usize = 512;
 
-fn load_library_songs_by_paths(
+pub(crate) fn load_library_songs_by_paths(
     conn: &rusqlite::Connection,
     paths: &[String],
 ) -> Result<Vec<LibrarySong>, String> {

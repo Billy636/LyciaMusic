@@ -3,12 +3,21 @@ import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import {
   TASKBAR_PLAYER_DEFAULT_BACKGROUND_OPACITY,
+  TASKBAR_BACKGROUND_HIDE_DELAY,
+  normalizeTaskbarHideDelay,
+  TASKBAR_PLAYER_MAX_WIDTH,
   normalizeTaskbarWidth,
   normalizeTaskbarTextColor,
+  normalizeTaskbarBackgroundMode,
+  normalizeTaskbarBackgroundColor,
+  normalizeTaskbarFrameShape,
+  coerceCoverShapeForFrame,
+  TASKBAR_PLAYER_DEFAULT_BACKGROUND_COLOR,
   normalizeTaskbarContentMode,
   normalizeTaskbarLyricEffect,
   normalizeTaskbarLyricHighlightColor,
   normalizeTaskbarCoverShape,
+  normalizeTaskbarFreePosition,
   normalizeTaskbarLeftOffset,
 } from '../taskbarPlayer/shared';
 
@@ -182,15 +191,23 @@ export const defaultAppSettings: AppSettings = {
   showTaskbarPlayer: false,
   showTaskbarPlayerIcon: true,
   taskbarBackgroundOpacity: TASKBAR_PLAYER_DEFAULT_BACKGROUND_OPACITY,
+  taskbarAutoHideBackground: false,
+  taskbarBackgroundHideDelaySecs: TASKBAR_BACKGROUND_HIDE_DELAY.default,
+  taskbarBackgroundMode: 'live' as const,
+  taskbarBackgroundColor: TASKBAR_PLAYER_DEFAULT_BACKGROUND_COLOR,
+  taskbarFrameShape: 'rounded' as const,
+  taskbarAlwaysOnTop: true,
   taskbarWindowWidth: 280,
   taskbarTextColor: '#ffffff',
   taskbarPlayerCanDrag: false,
-  taskbarPositionLocked: false,
+  // 沿用旧设置键记录是否停靠在任务栏，不限制拖动。
+  taskbarPositionLocked: true,
+  taskbarFreePosition: null,
   taskbarContentMode: 'adaptive',
   taskbarLyricEffect: 'karaoke',
   taskbarLyricHighlightColor: null,
   taskbarTranslationKaraoke: true,
-  taskbarCoverShape: 'square',
+  taskbarCoverShape: 'rounded' as const,
   taskbarCoverRotate: false,
   taskbarLeftOffset: null,
   gpuAcceleration: true,
@@ -360,6 +377,12 @@ export const mergeAppSettings = (
     ...rest
   } = patch;
 
+  const mergedFrameShape = normalizeTaskbarFrameShape(patch.taskbarFrameShape ?? base.taskbarFrameShape);
+  const mergedCoverShape = coerceCoverShapeForFrame(
+    normalizeTaskbarCoverShape(patch.taskbarCoverShape ?? base.taskbarCoverShape),
+    mergedFrameShape,
+  );
+
   return {
     // Ignore removed legacy fields that may still exist in persisted settings.
     ...base,
@@ -385,14 +408,29 @@ export const mergeAppSettings = (
     taskbarBackgroundOpacity: typeof (patch.taskbarBackgroundOpacity ?? base.taskbarBackgroundOpacity) === 'number'
       && Number.isFinite(patch.taskbarBackgroundOpacity ?? base.taskbarBackgroundOpacity)
       ? Math.min(100, Math.max(0, Math.round(patch.taskbarBackgroundOpacity ?? base.taskbarBackgroundOpacity))) : TASKBAR_PLAYER_DEFAULT_BACKGROUND_OPACITY,
-    taskbarWindowWidth: normalizeTaskbarWidth(patch.taskbarWindowWidth ?? base.taskbarWindowWidth),
+    taskbarAutoHideBackground: (patch.taskbarAutoHideBackground ?? base.taskbarAutoHideBackground) === true,
+    taskbarBackgroundHideDelaySecs: normalizeTaskbarHideDelay(
+      patch.taskbarBackgroundHideDelaySecs ?? base.taskbarBackgroundHideDelaySecs,
+    ),
+    taskbarBackgroundMode: normalizeTaskbarBackgroundMode(
+      patch.taskbarBackgroundMode ?? base.taskbarBackgroundMode,
+    ),
+    taskbarBackgroundColor: normalizeTaskbarBackgroundColor(
+      patch.taskbarBackgroundColor ?? base.taskbarBackgroundColor,
+    ),
+    taskbarFrameShape: mergedFrameShape,
+    taskbarAlwaysOnTop: typeof (patch.taskbarAlwaysOnTop ?? base.taskbarAlwaysOnTop) === 'boolean'
+      ? (patch.taskbarAlwaysOnTop ?? base.taskbarAlwaysOnTop) : true,
+    taskbarWindowWidth: normalizeTaskbarWidth(patch.taskbarWindowWidth ?? base.taskbarWindowWidth, TASKBAR_PLAYER_MAX_WIDTH),
     taskbarTextColor: normalizeTaskbarTextColor(patch.taskbarTextColor ?? base.taskbarTextColor),
     taskbarPlayerCanDrag: typeof (patch.taskbarPlayerCanDrag ?? base.taskbarPlayerCanDrag) === 'boolean'
       ? (patch.taskbarPlayerCanDrag ?? base.taskbarPlayerCanDrag) : false,
-    // The legacy can-drag flag was not used by the drag handle. Only an explicit
-    // position lock should hide it; existing settings must remain draggable.
+    // Keep the historical key to restore the last drop mode across upgrades.
     taskbarPositionLocked: typeof (patch.taskbarPositionLocked ?? base.taskbarPositionLocked) === 'boolean'
-      ? (patch.taskbarPositionLocked ?? base.taskbarPositionLocked) : false,
+      ? (patch.taskbarPositionLocked ?? base.taskbarPositionLocked) : true,
+    taskbarFreePosition: normalizeTaskbarFreePosition(
+      patch.taskbarFreePosition === undefined ? base.taskbarFreePosition : patch.taskbarFreePosition,
+    ),
     taskbarContentMode: normalizeTaskbarContentMode(patch.taskbarContentMode ?? base.taskbarContentMode),
     taskbarLyricEffect: normalizeTaskbarLyricEffect(patch.taskbarLyricEffect ?? base.taskbarLyricEffect),
     taskbarLyricHighlightColor: normalizeTaskbarLyricHighlightColor(
@@ -400,7 +438,7 @@ export const mergeAppSettings = (
     ),
     taskbarTranslationKaraoke: typeof (patch.taskbarTranslationKaraoke ?? base.taskbarTranslationKaraoke) === 'boolean'
       ? (patch.taskbarTranslationKaraoke ?? base.taskbarTranslationKaraoke) : true,
-    taskbarCoverShape: normalizeTaskbarCoverShape(patch.taskbarCoverShape ?? base.taskbarCoverShape),
+    taskbarCoverShape: mergedCoverShape,
     taskbarCoverRotate: typeof (patch.taskbarCoverRotate ?? base.taskbarCoverRotate) === 'boolean'
       ? (patch.taskbarCoverRotate ?? base.taskbarCoverRotate) : false,
     taskbarLeftOffset: (patch.taskbarLeftOffset ?? base.taskbarLeftOffset) == null

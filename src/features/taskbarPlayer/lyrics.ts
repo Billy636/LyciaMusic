@@ -7,6 +7,32 @@ interface TaskbarPlaybackClockPayload {
   isPlaying: boolean;
 }
 
+// Selection and interludes only change at cue boundaries. Keep the continuously
+// changing playback clock out of the full-document selectors between boundaries.
+export function createTaskbarCueClock(lines: LyricLine[]) {
+  const times = new Set<number>([0]);
+  for (const line of lines) {
+    if (Number.isFinite(line.time)) times.add(line.time);
+    if (Number.isFinite(line.endTime)) times.add(line.endTime);
+    let lastWordEnd = -Infinity;
+    for (const word of line.words ?? []) {
+      if (Number.isFinite(word.end)) lastWordEnd = Math.max(lastWordEnd, word.end);
+    }
+    if (Number.isFinite(lastWordEnd)) times.add(lastWordEnd);
+  }
+  const sorted = [...times].sort((a, b) => a - b);
+  return (time: number) => {
+    let lo = 0;
+    let hi = sorted.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (sorted[mid] <= time) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo ? sorted[lo - 1] : sorted[0] - 1;
+  };
+}
+
 /** Select a single foreground line without changing the shared lyric document. */
 export function resolveTaskbarLyricLine(lines: LyricLine[], time: number): LyricLine | null {
   const line = lines[findDisplayLyricIndex(lines, time, true)];

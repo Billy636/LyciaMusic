@@ -12,6 +12,7 @@ const props = withDefaults(defineProps<{
   min: number;
   max: number;
   sliderId?: string;
+  resetTitle?: string;
   buttonStep?: number;
   step?: number;
   factor?: number;
@@ -110,8 +111,8 @@ function reset() {
         :disabled="disabled" @change="onNumberChange" @keydown.enter.prevent="onNumberChange" />
       <span v-if="unit" class="snc-unit" aria-hidden="true">{{ unit }}</span>
     </label>
-    <button type="button" class="snc-reset" :disabled="disabled || isDefault" :title="`恢复默认：${formatDisplay(defaultValue * factor)}${unit}`"
-      :aria-label="`恢复默认${label}`" @click="reset"><RotateCcw :size="15" /></button>
+    <button type="button" class="snc-reset" :disabled="disabled || isDefault" :title="resetTitle ?? `恢复默认：${formatDisplay(defaultValue * factor)}${unit}`"
+      :aria-label="resetTitle ?? `恢复默认${label}`" @click="reset"><RotateCcw :size="15" /></button>
   </div>
 </template>
 

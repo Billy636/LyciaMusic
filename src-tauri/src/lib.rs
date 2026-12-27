@@ -17,6 +17,7 @@ mod remote;
 mod statistics;
 mod system_fonts;
 mod taskbar;
+mod native_taskbar;
 mod toolbox;
 mod window_boundary;
 mod window_fullscreen;
@@ -79,8 +80,9 @@ use statistics::{
 };
 use system_fonts::get_system_fonts;
 use taskbar::{
-    cancel_taskbar_player_drag, drag_taskbar_player, get_taskbar_tray_geometry,
-    install_taskbar_zorder_guard, refresh_taskbar_window_topmost, setup_taskbar_window,
+    cancel_taskbar_player_drag, drag_taskbar_player_free,
+    get_taskbar_tray_geometry,
+    install_taskbar_zorder_guard, refresh_taskbar_window_topmost, create_taskbar_window,
     uninstall_taskbar_zorder_guard,
 };
 use tauri::Manager;
@@ -300,9 +302,10 @@ pub fn run() {
             get_system_fonts,
             import_lyrics_font,
             read_lyrics_font_data_url,
-            setup_taskbar_window,
+            create_taskbar_window,
+            native_taskbar::native_taskbar,
             get_taskbar_tray_geometry,
-            drag_taskbar_player,
+            drag_taskbar_player_free,
             cancel_taskbar_player_drag,
             install_taskbar_zorder_guard,
             refresh_taskbar_window_topmost,
