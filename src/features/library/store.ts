@@ -428,6 +428,8 @@ export const useLibraryStore = defineStore('library', () => {
   const libraryFolders = ref<LibraryFolder[]>([]);
   const libraryHierarchy = ref<FolderNode[]>([]);
   const libraryScanProgress = ref<LibraryScanProgress | null>(null);
+  // Native progress can finish before the final path snapshot reaches the UI.
+  const syncingSongPaths = ref(false);
   const libraryScanSession = ref<LibraryScanSession | null>(null);
   const lastLibraryScanError = ref<string | null>(null);
   const watchedFolders = ref<string[]>([]);
@@ -645,6 +647,7 @@ export const useLibraryStore = defineStore('library', () => {
     librarySongs: canonicalSongs,
     folderTree: libraryHierarchy,
     libraryScanProgress,
+    syncingSongPaths,
     libraryScanSession,
     lastLibraryScanError,
     watchedFolders,

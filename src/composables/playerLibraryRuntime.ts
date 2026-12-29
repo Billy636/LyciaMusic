@@ -231,6 +231,7 @@ export const createPlayerLibraryRuntime = ({
     cancelScheduledLibraryRefresh();
 
     const session = startLibraryScanSession(resolvedOptions);
+    libraryStore.syncingSongPaths = true;
     beginLibraryScanProgress(session);
     libraryStore.setLastLibraryScanError(null);
     const scanStartLibraryDataVersion = libraryStore.libraryDataVersion;
@@ -261,6 +262,8 @@ export const createPlayerLibraryRuntime = ({
           scanEntries = Array.isArray(result) ? result : result.paths;
           if (!Array.isArray(result)) scanFailure = describeFailures(result);
         }
+        // Drain any last batch before installing the authoritative snapshot.
+        flushBufferedLibraryScanBatch();
         paths = scanEntries
           .map(entry => typeof entry === 'string' ? entry : entry.path)
           .filter(Boolean);
@@ -275,7 +278,11 @@ export const createPlayerLibraryRuntime = ({
         }
         if (libraryStore.libraryDataVersion !== scanStartLibraryDataVersion) {
           clearLibraryPathCaches();
+        } else if (resolvedOptions.trigger !== 'bootstrap') {
+          // A manual refresh must re-read ordering even if membership is unchanged.
+          clearLibraryAllSongPathCache();
         }
+        libraryStore.syncingSongPaths = false;
         await Promise.all([
           fetchLibraryFolders(),
           fetchFolderTree(),
@@ -306,6 +313,7 @@ export const createPlayerLibraryRuntime = ({
         }
         if (resolvedOptions.trigger !== 'bootstrap') throw error;
       } finally {
+        libraryStore.syncingSongPaths = false;
         libraryRefreshPromise = null;
       }
     })();
