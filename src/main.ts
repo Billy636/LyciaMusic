@@ -49,7 +49,7 @@ const showFatalError = (title: string, error: unknown) => {
   console.error(title, error)
 
   try {
-    localStorage.setItem('lycia_last_fatal_error', `${title}\n\n${message}`)
+    localStorage.setItem('lycia_last_fatal_error', `[${currentWindowLabel}] ${title}\n\n${message}`)
   } catch {
     // Ignore storage failures. The visible fallback is the important part.
   }
