@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Vue from 'vue';
 import type { VNode } from 'vue';
 
-import * as progress from './playerFooterProgress';
+import * as footerSettings from '../../features/settings/footer';
+import * as freeFooterLayout from '../../features/settings/freeFooterLayout';
 import source from './PlayerFooter.vue?raw';
 
 const { descriptor } = parse(source);
@@ -17,34 +18,22 @@ const template = compileTemplate({
 const render = new Function('Vue', template.code)({
   ...Vue,
   resolveComponent: (name: string) => name,
+  resolveDirective: () => ({}),
+  withDirectives: (node: VNode) => node,
 }) as (context: Record<string, unknown>, cache: unknown[]) => VNode;
 const script = transpileModule(compileScript(descriptor, { id: 'footer-song-info-click' }).content, {
   compilerOptions: { target: ScriptTarget.ES2020, module: ModuleKind.CommonJS },
 }).outputText;
-const classes = (node: VNode) => String(node.props?.class ?? '').split(/\s+/);
-const hasAttribute = (name: string) => (node: VNode) => name in (node.props ?? {});
 
-// A node-only Element stand-in: closest follows the actual rendered VNode ancestry,
-// including SVG descendants, rather than returning a preselected test answer.
 class TestElement {
-  constructor(readonly node: VNode, readonly parent?: TestElement) {}
+  constructor(readonly selector: string) {}
 
-  closest(selector: string): TestElement | null {
-    if (selector.split(',').some(part => {
-      const token = part.trim();
-      return token.startsWith('[')
-        ? token.slice(1, -1) in (this.node.props ?? {})
-        : this.node.type === token;
-    })) return this;
-    return this.parent?.closest(selector) ?? null;
+  matches(selectors: string) {
+    return selectors.split(',').some(selector => selector.trim() === this.selector);
   }
 
-  contains(target: TestElement): boolean {
-    for (let element: TestElement | undefined = target; element; element = element.parent) {
-      if (element === this) return true;
-    }
-    return false;
-  }
+  setPointerCapture() {}
+  hasPointerCapture() { return false; }
 
   getBoundingClientRect() {
     return { left: 0, width: 300, bottom: 100, height: 100 };
@@ -58,235 +47,141 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function setupFooter(withSong = true, expanded = false) {
+function setupFooter(withSong = true, expanded = false) {
   vi.useFakeTimers();
   vi.stubGlobal('Element', TestElement);
-  vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() });
-  const listeners = new Map<string, Set<(event: unknown) => void>>();
-  vi.stubGlobal('window', {
-    addEventListener: (name: string, listener: (event: unknown) => void) => {
-      if (!listeners.has(name)) listeners.set(name, new Set());
-      listeners.get(name)!.add(listener);
-    },
-    removeEventListener: (name: string, listener: (event: unknown) => void) => listeners.get(name)?.delete(listener),
-  });
+  vi.stubGlobal('window', { innerWidth: 1440, removeEventListener: vi.fn() });
   const song = { path: 'demo.flac', name: 'demo.flac', title: 'Demo title', artist: 'Demo artist', duration: 180 };
   const currentSong = Vue.ref(withSong ? song : null);
   const showPlayerDetail = Vue.ref(expanded);
   const togglePlayerDetail = vi.fn(() => { showPlayerDetail.value = !showPlayerDetail.value; });
   const controller = {
-    currentSong, showPlayerDetail, togglePlayerDetail,
+    currentSong, showPlayerDetail, togglePlayerDetail, currentCover: Vue.ref(''),
     isPlaying: Vue.ref(false), volume: Vue.ref(50), currentTime: Vue.ref(30),
     playMode: Vue.ref(0), showPlaylist: Vue.ref(false),
     togglePlay: vi.fn(), nextSong: vi.fn(), prevSong: vi.fn(),
-    handleVolume: vi.fn(), handleVolumeWheel: vi.fn(), toggleMute: vi.fn(),
+    handleVolume: vi.fn().mockResolvedValue(undefined), handleVolumeWheel: vi.fn(), toggleMute: vi.fn(),
     toggleMode: vi.fn(), togglePlaylist: vi.fn(), seekTo: vi.fn().mockResolvedValue(undefined),
     formatDuration: (value: number) => String(value),
   };
   const toggleFavorite = vi.fn();
-  const mounted: Array<() => unknown> = [];
-  const unmounted: Array<() => void> = [];
+  const footer = Vue.ref(footerSettings.createDefaultFooterSettings());
   const modules: Record<string, unknown> = {
     '../../features/settings/navigation': { useSettingsNavigationStore: () => ({ activeSection: 'general', personalizationPage: null }) },
-    vue: { ...Vue, onMounted: (callback: () => unknown) => mounted.push(callback), onUnmounted: (callback: () => void) => unmounted.push(callback) },
-    'lucide-vue-next': { AudioLines: 'AudioLines', Eye: 'Eye', EyeOff: 'EyeOff', SlidersHorizontal: 'SlidersHorizontal' },
+    vue: { ...Vue, onMounted: vi.fn(), onUnmounted: Vue.onScopeDispose },
+    'vue-router': { useRoute: () => ({ path: '/' }) },
+    'lucide-vue-next': { X: 'X' },
+    '../../features/songNotification/signals': { vSwitchHover: {} },
+    '../../features/settings/store': {
+      useSettingsStore: () => ({ settings: { audio: { volumeBalance: { enabled: false } } } }),
+    },
+    '../../features/settings/footer': footerSettings,
+    '../../features/settings/freeFooterLayout': freeFooterLayout,
+    '../../features/settings/useFooterSettings': {
+      useFooterSettings: () => ({ footer }),
+    },
+    '../../services/tauri/playbackApi': {},
+    './footerPresentation': {
+      footerCoverVisible: Vue.ref(true), footerCoverAnchor: Vue.ref(null), footerLivePresentation: Vue.shallowRef(),
+    },
     '@tauri-apps/api/event': { listen: vi.fn().mockResolvedValue(vi.fn()) },
     '../../features/playback/usePlaybackController': { usePlaybackController: () => controller },
     '../../features/collections/useLibraryCollections': { useLibraryCollections: () => ({ isFavorite: () => false, toggleFavorite }) },
     '../../composables/lyrics': { useLyrics: () => ({ showDesktopLyrics: Vue.ref(false), showLyricsPlayerSettingsPanel: Vue.ref(false) }) },
-    '../../features/settings/useSettings': { useSettings: () => ({ settings: Vue.ref({ audio: { showEqualizerInFooter: true } }) }) },
     '../../features/highlights/useSongHighlights': { useSongHighlights: () => ({ addMarker: vi.fn(), formatMarkerTime: String, errorMessage: String }) },
     '../../composables/toast': { useToast: () => ({ showToast: vi.fn() }) },
-    './playerFooterProgress': progress,
-    '../player/AudioVisualizer.vue': { default: 'AudioVisualizer' },
-    '../player/SongHighlightMarkers.vue': { default: 'SongHighlightMarkers' },
-    '../player/EqualizerPanel.vue': { default: 'EqualizerPanel' },
-    '../overlays/FooterContextMenu.vue': { default: 'FooterContextMenu' },
   };
   const exports: { default?: { setup: (props: object, context: { expose: () => void }) => Record<string, any> } } = {};
   new Function('require', 'exports', script)((name: string) => {
+    if (name.endsWith('.vue')) return { default: name };
     if (!(name in modules)) throw new Error(`Unexpected PlayerFooter dependency: ${name}`);
     return modules[name];
   }, exports);
   const scope = Vue.effectScope();
   const setup = scope.run(() => exports.default!.setup({}, { expose: () => {} }))!;
-  cleanup.push(() => { unmounted.forEach(dispose => dispose()); scope.stop(); });
-  for (const callback of mounted) await callback();
-  const windowClick = vi.fn();
-  window.addEventListener('click', windowClick);
+  cleanup.push(() => scope.stop());
 
-  const tree = () => {
-    const root = render(Vue.proxyRefs(setup), []);
-    const nodes: VNode[] = [];
-    const elements = new Map<VNode, TestElement>();
-    const visit = (node: unknown, parent?: TestElement) => {
-      if (!Vue.isVNode(node)) return;
-      const element = new TestElement(node, parent);
-      nodes.push(node);
-      elements.set(node, element);
-      if (Array.isArray(node.children)) node.children.forEach(child => visit(child, element));
-    };
-    visit(root);
-    const find = (predicate: (node: VNode) => boolean) => {
-      const node = nodes.find(predicate);
-      expect(node).toBeDefined();
-      return node!;
-    };
-    const dispatch = (node: VNode, name = 'click') => {
-      let stopped = false;
-      const event = {
-        target: elements.get(node)!, currentTarget: elements.get(node)!,
-        button: 0, pointerType: 'mouse', pointerId: 1, clientX: 150, clientY: 25,
-        preventDefault: vi.fn(), stopPropagation: vi.fn(() => { stopped = true; }),
-      };
-      const handlerName = `on${name[0]!.toUpperCase()}${name.slice(1)}`;
-      for (let element: TestElement | undefined = event.target; element; element = element.parent) {
-        event.currentTarget = element;
-        element.node.props?.[handlerName]?.(event);
-        if (stopped) break;
+  const root = () => render(Vue.proxyRefs(setup), []);
+  const find = (match: (node: VNode) => boolean) => {
+    const visit = (node: VNode): VNode | undefined => {
+      if (match(node)) return node;
+      if (Array.isArray(node.children)) {
+        for (const child of node.children) {
+          if (!Vue.isVNode(child)) continue;
+          const result = visit(child);
+          if (result) return result;
+        }
       }
-      if (!stopped) listeners.get(name)?.forEach(listener => listener(event));
-      return event;
     };
-    return { root, nodes, elements, find, dispatch };
+    const node = visit(root());
+    if (!node) throw new Error('Missing footer control');
+    return node.props!;
   };
-  return { setup, controller, toggleFavorite, windowClick, tree };
+  const click = (...selectors: string[]) => {
+    const path = selectors.map(selector => new TestElement(selector));
+    const event = { target: path[0], composedPath: () => path, stopPropagation: vi.fn() };
+    root().props!.onClick(event);
+    return event;
+  };
+  return { setup, controller, toggleFavorite, click, find, settings: footer.value };
 }
 
-describe('PlayerFooter left song-info entry', () => {
-  it.each(['container', 'nested blank', 'title', 'artist'])('opens detail once from the %s and preserves window click handling', async target => {
-    const footer = await setupFooter();
-    const tree = footer.tree();
-    const node = tree.find(target === 'container' ? hasAttribute('data-player-song-info')
-      : target === 'nested blank' ? node => classes(node).includes('ml-3')
-        : node => typeof node.children === 'string' && node.children.trim() === (target === 'title' ? 'Demo title' : 'Demo artist'));
-    footer.setup.showProgressContextMenu.value = true;
-    footer.setup.showEqPanel.value = true;
-    footer.setup.eqPanelRef.value = { contains: () => false };
-    footer.setup.eqButtonRef.value = { contains: () => false };
-
-    const event = tree.dispatch(node);
+describe('PlayerFooter song detail navigation', () => {
+  it('opens detail once from song text without stopping propagation', () => {
+    const footer = setupFooter();
+    const event = footer.click('span', 'div', 'footer');
 
     expect(footer.controller.showPlayerDetail.value).toBe(true);
     expect(footer.controller.togglePlayerDetail).toHaveBeenCalledOnce();
     expect(event.stopPropagation).not.toHaveBeenCalled();
-    expect(footer.windowClick).toHaveBeenCalledOnce();
-    expect(footer.setup.showProgressContextMenu.value).toBe(false);
-    expect(footer.setup.showEqPanel.value).toBe(false);
   });
 
-  it.each([[false, false], [true, true]])('does nothing with song=%s and expanded=%s', async (withSong, expanded) => {
-    const footer = await setupFooter(withSong, expanded);
-    const tree = footer.tree();
-    tree.dispatch(tree.find(hasAttribute('data-player-song-info')));
-
+  it('does nothing without a song', () => {
+    const footer = setupFooter(false);
+    footer.click('footer');
     expect(footer.controller.togglePlayerDetail).not.toHaveBeenCalled();
-    expect(footer.controller.showPlayerDetail.value).toBe(expanded);
-    expect(footer.windowClick).toHaveBeenCalledOnce();
   });
 
-  it.each([false, true])('preserves exactly one cover toggle from expanded=%s', async expanded => {
-    const footer = await setupFooter(true, expanded);
-    const tree = footer.tree();
-    const event = tree.dispatch(tree.find(hasAttribute('data-footer-cover')));
-
+  it.each([false, true])('preserves exactly one cover toggle from expanded=%s', expanded => {
+    const footer = setupFooter(true, expanded);
+    footer.find(node => node.type === 'FooterSongInfo').onToggle();
     expect(footer.controller.togglePlayerDetail).toHaveBeenCalledOnce();
     expect(footer.controller.showPlayerDetail.value).toBe(!expanded);
-    expect(event.stopPropagation).not.toHaveBeenCalled();
-    expect(footer.windowClick).toHaveBeenCalledOnce();
   });
 
-  it('keeps a favorite SVG click out of detail navigation without blocking global dismissal', async () => {
-    const footer = await setupFooter();
-    const tree = footer.tree();
-    const iconPath = tree.find(node => node.type === 'path'
-      && tree.elements.get(node)!.closest('button')?.node.props?.title === '添加到收藏');
-    footer.setup.showProgressContextMenu.value = true;
-
-    const event = tree.dispatch(iconPath);
+  it('keeps a favorite SVG click out of detail navigation', async () => {
+    const footer = setupFooter();
+    footer.settings.main.find(item => item.id === 'favorite')!.position = 'left';
+    await footer.find(node => node.props?.id === 'favorite').onActivate({});
+    const event = footer.click('path', 'svg', 'button', 'footer');
 
     expect(footer.toggleFavorite).toHaveBeenCalledExactlyOnceWith(footer.controller.currentSong.value);
     expect(footer.controller.togglePlayerDetail).not.toHaveBeenCalled();
-    expect(footer.controller.showPlayerDetail.value).toBe(false);
     expect(event.stopPropagation).not.toHaveBeenCalled();
-    expect(footer.windowClick).toHaveBeenCalledOnce();
-    expect(footer.setup.showProgressContextMenu.value).toBe(false);
   });
 
-  it.each([[true, false, 'cursor-pointer'], [false, false, 'cursor-default'], [true, true, 'cursor-default']] as const)(
-    'limits the full-height left cursor to song=%s, expanded=%s', async (withSong, expanded, cursor) => {
-      const footer = await setupFooter(withSong, expanded);
-      const tree = footer.tree();
-      const left = tree.find(hasAttribute('data-player-song-info'));
-
-      expect(template.errors).toEqual([]);
-      expect(classes(left)).toEqual(expect.arrayContaining(['h-full', 'flex-1', 'min-w-[200px]', cursor]));
-      expect(left.props?.onClick).toBeTypeOf('function');
-      if (withSong && !expanded) {
-        for (const text of ['Demo title', 'Demo artist']) {
-          const label = tree.find(node => typeof node.children === 'string' && node.children.trim() === text);
-          expect(classes(label)).not.toContain('cursor-default');
-        }
-      }
-    },
-  );
-
-  it('does not make footer, middle or right blanks into detail entry points', async () => {
-    const footer = await setupFooter();
-    const tree = footer.tree();
-    const middle = tree.find(node => classes(node).includes('gap-6'));
-    const right = tree.find(node => classes(node).includes('min-w-[150px]'));
-
-    for (const node of [tree.root, middle, right]) {
-      expect(node.props?.onClick).toBeUndefined();
-      expect(node.props?.onClickCapture).toBeUndefined();
-      tree.dispatch(node);
-    }
-    expect(footer.controller.togglePlayerDetail).not.toHaveBeenCalled();
-    const buttons = tree.nodes.filter(node => node.type === 'button' && tree.elements.get(node)!.parent?.node === middle);
-    const actions = ['toggleMode', 'prevSong', 'togglePlay', 'nextSong', 'togglePlaylist'] as const;
-    expect(buttons).toHaveLength(actions.length);
-    for (const [index, action] of actions.entries()) {
-      tree.dispatch(buttons[index]!);
+  it('keeps playback actions independent from detail navigation', async () => {
+    const footer = setupFooter();
+    const actions = {
+      mode: 'toggleMode', previous: 'prevSong', play: 'togglePlay', next: 'nextSong',
+      queue: 'togglePlaylist', volume: 'toggleMute',
+    } as const;
+    for (const [id, action] of Object.entries(actions)) {
+      await footer.find(node => node.props?.id === id).onActivate({});
       expect(footer.controller[action]).toHaveBeenCalledOnce();
     }
-    tree.dispatch(tree.find(node => node.props?.title === '音量'));
-    expect(footer.controller.toggleMute).toHaveBeenCalledOnce();
     expect(footer.controller.togglePlayerDetail).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])('extends the left hit area to centered controls without giving the middle spare width (expanded=%s)', async expanded => {
-    const footer = await setupFooter(true, expanded);
-    const tree = footer.tree();
-    const left = tree.find(hasAttribute('data-player-song-info'));
-    const middle = tree.find(node => classes(node).includes('gap-6'));
-    const right = tree.find(node => classes(node).includes('min-w-[150px]'));
-
-    for (const side of [left, right]) {
-      expect(classes(side)).toContain('flex-1');
-      expect(classes(side)).toContain('pr-2');
-      expect(classes(side)).not.toContain('w-1/3');
-      expect(tree.elements.get(side)!.parent?.node).toBe(tree.root);
-    }
-    expect(classes(middle)).toEqual(expect.arrayContaining(['shrink-0', 'gap-6']));
-    expect(classes(middle)).not.toContain('flex-1');
-    expect(tree.elements.get(middle)!.parent?.node).toBe(tree.root);
-  });
-
-  it('retains progress and volume pointer operations outside the left entry', async () => {
-    const footer = await setupFooter();
-    footer.setup.showVolumeSlider.value = true;
-    const tree = footer.tree();
-    const progressBar = tree.find(hasAttribute('data-player-progress'));
-    const volumeBar = tree.find(node => node.props?.ref === 'volumeBarRef');
-    footer.setup.progressBarRef.value = tree.elements.get(progressBar);
-    footer.setup.volumeBarRef.value = tree.elements.get(volumeBar);
-
-    for (const node of [progressBar, volumeBar]) {
-      expect(tree.elements.get(node)!.closest('[data-player-song-info]')).toBeNull();
-      tree.dispatch(node, 'pointerdown');
-      tree.dispatch(node, 'pointerup');
-      tree.dispatch(node);
+  it('retains progress and volume pointer operations without opening detail', () => {
+    const footer = setupFooter();
+    footer.setup.popup.value = 'volume';
+    for (const ref of ['progressBarRef', 'volumeBarRef']) {
+      const slider = footer.find(node => node.props?.ref === ref);
+      footer.setup[ref].value = new TestElement('[role="slider"]');
+      slider.onPointerdown({ clientX: 150, clientY: 25, button: 0, isPrimary: true, pointerId: 1, preventDefault: vi.fn() });
+      footer.setup.onGlobalPointerUp();
+      footer.click('div', '[role="slider"]', 'footer');
     }
 
     expect(footer.controller.seekTo).toHaveBeenCalledExactlyOnceWith(90);

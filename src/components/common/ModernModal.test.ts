@@ -13,7 +13,7 @@ describe('ModernModal interaction safeguards', () => {
     expect(source).toContain('role="alertdialog"');
     expect(source).toContain('aria-modal="true"');
     expect(source).toContain(':aria-labelledby="titleId"');
-    expect(source).toContain(':aria-describedby="contentId"');
+    expect(source).toContain(':aria-describedby="content ? contentId : undefined"');
     expect(source).toContain('break-words max-h-[40vh] overflow-y-auto');
   });
 

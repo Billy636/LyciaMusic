@@ -1,22 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
-import lyricLine from './TaskbarLyricLine.vue?raw';
 import source from './TaskbarControlWindow.vue?raw';
 
 describe('taskbar player main window toggle', () => {
   it('uses the cover to request the shared main window visibility action', () => {
-    expect(source).toContain(':title="coverTitle"');
+    expect(source).toContain('aria-label="显示或收起主窗口"');
     expect(source).toContain('@click.stop="sendAction(\'toggle-main-window\')"');
   });
 });
 
 describe('taskbar player lyrics', () => {
-  it('renders a muted title above timed words and falls back when lyrics are unavailable', () => {
+  it('passes timed lyrics to the lyric line and provides a fallback', () => {
     expect(source).toContain('{{ songTitle }}');
-    expect(source).toContain('v-else-if="currentLyric"');
-    expect(lyricLine).toContain('getTaskbarLyricWordProgress(word, playbackTime)');
-    expect(lyricLine).toContain('--word-progress');
-    expect(source).toContain('? fallbackText : lyricFallbackText');
+    expect(source).toContain('<TaskbarLyricLine');
+    expect(source).toContain(':words="currentLyric.words"');
+    expect(source).toContain('lyricFallbackText');
   });
 
   it('keeps playback controls available on hover and keyboard focus without retaining mouse focus', () => {

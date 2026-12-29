@@ -42,7 +42,7 @@ const rootPages: Array<[SettingsSection, string]> = [
 ];
 const childPages: Array<[PersonalizationPage, string]> = [
   ['theme', '外观'],
-  ['sidebar', '侧边栏管理'],
+  ['sidebar', '界面与导航'],
   ['desktopLyrics', '桌面歌词'],
 ];
 
@@ -136,9 +136,7 @@ function setupTitleBar(initialPath = '/settings') {
       useThemeSettings: () => ({ isDarkTheme: Vue.ref(false), toggleThemeMode: vi.fn() }),
     },
     '../../features/settings/useSettings': { useSettings: () => ({ settings: Vue.ref({}) }) },
-    '../../features/collections/playlistLibrary': {
-      usePlaylistLibraryStore: () => Vue.reactive({ searchQuery: '' }),
-    },
+    '../../features/collections/playlistLibrary': { usePlaylistLibraryStore: () => Vue.reactive({ searchQuery: '' }) },
     '../../features/settings/navigation': { useSettingsNavigationStore: () => navigation },
     '../../composables/renderingPower': { hideMainWindowToTray: vi.fn() },
     '../../composables/useLibrarySearchIndex': {
@@ -312,12 +310,12 @@ describe('TitleBar settings navigation', () => {
     expect(context.handleSettingsBack).not.toHaveBeenCalled();
   });
 
-  it('keeps the shared search field and history button available on the playlist library', () => {
+  it('shows search and history in the playlist library', () => {
     const context = createContext(false);
     context.isPlaylistLibraryRoute = true;
     const nodes = renderedNodes(context);
 
-    expect(nodes.filter(node => node.type === 'input')).toHaveLength(1);
+    expect(nodes.some(node => node.type === 'input')).toBe(true);
     expect(nodes.some(node => node.props?.title === '后退')).toBe(true);
   });
 

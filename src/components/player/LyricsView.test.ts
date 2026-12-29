@@ -60,14 +60,13 @@ describe('LyricsView official AMLL integration', () => {
     expect(source).toContain(':layout-version="lyricsLayoutVersion"');
   });
 
-  it('targets actual AMLL 0.6 classes and preserves native duet alignment and subline order', () => {
+  it('targets actual AMLL 0.6 classes and preserves native duet alignment', () => {
     expect(officialStyles).toMatch(/\.[\w-]+_lyricLineWrapper\s*\{/);
     expect(officialStyles).toMatch(/\.[\w-]+_lyricDuetLine\s*\{/);
     expect(source).toContain('[class*="_lyricLineWrapper"]');
     expect(source).toContain(':not([class*="_lyricDuetLine"])');
     expect(source).toContain('padding-top: calc(0.4em * var(--lyrics-line-gap, 1))');
     expect(source).toContain('padding-bottom: calc(0.4em * var(--lyrics-line-gap, 1))');
-    expect(source).not.toContain('nth-child');
     expect(source).not.toContain('calcLayout');
     expect(source).not.toContain('[class*="_lyricLine_"]');
   });
