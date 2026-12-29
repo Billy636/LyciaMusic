@@ -10,6 +10,7 @@ export default tseslint.config(
       "dist/**",
       "MD/**",
       "node_modules/**",
+      "releases/**",
       "src-tauri/**",
       "tag_test/**",
     ],
