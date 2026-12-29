@@ -12,6 +12,7 @@ export const FOOTER_ACTIONS: { id: FooterActionId; label: string; position: Foot
   { id: 'pin', label: '固定底栏', position: 'more' },
   { id: 'progress', label: '进度条显示开关', position: 'more' },
   { id: 'more', label: '更多底栏操作', position: 'right' },
+  { id: 'playerCover', label: '播放页封面开关', position: 'right', detailOnly: true },
   { id: 'lyricsStyle', label: '歌词样式', position: 'right', detailOnly: true },
   { id: 'visualizer', label: '音频频谱开关', position: 'more', detailOnly: true },
 ];
@@ -34,7 +35,7 @@ export function createDefaultFooterSettings(): FooterSettings {
   return {
     version: 2, linked: true, coverShape: { main: 'rounded', detail: 'rounded' }, main, detail: main.map(item => ({ ...item })),
     detailExtras,
-    detailOrder: legacyDetailOrder(main, detailExtras),
+    detailOrder: resolveDetailOrder(main, detailExtras),
     spacing: { main: { controls: 24, utilities: 8 }, detail: { controls: 24, utilities: 8 } },
     placement: { main: {}, detail: {} },
     behavior: {
@@ -95,10 +96,7 @@ export function normalizeFooterSettings(value: unknown): FooterSettings {
     return 'rounded';
   };
   const mainShape = normalizeShape(shapes.main);
-  const fallbackOrder = legacyDetailOrder(linked ? main : detail, detailExtras);
-  const detailOrder = Array.isArray(raw.detailOrder)
-    ? [...new Set(raw.detailOrder.filter((id): id is FooterActionId => fallbackOrder.includes(id as FooterActionId)))] : [];
-  detailOrder.push(...fallbackOrder.filter(id => !detailOrder.includes(id)));
+  const detailOrder = resolveDetailOrder(linked ? main : detail, detailExtras, raw.detailOrder);
   const spacing = object(raw.spacing);
   const placement = object(raw.placement);
   const normalizedBehavior = {
@@ -155,15 +153,21 @@ export function migrateFooterSettings(read: (key: string) => string | null, show
   return settings;
 }
 
-function legacyDetailOrder(shared: FooterLayoutItem[], extras: FooterLayoutItem[]): FooterActionId[] {
+function resolveDetailOrder(shared: FooterLayoutItem[], extras: FooterLayoutItem[], saved?: unknown): FooterActionId[] {
   const moreIndex = shared.findIndex(item => item.id === 'more');
   const more = shared[moreIndex];
   // Preserve the previous trailing menu position in the playback page, while
   // honoring a user who places the trigger before other buttons in its region.
   const trailingMore = more && !shared.slice(moreIndex + 1).some(item => item.position === more.position);
-  return (trailingMore
+  const fallback = (trailingMore
     ? [...shared.slice(0, moreIndex), ...extras, ...shared.slice(moreIndex)]
     : [...shared, ...extras]).map(item => item.id);
+  const order = Array.isArray(saved)
+    ? [...new Set(saved.filter((id): id is FooterActionId => fallback.includes(id as FooterActionId)))] : [];
+  order.push(...fallback.filter(id => id !== 'playerCover' && !order.includes(id)));
+  // New and pre-cover layouts start beside volume. Keep any user-selected slot.
+  if (!order.includes('playerCover')) order.splice(order.indexOf('volume'), 0, 'playerCover');
+  return order;
 }
 
 export function effectiveFooterLayout(settings: FooterSettings, scene: FooterScene): FooterLayoutItem[] {

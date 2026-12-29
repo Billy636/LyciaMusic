@@ -2,7 +2,7 @@ export type FooterScene = 'main' | 'detail';
 /** rounded=连续曲率圆角矩形（旧值 square 迁移而来），square=直角方形，circle=圆形。 */
 export type FooterCoverShape = 'rounded' | 'square' | 'circle';
 export type FooterActionId = 'favorite' | 'mode' | 'queue' | 'volume' | 'desktopLyrics'
-  | 'equalizer' | 'wasapiExclusive' | 'volumeBalance' | 'pin' | 'progress' | 'lyricsStyle' | 'visualizer' | 'more';
+  | 'equalizer' | 'wasapiExclusive' | 'volumeBalance' | 'pin' | 'progress' | 'playerCover' | 'lyricsStyle' | 'visualizer' | 'more';
 export type FooterMovableId = FooterActionId | 'previous' | 'play' | 'next';
 export type FooterPlacementBasis = 'canvas' | 'legacy-none' | 'legacy-cover' | 'legacy-text';
 export interface FooterPlacement {

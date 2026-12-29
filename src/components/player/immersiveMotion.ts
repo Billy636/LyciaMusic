@@ -13,9 +13,10 @@ type ReturnLayout = { layout: Layout; region: ViewportRect; signature: string };
 // A full-screen window may be moved to another display, or switch between the
 // edge-to-edge and centered artwork while open. Never fly back to stale bounds.
 function signature() {
-  const page = document.querySelector('.player-detail');
+  const page = document.querySelector<HTMLElement>('.player-detail');
   return [window.screenX, window.screenY, innerWidth, innerHeight, devicePixelRatio,
     page?.classList.contains('player-detail--immersive'),
+    page?.style.getPropertyValue('--player-cover-scale'),
     page?.querySelector('.shared-cover')?.getAttribute('aria-pressed')].join(':');
 }
 

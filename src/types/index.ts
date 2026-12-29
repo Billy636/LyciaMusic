@@ -439,6 +439,8 @@ export interface LyricsSettings {
   readingOrderOverrides: Record<string, LyricsReadingOrder>;
   playerRenderMode: LyricsPlayerRenderMode;
   playerPageStyle?: 'original' | 'immersive';
+  playerCoverVisible?: boolean;
+  playerCoverScale?: number;
   touchDoubleTapSeek?: boolean;
   playerWritingMode: LyricsPlayerWritingMode;
   playerVerticalScrollDirection: LyricsVerticalScrollDirection;

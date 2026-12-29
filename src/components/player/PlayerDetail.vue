@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { useLyrics } from '../../composables/lyrics';
+import { MAX_PLAYER_COVER_SCALE, useLyrics } from '../../composables/lyrics';
 import { useSongDetailCache } from '../../composables/useSongDetailCache';
 import { usePlaybackController } from '../../features/playback/usePlaybackController';
 import { useSettings } from '../../features/settings/useSettings';
@@ -39,6 +39,7 @@ const { src: customBackgroundSrc } = backgroundImage;
 
 const { parsedLyrics, lyricsStatus, lyricsSettings, showLyricsPlayerSettingsPanel } = useLyrics();
 const immersiveLayout = computed(() => lyricsSettings.playerPageStyle === 'immersive');
+const coverVisible = computed(() => lyricsSettings.playerCoverVisible !== false);
 const lyricsAppearancePreview = ref(readLyricsAppearanceDraft(lyricsSettings));
 const hasLyricsPresentation = computed(() => lyricsStatus.value === 'loading'
   || lyricsStatus.value === 'error'
@@ -58,6 +59,10 @@ const currentSongDetail = ref<SongDetail | null>(null);
 let detailRequestId = 0;
 
 const { isPlayerCoverFocused: isCoverFocused } = storeToRefs(useUiStore());
+watch(coverVisible, (visible) => {
+  if (!visible) isCoverFocused.value = false;
+}, { immediate: true });
+
 const isFocusContentMounted = ref(!isCoverFocused.value);
 const isFocusContentTransitioning = ref(false);
 const canInteractWithFocusContent = computed(() => showPlayerDetail.value
@@ -481,9 +486,18 @@ const metaInfo = computed(() => {
   <div
     :data-immersive-resize="isFullscreenTransitioning || undefined"
     class="player-detail fixed inset-x-0 bottom-0 z-[50] flex h-[100vh] flex-col overflow-visible font-sans select-none text-white"
+    :style="{
+      '--player-cover-scale': lyricsAppearancePreview.playerCoverScale,
+      '--player-cover-max-scale': MAX_PLAYER_COVER_SCALE,
+      '--player-cover-resize-duration': showLyricsPlayerSettingsPanel ? '0ms' : undefined,
+    }"
     :class="[
       showPlayerDetail ? 'pointer-events-auto' : 'pointer-events-none',
-      { 'player-detail--immersive': immersiveLayout, 'player-detail--fullscreen': isFullscreen },
+      {
+        'player-detail--immersive': immersiveLayout,
+        'player-detail--fullscreen': isFullscreen,
+        'player-detail--cover-hidden': !coverVisible,
+      },
       isImmersiveCursorHidden ? 'immersive-cursor-hidden' : '',
     ]"
   >
@@ -593,7 +607,9 @@ const metaInfo = computed(() => {
         </div>
       </div>
 
+      <!-- The collapsed cover belongs to the main footer, independently of this page's preference. -->
       <PlayerDetailLeft
+        v-if="!showPlayerDetail || coverVisible"
         :immersive-artwork="immersiveLayout"
         :isExpanded="showPlayerDetail"
         :isResizingWindow="isFullscreenTransitioning"
@@ -606,7 +622,7 @@ const metaInfo = computed(() => {
       <div class="detail-viewport pointer-events-none absolute left-0 top-0 z-50 flex h-full w-full flex-col">
         <div class="h-24 shrink-0" aria-hidden="true"></div>
         <div class="detail-columns pointer-events-none relative z-50 flex min-h-0 flex-1 pl-8 pr-0 pb-22">
-          <div class="cover-spacer pointer-events-none h-full w-[40%] min-w-[300px]"></div>
+          <div v-if="coverVisible" class="cover-spacer pointer-events-none h-full shrink-0"></div>
 
           <div
             class="detail-content flex h-full min-h-0 min-w-0 flex-1 flex-col justify-center pt-0 pb-0 pl-2 pr-8"
@@ -662,6 +678,12 @@ const metaInfo = computed(() => {
 .player-detail {
   --player-cover-focus-duration: 600ms;
   --player-cover-focus-easing: cubic-bezier(0.4, 0, 0.2, 1);
+  /* Resolve the same geometry against the window and the animated text viewport. */
+  --player-cover-x: calc(75px + 18cqw);
+  /* Leave 16px at the maximum scale so every slider step works in tall windows. */
+  --player-cover-base: min(clamp(220px, 45cqh, 580px),
+    (var(--player-cover-x) - 16px) * 2 / var(--player-cover-max-scale));
+  --player-cover-size: calc(var(--player-cover-base) * var(--player-cover-scale));
 }
 
 .immersive-shade {
@@ -670,9 +692,22 @@ const metaInfo = computed(() => {
 /* Only the text column reflows in the moving viewport. The cover, background
    and controls remain independent composited layers. */
 .detail-viewport { container: detail-viewport / size; }
+.cover-spacer {
+  /* Keep a gutter beyond the large cover even in a tall, narrow window. */
+  width: max(40%, var(--player-cover-x) + var(--player-cover-size) / 2 - 1rem);
+}
 .player-detail--immersive .detail-columns { padding-left: 0; }
-.player-detail--immersive .cover-spacer { width: 54%; min-width: 0; }
+.player-detail--immersive .cover-spacer { width: calc(54% * var(--player-cover-scale)); }
 .player-detail--immersive .detail-content { padding: 0 clamp(24px, 4cqw, 96px) 0 0; }
+.player-detail--cover-hidden .detail-columns { padding-inline: 0; }
+.player-detail--cover-hidden .detail-content { padding-inline: clamp(20px, 5cqw, 96px); }
+.player-detail--cover-hidden .immersive-shade { background: rgb(9 12 25 / 38%); }
+.player-detail--cover-hidden .immersive-song-heading:not(.immersive-song-heading--compact) { text-align: center; }
+.player-detail--cover-hidden .immersive-release,
+.player-detail--cover-hidden .immersive-audio { justify-content: center; }
+.player-detail--cover-hidden .immersive-audio {
+  background-image: linear-gradient(to right, transparent, rgb(255 255 255 / 24%), transparent);
+}
 .immersive-song-heading {
   flex: none;
   margin: 0 0 clamp(12px, 3cqh, 40px);

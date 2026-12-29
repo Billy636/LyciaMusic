@@ -12,14 +12,14 @@ const props = defineProps<{
 defineEmits<{ activate: [event: MouseEvent]; enter: [event: MouseEvent | FocusEvent]; leave: [] }>();
 const label = computed(() => props.label ?? footerAction(props.id).label);
 const highlighted = computed(() => props.id === 'progress' ? props.progressHidden
-  : props.id !== 'pin' && props.id !== 'volume' && props.id !== 'lyricsStyle' && props.id !== 'more' && props.active);
+  : !['pin', 'volume', 'playerCover', 'lyricsStyle', 'more'].includes(props.id) && props.active);
 </script>
 
 <template>
   <button
     type="button"
     :title="label"
-    :aria-label="label"
+    :aria-label="id === 'playerCover' && !editing && !menu ? '显示播放页封面' : label"
     :aria-pressed="active"
     :aria-expanded="expanded"
     :disabled="disabled"

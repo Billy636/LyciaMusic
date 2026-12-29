@@ -31,7 +31,7 @@ const {
   togglePlayerDetail, closePlayerDetail, seekTo, formatDuration,
 } = usePlaybackController();
 const { isFavorite, toggleFavorite } = useLibraryCollections();
-const { showDesktopLyrics, showLyricsPlayerSettingsPanel } = useLyrics();
+const { lyricsSettings, showDesktopLyrics, showLyricsPlayerSettingsPanel } = useLyrics();
 const { addMarker, formatMarkerTime, errorMessage } = useSongHighlights();
 const { showToast } = useToast();
 const { footer, setBehavior, toggleProgress } = useFooterSettings();
@@ -47,6 +47,7 @@ const hasCover = computed(() => ['cover', 'song', 'both'].includes(behavior.valu
 const isProgressHidden = computed(() => behavior.value.progress === 'hidden');
 const isPinned = computed(() => !behavior.value.autoHide);
 const isVisualizerEnabled = computed(() => behavior.value.visualizer);
+const isPlayerCoverVisible = computed(() => lyricsSettings?.playerCoverVisible !== false);
 
 const showContextMenu = ref(false);
 const contextMenuX = ref(0), contextMenuY = ref(0);
@@ -234,6 +235,7 @@ const actionLabel = (id: FooterMovableId) => {
   if (id === 'play') return isPlaying.value ? '暂停' : '播放';
   if (id === 'pin') return isPinned.value ? '取消固定当前底栏' : '固定当前底栏';
   if (id === 'progress') return isProgressHidden.value ? '显示当前进度条' : '隐藏当前进度条';
+  if (id === 'playerCover') return isPlayerCoverVisible.value ? '隐藏播放页封面' : '显示播放页封面';
   if (id === 'visualizer') return isVisualizerEnabled.value ? '关闭音频频谱' : '开启音频频谱';
   if (id === 'favorite') return currentSong.value && isFavorite(currentSong.value) ? '取消收藏' : '收藏';
   if (id === 'mode') return ['列表循环', '单曲循环', '随机播放'][playMode.value];
@@ -249,6 +251,7 @@ const actionActive = (id: FooterMovableId) => ({
   volume: volume.value === 0, desktopLyrics: showDesktopLyrics.value, equalizer: popup.value === 'equalizer',
   wasapiExclusive: settingsStore.settings.audio.outputMode === 'wasapiExclusive',
   volumeBalance: settingsStore.settings.audio.volumeBalance.enabled,
+  playerCover: isPlayerCoverVisible.value,
   pin: isPinned.value, progress: !isProgressHidden.value, lyricsStyle: showLyricsPlayerSettingsPanel.value, visualizer: isVisualizerEnabled.value,
   more: popup.value === 'more', previous: false, play: false, next: false,
 })[id];
@@ -282,6 +285,7 @@ const activateAction = async (id: FooterMovableId, event: MouseEvent, fromMenu =
     case 'mode': toggleMode(); break;
     case 'queue': togglePlaylist(); break;
     case 'desktopLyrics': showDesktopLyrics.value = !showDesktopLyrics.value; break;
+    case 'playerCover': lyricsSettings.playerCoverVisible = !isPlayerCoverVisible.value; break;
     case 'lyricsStyle': showLyricsPlayerSettingsPanel.value = !showLyricsPlayerSettingsPanel.value; break;
     case 'pin': setBehavior(scene.value, { autoHide: !behavior.value.autoHide }); break;
     case 'progress': toggleProgress(scene.value); break;

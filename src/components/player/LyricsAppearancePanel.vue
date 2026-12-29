@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { open } from '@tauri-apps/plugin-dialog';
-import { AlignLeft, ArrowLeft, ChevronRight, Columns2, Languages, Move, Palette, Pin, RotateCcw, Sparkles, Timer, Trash2, Type, X } from 'lucide-vue-next';
+import { AlignLeft, ArrowLeft, ChevronRight, Columns2, Image, Languages, Move, Palette, Pin, RotateCcw, Sparkles, Timer, Trash2, Type, X } from 'lucide-vue-next';
 import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue';
 import {
   DEFAULT_LYRICS_BLUR_STRENGTH,
   DEFAULT_PLAYER_ALIGNMENT,
+  DEFAULT_PLAYER_COVER_SCALE,
   DEFAULT_PLAYER_FONT_PRESET,
   DEFAULT_PLAYER_FONT_SCALE,
   DEFAULT_PLAYER_LINE_GAP,
@@ -15,12 +16,14 @@ import {
   importLyricsFontFile,
   LYRICS_FONT_OPTIONS,
   MAX_LYRICS_BLUR_STRENGTH,
+  MAX_PLAYER_COVER_SCALE,
   MAX_PLAYER_FONT_SCALE,
   MAX_PLAYER_LINE_GAP,
   MAX_PLAYER_OFFSET_X,
   MAX_PLAYER_OFFSET_Y,
   MAX_PLAYER_TRANSLATION_FONT_SCALE,
   MIN_LYRICS_BLUR_STRENGTH,
+  MIN_PLAYER_COVER_SCALE,
   MIN_PLAYER_FONT_SCALE,
   MIN_PLAYER_LINE_GAP,
   MIN_PLAYER_OFFSET_X,
@@ -67,11 +70,13 @@ const fontSource = ref<'system' | 'custom'>('system');
 const importingFont = ref(false);
 const fontImportError = ref('');
 const FONT_SCALE_STEP = 0.05;
+const COVER_SCALE_STEP = 0.05;
 const LINE_GAP_STEP = 0.05;
 const BLUR_STRENGTH_STEP = 0.05;
 const OFFSET_STEP = 1;
 const FONT_FILE_FILTERS = [{ name: 'Font', extensions: ['ttf', 'otf'] }];
 const isVerticalWriting = computed(() => lyricsSettings.playerWritingMode === 'vertical');
+const coverVisible = computed(() => lyricsSettings.playerCoverVisible !== false);
 const PLAYER_ALIGNMENT_OPTIONS = computed<Array<{ value: LyricsPlayerAlignment; label: string }>>(() => [
   { value: 'left', label: isVerticalWriting.value ? '顶部' : '靠左' },
   { value: 'center', label: '居中' },
@@ -102,6 +107,7 @@ const SECTIONS = [
   { id: 'effects', label: '歌词效果', icon: Sparkles },
   { id: 'sync', label: '歌词同步', icon: Timer },
   { id: 'background', label: '播放页背景', icon: Palette },
+  { id: 'cover', label: '封面设置', icon: Image },
 ] as const;
 const { draft, setField: setAppearanceField, commit: commitDraftLyricsSettings } = useLyricsAppearanceDraft(
   () => lyricsSettings,
@@ -153,6 +159,7 @@ const summaries = computed<Record<LyricsAppearanceSection, string>>(() => ({
   effects: `${isVerticalWriting.value ? '竖排' : lyricsSettings.playerRenderMode === 'amll' ? 'AMLL' : '轻量'}${(isVerticalWriting.value || lyricsSettings.playerRenderMode === 'amll') && lyricsSettings.enableBlur ? ` · 模糊 ${Math.round(draft.blurStrength * 100)}%` : ''}`,
   sync: `${lyricsSyncOffsetLabel.value} · 全局`,
   background: backgroundLabel.value,
+  cover: coverVisible.value ? `封面大小 ${Math.round(draft.playerCoverScale * 100)}%` : '已隐藏',
 }));
 
 function setPlayerAlignment(value: LyricsPlayerAlignment) {
@@ -462,6 +469,24 @@ onUnmounted(() => {
             <p class="appearance-sync-description">全局生效：播放页、桌面歌词及任务栏歌词。</p>
           </div>
           <LyricsBackgroundControl v-else-if="activeSection === 'background'" :background-image="backgroundImage" @edit="pinPopover" />
+          <div v-else-if="activeSection === 'cover'" class="appearance-controls">
+            <div class="appearance-switch-row">
+              <span id="player-cover-label" class="appearance-control-label">显示播放页封面</span>
+              <button type="button" role="switch" aria-labelledby="player-cover-label" :aria-checked="coverVisible"
+                class="appearance-switch" @click="lyricsSettings.playerCoverVisible = !coverVisible"><span></span></button>
+            </div>
+            <LyricsAppearanceRange
+              v-if="coverVisible"
+              label="封面大小"
+              :model-value="draft.playerCoverScale"
+              :min="MIN_PLAYER_COVER_SCALE"
+              :max="MAX_PLAYER_COVER_SCALE"
+              :step="COVER_SCALE_STEP"
+              :default-value="DEFAULT_PLAYER_COVER_SCALE"
+              @update:model-value="setAppearanceField('playerCoverScale', $event, false)"
+              @commit="commitDraftLyricsSettings"
+            />
+          </div>
         </div>
       </section>
     </transition>

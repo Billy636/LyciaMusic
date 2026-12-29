@@ -108,7 +108,6 @@ const localCoverUrl = ref('');
 const bigCoverLoaded = ref(false);
 const fullCoverLoading = ref(false);
 const reflectionCoverUrl = ref('');
-let fullCoverRequestId = 0;
 const currentLocalCoverUrl = computed(() => {
   if (props.isExpanded && currentCoverPath.value !== currentSongPath.value) {
     return '';
@@ -153,15 +152,12 @@ watch(currentCover, (cover) => {
   localCoverUrl.value = cover || '';
 }, { immediate: true });
 
-watch([currentSongPath, () => props.isExpanded], async ([path, isExpanded]) => {
+watch([currentSongPath, () => props.isExpanded], async ([path, isExpanded], _, onCleanup) => {
   const cachedFullCoverUrl = path ? getFullCoverUrl(path) : '';
   bigCoverLoaded.value = Boolean(cachedFullCoverUrl);
   fullCoverLoading.value = false;
 
-  if (!path || !isExpanded) {
-    fullCoverRequestId += 1;
-    return;
-  }
+  if (!path || !isExpanded) return;
 
   const retainedPaths = getRetainedFullCoverPaths(path);
   retainFullCoverPaths(retainedPaths);
@@ -172,21 +168,16 @@ watch([currentSongPath, () => props.isExpanded], async ([path, isExpanded]) => {
     return;
   }
 
-  const requestId = ++fullCoverRequestId;
+  let stale = false;
+  onCleanup(() => { stale = true; });
   const fullCoverLoad = loadFullCover(path);
   fullCoverLoading.value = true;
   preloadFullCovers(retainedPaths.filter(candidatePath => candidatePath !== path));
 
-  try {
-    const fullCoverUrl = await fullCoverLoad;
-    if (requestId !== fullCoverRequestId || path !== currentSongPath.value || !props.isExpanded) return;
-    currentCoverFull.value = fullCoverUrl || '';
-    fullCoverLoading.value = false;
-  } catch {
-    if (requestId !== fullCoverRequestId || path !== currentSongPath.value || !props.isExpanded) return;
-    currentCoverFull.value = '';
-    fullCoverLoading.value = false;
-  }
+  const fullCoverUrl = await fullCoverLoad.catch(() => '');
+  if (stale || path !== currentSongPath.value || !props.isExpanded) return;
+  currentCoverFull.value = fullCoverUrl || '';
+  fullCoverLoading.value = false;
 }, { immediate: true });
 
 watch(() => props.isExpanded, (isExpanded) => {
@@ -261,7 +252,7 @@ defineExpose({ detailCoverRef });
       :aria-label="props.isCoverFocused ? '恢复封面与歌词布局' : '居中欣赏封面，隐藏歌词'"
       :class="[
         edgeToEdge ? 'shared-cover--edge-to-edge' : '',
-        usesLargeCoverLayout ? 'top-[45%] left-[calc(75px+18%)] -translate-x-1/2 -translate-y-1/2 w-[clamp(220px,45vh,580px)]' : 'top-[calc(100vh-64px)] left-[16px] translate-x-0 translate-y-0 w-12',
+        usesLargeCoverLayout ? 'shared-cover--large' : 'top-[calc(100vh-64px)] left-[16px] translate-x-0 translate-y-0 w-12',
         coverClass,
         props.isExpanded ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none',
       ]"
@@ -270,7 +261,7 @@ defineExpose({ detailCoverRef });
         top: !usesLargeCoverLayout && footerCoverAnchor ? `${footerCoverAnchor.y}px` : undefined,
         width: !usesLargeCoverLayout && footerCoverAnchor ? `${footerCoverAnchor.width}px` : undefined,
         transform: usesLargeCoverLayout && props.isCoverFocused
-          ? 'translate3d(calc(32vw - 75px), 0, 0)' : 'translate3d(0, 0, 0)',
+          ? 'translate3d(calc(50vw - var(--player-cover-x)), 0, 0)' : 'translate3d(0, 0, 0)',
         zIndex: props.isCoverFocused || props.isFocusTransitioning ? 55 : undefined,
         opacity: props.isExpanded || (mainHasCover && footerCoverVisible) ? 1 : 0,
       }]"
@@ -338,12 +329,19 @@ defineExpose({ detailCoverRef });
   transition:
     top var(--cover-layout-duration) var(--cover-layout-easing),
     left var(--cover-layout-duration) var(--cover-layout-easing),
-    width var(--cover-layout-duration) var(--cover-layout-easing),
+    width var(--player-cover-resize-duration, var(--cover-layout-duration)) var(--cover-layout-easing),
     height var(--cover-layout-duration) var(--cover-layout-easing),
     translate var(--cover-layout-duration) var(--cover-layout-easing),
     border-radius var(--cover-shape-duration) var(--cover-layout-easing),
     opacity var(--cover-opacity-duration) var(--cover-layout-easing),
     transform var(--cover-move-duration) var(--cover-move-easing);
+}
+
+.shared-cover--large {
+  top: 45%;
+  left: var(--player-cover-x);
+  width: var(--player-cover-size);
+  translate: -50% -50%;
 }
 
 .cover-rounded-large { border-radius: 14%; }
@@ -354,7 +352,7 @@ defineExpose({ detailCoverRef });
 }
 .shared-cover.shared-cover--edge-to-edge {
   inset: 0 auto 0 0;
-  width: 63%;
+  width: calc(63% * var(--player-cover-scale));
   height: 100%;
   aspect-ratio: auto;
   translate: none;
