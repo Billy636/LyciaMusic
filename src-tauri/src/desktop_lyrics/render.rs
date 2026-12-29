@@ -20,6 +20,9 @@ use windows::{
 };
 use windows_numerics::{Matrix3x2, Vector2};
 
+const BODY_TOP: f32 = 52.;
+const BODY_BOTTOM_MARGIN: f32 = 20.;
+
 fn point(x: f32, y: f32) -> Vector2 {
     Vector2 { X: x, Y: y }
 }
@@ -827,9 +830,10 @@ impl Renderer {
             promotion_x: preview.anchor_x - current.anchor_x * promotion_scale,
             promotion_y: preview.top - current.top * promotion_scale,
             promotion_scale,
-            outgoing_distance: (outgoing.top + outgoing.height - 52.).max(0.) + 8.,
+            outgoing_distance: (outgoing.top + outgoing.height - BODY_TOP).max(0.) + 8.,
             incoming_distance: self.rows.get(1).map_or(0., |row| {
-                (self.height as f32 / self.scale - 20. - row.top + 8.).max(row.height + 8.)
+                (self.height as f32 / self.scale - BODY_BOTTOM_MARGIN - row.top + 8.)
+                    .max(row.height + 8.)
             }),
             previous,
             outgoing,
@@ -1310,8 +1314,8 @@ impl Renderer {
                 opacity: alpha,
             });
         }
-        let body_top = 52.;
-        let body_bottom = (height - 20.).max(body_top + 1.);
+        let body_top = BODY_TOP;
+        let body_bottom = (height - BODY_BOTTOM_MARGIN).max(body_top + 1.);
         let body_height = body_bottom - body_top;
         if y > body_height && attempt < 4 {
             return self.rebuild_fitted(
@@ -1464,13 +1468,14 @@ impl Renderer {
         // Resize invalidates the geometry. Changes to color or opacity can reuse it.
         let curved = alpha > 0. && radius > 0.;
         if curved && self.background_geometry.as_ref().map(|(r, _)| *r) != Some(radius) {
-            let geometry = self.target.GetFactory()?.CreateRoundedRectangleGeometry(
-                &D2D1_ROUNDED_RECT {
-                    rect: rect(0., 0., width, height),
-                    radiusX: radius,
-                    radiusY: radius,
-                },
-            )?;
+            let geometry =
+                self.target
+                    .GetFactory()?
+                    .CreateRoundedRectangleGeometry(&D2D1_ROUNDED_RECT {
+                        rect: rect(0., 0., width, height),
+                        radiusX: radius,
+                        radiusY: radius,
+                    })?;
             self.background_geometry = Some((radius, geometry));
         }
         let mut dark_icons = false;
@@ -1487,7 +1492,8 @@ impl Renderer {
             dark_icons = alpha * (0.299 * fill.r + 0.587 * fill.g + 0.114 * fill.b) > 0.52;
             if curved {
                 self.target.Clear(Some(&color("#101018", clear_alpha)));
-                self.target.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                self.target
+                    .SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                 self.brush.SetColor(&fill);
                 if let Some((_, geometry)) = &self.background_geometry {
                     self.target.FillGeometry(geometry, &self.brush, None);
@@ -1572,9 +1578,12 @@ impl Renderer {
             .clamp(0., (available - used).max(0.))
             + 24.
             + radius;
-        let y = ((52. + height - 20.) / 2.
+        let y = ((BODY_TOP + height - BODY_BOTTOM_MARGIN) / 2.
             + height * settings.player_offset_y.clamp(-100., 100.) / 100.)
-            .clamp(52. + radius, (height - 20. - radius).max(52. + radius));
+            .clamp(
+                BODY_TOP + radius,
+                (height - BODY_BOTTOM_MARGIN - radius).max(BODY_TOP + radius),
+            );
         let elapsed = (time - start).max(0.) as f32;
         let completion = progress(start, end, time);
         self.target
@@ -1607,7 +1616,12 @@ impl Renderer {
         // Keep animated sentence groups inside the lyric body; the toolbar is painted
         // separately after this fixed clip is removed.
         self.target.PushAxisAlignedClip(
-            &rect(24., 52., (width - 48.).max(1.), (height - 72.).max(1.)),
+            &rect(
+                24.,
+                BODY_TOP,
+                (width - 48.).max(1.),
+                (height - BODY_TOP - BODY_BOTTOM_MARGIN).max(1.),
+            ),
             D2D1_ANTIALIAS_MODE_ALIASED,
         );
         if let Some((transition, progress)) = self
