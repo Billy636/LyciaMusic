@@ -9,6 +9,8 @@ import { useSettings } from '../../features/settings/useSettings';
 import { useSharedTransition } from '../../composables/useSharedTransition';
 import { useToast } from '../../composables/toast';
 import { windowApi } from '../../services/tauri/windowApi';
+import type { ImmersiveHandoff } from '../../services/tauri/contracts';
+import { createImmersiveMotion } from './immersiveMotion';
 import type { SongDetail } from '../../types';
 import LyricsView from './LyricsView.vue';
 import LyricsAppearancePanel from './LyricsAppearancePanel.vue';
@@ -20,6 +22,7 @@ import SongArtistLinks from '../common/SongArtistLinks.vue';
 import { resolvePlayerDetailEscapeAction } from './playerDetailKeyboard';
 import { usePlayerBackgroundImage } from './usePlayerBackgroundImage';
 import { hideMainWindowToTray } from '../../composables/renderingPower';
+import { onMainWindowExit } from '../../composables/mainWindowExit';
 import { isPlayerDetailFullscreen as isFullscreen } from '../../composables/playerDetailFullscreen';
 import { useUiStore } from '../../shared/stores/ui';
 
@@ -87,13 +90,29 @@ const wasMaximizedBeforeFullscreen = ref(false);
 const isFullscreenTransitioning = ref(false);
 const immersiveTransition = ref<InstanceType<typeof ImmersiveTransitionOverlay> | null>(null);
 let unlistenResize: (() => void) | null = null;
+let unlistenExit: (() => void) | undefined;
 let pendingFullscreenTransitions = 0;
 let fullscreenTransitionVersion = 0;
 let fullscreenTransitionQueue = Promise.resolve();
 
-const withImmersiveTransition = async (operation: () => Promise<void>) => {
-  if (showPlayerDetail.value && immersiveTransition.value) {
-    await immersiveTransition.value.play(operation);
+const playWindowsMotion = createImmersiveMotion();
+const setDetailFullscreen = async (entering: boolean, animate = true) => {
+  const operation = async (transition?: ImmersiveHandoff) => {
+    if (entering && !showPlayerDetail.value) return false;
+    const state = await windowApi.setImmersiveFullscreen(
+      entering, !entering && wasMaximizedBeforeFullscreen.value, transition,
+    );
+    isFullscreen.value = state.isFullscreen;
+    wasMaximizedBeforeFullscreen.value = state.wasMaximizedBeforeFullscreen;
+    return state.motionReady;
+  };
+  const enabled = animate && showPlayerDetail.value && !document.hidden && !isFocusContentTransitioning.value
+    && !showPlaylist.value && !showLyricsPlayerSettingsPanel.value
+    && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (navigator.userAgent.includes('Windows')) {
+    await playWindowsMotion(entering, operation, value => { isFullscreen.value = value; }, enabled);
+  } else if (enabled && immersiveTransition.value) {
+    await immersiveTransition.value.play(async () => { await operation(); });
   } else {
     await operation();
   }
@@ -118,17 +137,7 @@ const toggleFullscreen = async () => {
   try {
     await enqueueFullscreenTransition(async () => {
       const currentFullscreen = await appWindow.isFullscreen();
-      await withImmersiveTransition(async () => {
-        // Closing the details during the lead-in must not enter fullscreen.
-        if (!currentFullscreen && !showPlayerDetail.value) return;
-        const state = await windowApi.setImmersiveFullscreen(
-          !currentFullscreen,
-          currentFullscreen && wasMaximizedBeforeFullscreen.value,
-        );
-
-        isFullscreen.value = state.isFullscreen;
-        wasMaximizedBeforeFullscreen.value = state.wasMaximizedBeforeFullscreen;
-      });
+      await setDetailFullscreen(!currentFullscreen);
       showTopChrome();
       scheduleTopChromeHide();
     });
@@ -139,7 +148,8 @@ const toggleFullscreen = async () => {
   }
 };
 
-const exitImmersiveFullscreen = async () => {
+const exitImmersiveFullscreen = async (animate = true) => {
+  if (!isFullscreenTransitioning.value && !isFullscreen.value && !wasMaximizedBeforeFullscreen.value) return;
   try {
     await enqueueFullscreenTransition(async () => {
       const currentFullscreen = await appWindow.isFullscreen();
@@ -148,14 +158,7 @@ const exitImmersiveFullscreen = async () => {
         return;
       }
 
-      await withImmersiveTransition(async () => {
-        const state = await windowApi.setImmersiveFullscreen(
-          false,
-          wasMaximizedBeforeFullscreen.value,
-        );
-        isFullscreen.value = state.isFullscreen;
-        wasMaximizedBeforeFullscreen.value = false;
-      });
+      await setDetailFullscreen(false, animate);
     });
   } catch (error) {
     console.error('Failed to exit fullscreen:', error);
@@ -335,6 +338,7 @@ const handleGlobalKeydown = (event: KeyboardEvent) => {
 
     event.preventDefault();
     event.stopPropagation();
+    if (event.repeat) return;
 
     if (isCoverFocused.value) {
       isCoverFocused.value = false;
@@ -390,6 +394,8 @@ onMounted(async () => {
     }
   });
   unlistenResize = unlisten;
+  // Restore the regular window before the window-state plugin persists it.
+  unlistenExit = await onMainWindowExit(() => settings.value.closeToTray, () => exitImmersiveFullscreen(false));
 
   window.addEventListener('keydown', handleGlobalKeydown, true);
   window.addEventListener('mousemove', handleGlobalMousemove, true);
@@ -398,6 +404,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  unlistenExit?.();
   clearTopChromeHideTimer();
   clearImmersiveCursorHideTimer();
   isImmersiveCursorHidden.value = false;
@@ -468,7 +475,11 @@ const metaInfo = computed(() => {
 
 <template>
   <ImmersiveTransitionOverlay ref="immersiveTransition" :active="showPlayerDetail" :custom-background-src="customBackgroundSrc" />
+  <div v-if="showPlayerDetail && isFullscreenTransitioning" class="fixed inset-0 z-[8000] touch-none"
+    aria-hidden="true" @pointerdown.stop.prevent @pointerup.stop.prevent @click.stop.prevent
+    @wheel.stop.prevent @contextmenu.prevent />
   <div
+    :data-immersive-resize="isFullscreenTransitioning || undefined"
     class="player-detail fixed inset-x-0 bottom-0 z-[50] flex h-[100vh] flex-col overflow-visible font-sans select-none text-white"
     :class="[
       showPlayerDetail ? 'pointer-events-auto' : 'pointer-events-none',
@@ -483,6 +494,7 @@ const metaInfo = computed(() => {
     />
     <div class="relative flex h-[100vh] w-full flex-col pt-[calc(100vh-100%)]">
       <div
+        data-immersive-background
         class="absolute inset-0 transition-all duration-600 ease-[cubic-bezier(0.22,1,0.36,1)]"
         :style="{
           opacity: showPlayerDetail ? 1 : 0,
@@ -529,7 +541,7 @@ const metaInfo = computed(() => {
           </div>
 
           <transition name="song-switch-text" mode="out-in">
-            <div v-if="!immersiveLayout || isCoverFocused" :key="currentSong?.path" class="pointer-events-none relative z-10 flex min-w-0 flex-1 items-baseline justify-center px-4 text-sm font-medium text-white/80 drop-shadow-md">
+            <div v-if="!immersiveLayout || isCoverFocused" data-immersive-title :key="currentSong?.path" class="pointer-events-none relative z-10 flex min-w-0 flex-1 items-baseline justify-center px-4 text-sm font-medium text-white/80 drop-shadow-md">
               <span class="min-w-0 truncate">{{ currentSong?.title || currentSong?.name }}</span>
               <template v-if="currentSong && (currentSong.artist || currentSong.artist_names?.length)">
                 <span class="mx-1 shrink-0 opacity-60" aria-hidden="true">-</span>
@@ -541,11 +553,12 @@ const metaInfo = computed(() => {
 
           <div class="relative z-10 flex w-1/4 items-center justify-end gap-2">
             <button
+              data-immersive-control="fullscreen"
               :title="isFullscreenTransitioning ? '正在切换沉浸模式' : isFullscreen ? '退出沉浸模式' : '沉浸模式 (全屏)'"
               :aria-label="isFullscreen ? '退出沉浸模式' : '进入沉浸模式'"
               :disabled="isFullscreenTransitioning"
               class="rounded-lg p-2 text-white/50 transition hover:bg-white/10 hover:text-white"
-              :class="isFullscreenTransitioning ? 'cursor-wait opacity-50' : ''"
+              :class="isFullscreenTransitioning ? 'cursor-wait' : ''"
               @click="toggleFullscreen"
             >
               <svg v-if="isFullscreen" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -561,7 +574,7 @@ const metaInfo = computed(() => {
                 <line x1="3" y1="21" x2="10" y2="14" />
               </svg>
             </button>
-            <button class="rounded-lg p-2 text-white/50 transition hover:bg-white/10 hover:text-white" @click="minimize">
+            <button data-immersive-control="minimize" class="rounded-lg p-2 text-white/50 transition hover:bg-white/10 hover:text-white" @click="minimize">
               <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M5 12h14" />
               </svg>
@@ -571,7 +584,7 @@ const metaInfo = computed(() => {
                 <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
               </svg>
             </button>
-            <button class="rounded-lg p-2 text-white/50 transition hover:bg-red-500 hover:text-white" @click="closeApp">
+            <button data-immersive-control="close" class="rounded-lg p-2 text-white/50 transition hover:bg-red-500 hover:text-white" @click="closeApp">
               <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M18 6L6 18M6 6l12 12" />
               </svg>
@@ -590,52 +603,55 @@ const metaInfo = computed(() => {
       />
 
       <!-- Let the left spacer pass pointer events through to the shared cover. -->
-      <div class="detail-columns pointer-events-none relative z-50 flex min-h-0 flex-1 pl-8 pr-0 pb-22">
-        <div class="cover-spacer pointer-events-none h-full w-[40%] min-w-[300px]"></div>
+      <div class="detail-viewport pointer-events-none absolute left-0 top-0 z-50 flex h-full w-full flex-col">
+        <div class="h-24 shrink-0" aria-hidden="true"></div>
+        <div class="detail-columns pointer-events-none relative z-50 flex min-h-0 flex-1 pl-8 pr-0 pb-22">
+          <div class="cover-spacer pointer-events-none h-full w-[40%] min-w-[300px]"></div>
 
-        <div
-          class="detail-content flex h-full min-h-0 min-w-0 flex-1 flex-col justify-center pt-0 pb-0 pl-2 pr-8"
-          :class="canInteractWithFocusContent ? 'pointer-events-auto' : 'pointer-events-none'"
-          :inert="!canInteractWithFocusContent"
-          :aria-hidden="!showPlayerDetail || isCoverFocused"
-          :style="staggerStyle(2, 'X', 20)"
-        >
-          <header v-if="immersiveLayout && currentSong && !isCoverFocused" class="immersive-song-heading">
-            <h2 class="truncate" :title="currentSong.title || currentSong.name">{{ currentSong.title || currentSong.name }}</h2>
-            <SongArtistLinks :song="currentSong" class="min-w-0 text-white/75" @navigate="closePlayerDetail" />
-          </header>
-          <Transition
-            name="cover-focus-content"
-            @after-leave="handleFocusContentHidden"
-            @after-enter="handleFocusContentShown"
+          <div
+            class="detail-content flex h-full min-h-0 min-w-0 flex-1 flex-col justify-center pt-0 pb-0 pl-2 pr-8"
+            :class="canInteractWithFocusContent ? 'pointer-events-auto' : 'pointer-events-none'"
+            :inert="!canInteractWithFocusContent"
+            :aria-hidden="!showPlayerDetail || isCoverFocused"
+            :style="staggerStyle(2, 'X', 20)"
           >
-            <div v-show="!isCoverFocused" class="h-full min-h-0 w-full flex-1">
-              <transition v-if="isFocusContentMounted" name="fade-scale" mode="out-in">
-                <LyricsView
-                  v-if="showPlayerDetail && hasLyricsPresentation"
-                  :appearance-preview="lyricsAppearancePreview"
-                  class="h-full"
-                />
+            <header v-if="immersiveLayout && currentSong && !isCoverFocused" class="immersive-song-heading">
+              <h2 class="truncate" :title="currentSong.title || currentSong.name">{{ currentSong.title || currentSong.name }}</h2>
+              <SongArtistLinks :song="currentSong" class="min-w-0 text-white/75" @navigate="closePlayerDetail" />
+            </header>
+            <Transition
+              name="cover-focus-content"
+              @after-leave="handleFocusContentHidden"
+              @after-enter="handleFocusContentShown"
+            >
+              <div v-show="!isCoverFocused" class="h-full min-h-0 w-full flex-1">
+                <transition v-if="isFocusContentMounted" name="fade-scale" mode="out-in">
+                  <LyricsView
+                    v-if="showPlayerDetail && hasLyricsPresentation"
+                    :appearance-preview="lyricsAppearancePreview"
+                    class="h-full"
+                  />
 
-                <transition v-else name="song-switch-meta" mode="out-in">
-                  <div
-                    :key="currentSong?.path"
-                    class="flex h-full flex-col items-center justify-center opacity-80"
-                    style="text-shadow: 0 2px 10px rgba(0,0,0,0.4);"
-                  >
+                  <transition v-else name="song-switch-meta" mode="out-in">
                     <div
-                      v-for="(info, index) in metaInfo"
-                      :key="index"
-                      class="mb-4 flex items-center text-xl font-medium tracking-wider sm:text-2xl"
+                      :key="currentSong?.path"
+                      class="flex h-full flex-col items-center justify-center opacity-80"
+                      style="text-shadow: 0 2px 10px rgba(0,0,0,0.4);"
                     >
-                      <span class="mr-4 text-white/40">{{ info.label }}</span>
-                      <span class="text-white drop-shadow-md">{{ info.value }}</span>
+                      <div
+                        v-for="(info, index) in metaInfo"
+                        :key="index"
+                        class="mb-4 flex items-center text-xl font-medium tracking-wider sm:text-2xl"
+                      >
+                        <span class="mr-4 text-white/40">{{ info.label }}</span>
+                        <span class="text-white drop-shadow-md">{{ info.value }}</span>
+                      </div>
                     </div>
-                  </div>
+                  </transition>
                 </transition>
-              </transition>
-            </div>
-          </Transition>
+              </div>
+            </Transition>
+          </div>
         </div>
       </div>
     </div>
@@ -651,22 +667,25 @@ const metaInfo = computed(() => {
 .immersive-shade {
   background: linear-gradient(90deg, transparent 38%, rgb(9 15 24 / 26%) 60%, rgb(9 15 24 / 40%));
 }
+/* Only the text column reflows in the moving viewport. The cover, background
+   and controls remain independent composited layers. */
+.detail-viewport { container: detail-viewport / size; }
 .player-detail--immersive .detail-columns { padding-left: 0; }
 .player-detail--immersive .cover-spacer { width: 54%; min-width: 0; }
-.player-detail--immersive .detail-content { padding: 0 clamp(24px, 4vw, 96px) 0 0; }
+.player-detail--immersive .detail-content { padding: 0 clamp(24px, 4cqw, 96px) 0 0; }
 .immersive-song-heading {
   flex: none;
-  margin: 0 0 clamp(12px, 3vh, 40px);
+  margin: 0 0 clamp(12px, 3cqh, 40px);
   padding-inline: 4%;
   text-shadow: 0 1px 12px rgb(0 0 0 / 32%);
 }
 .immersive-song-heading h2 {
-  font-size: clamp(21px, 2vw, 38px);
+  font-size: clamp(21px, 2cqw, 38px);
   line-height: 1.2;
   font-weight: 650;
   margin-bottom: 5px;
 }
-.player-detail--immersive.player-detail--fullscreen .detail-columns { padding-top: clamp(0px, 3vh, 48px); }
+.player-detail--immersive.player-detail--fullscreen .detail-columns { padding-top: clamp(0px, 3cqh, 48px); }
 
 .cover-focus-content-enter-active {
   transition: opacity 450ms ease-out 150ms;

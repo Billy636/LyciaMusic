@@ -359,7 +359,7 @@ onMounted(() => {
         containerHeight.value = entry.contentRect.height || 450;
       }
       nextTick(() => {
-        scrollToActiveLine(true); // 大小变化时瞬间无缝贴合
+        if (!isUserInteracting.value) scrollToActiveLine(true);
       });
     });
     resizeObserver.observe(playerRef.value);
@@ -572,7 +572,7 @@ onBeforeUnmount(() => {
 
 .light-lyric-main {
   max-width: min(100%, 920px);
-  font-size: calc(max(max(5vh, 2.5vw), 12px) * var(--lyrics-font-scale, 1));
+  font-size: calc(max(max(5cqh, 2.5cqw), 12px) * var(--lyrics-font-scale, 1));
   font-weight: 750;
   line-height: 1.16;
   overflow-wrap: anywhere;
@@ -581,7 +581,7 @@ onBeforeUnmount(() => {
 .light-lyric-subline {
   max-width: min(100%, 900px);
   margin-top: 0.42em;
-  font-size: calc(max(max(2.4vh, 1.2vw), 11px) * var(--lyrics-font-scale, 1) * var(--light-subline-font-scale, 1));
+  font-size: calc(max(max(2.4cqh, 1.2cqw), 11px) * var(--lyrics-font-scale, 1) * var(--light-subline-font-scale, 1));
   font-weight: 600;
   line-height: 1.25;
   color: rgba(255, 255, 255, 0.52);
@@ -644,13 +644,13 @@ onBeforeUnmount(() => {
   color: rgba(255, 255, 255, 0.35);
 }
 
-@media screen and (max-width: 768px) {
+@container detail-viewport (max-width: 768px) {
   .light-lyric-main {
-    font-size: calc(max(8vw, 12px) * var(--lyrics-font-scale, 1));
+    font-size: calc(max(8cqw, 12px) * var(--lyrics-font-scale, 1));
   }
 
   .light-lyric-subline {
-    font-size: calc(max(3.6vw, 11px) * var(--lyrics-font-scale, 1) * var(--light-subline-font-scale, 1));
+    font-size: calc(max(3.6cqw, 11px) * var(--lyrics-font-scale, 1) * var(--light-subline-font-scale, 1));
   }
 }
 </style>

@@ -115,6 +115,10 @@ pub fn run() {
         }))
         .on_window_event(|window, event| {
             if window.label() == "main" {
+                #[cfg(windows)]
+                if let tauri::WindowEvent::Focused(focused) = event {
+                    window_fullscreen::native::sync_layer(window, *focused);
+                }
                 if let tauri::WindowEvent::Destroyed = event {
                     window.app_handle().exit(0);
                 }

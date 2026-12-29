@@ -195,7 +195,7 @@ async function handleLightLineClick(line: LyricLine) {
 }
 
 .lyrics-writing-vertical .amll-host :deep(.amll-lyric-player) {
-  --amll-lp-font-size: calc(clamp(22px, 3.6vh, 40px) * var(--lyrics-font-scale, 1));
+  --amll-lp-font-size: calc(clamp(22px, 3.6cqh, 40px) * var(--lyrics-font-scale, 1));
   --amll-lp-line-width-aspect: 0.9;
   line-height: 1.5;
   letter-spacing: 0.1em;
@@ -214,7 +214,7 @@ async function handleLightLineClick(line: LyricLine) {
 .amll-host :deep(.amll-lyric-player) {
   --amll-lp-color: rgba(255, 255, 255, 0.95);
   --amll-lp-bg-color: transparent;
-  --amll-lp-font-size: calc(max(max(5vh, 2.5vw), 12px) * var(--lyrics-font-scale, 1));
+  --amll-lp-font-size: calc(max(max(5cqh, 2.5cqw), 12px) * var(--lyrics-font-scale, 1));
   font-family: var(--lyrics-font-family, system-ui, sans-serif);
 }
 
@@ -267,13 +267,13 @@ async function handleLightLineClick(line: LyricLine) {
   --light-align-items: flex-end;
 }
 
-@media screen and (max-width: 768px) {
+@container detail-viewport (max-width: 768px) {
   .amll-host :deep(.amll-lyric-player) {
-    --amll-lp-font-size: calc(max(8vw, 12px) * var(--lyrics-font-scale, 1));
+    --amll-lp-font-size: calc(max(8cqw, 12px) * var(--lyrics-font-scale, 1));
   }
 
   .lyrics-writing-vertical .amll-host :deep(.amll-lyric-player) {
-    --amll-lp-font-size: calc(clamp(20px, 4vw, 30px) * var(--lyrics-font-scale, 1));
+    --amll-lp-font-size: calc(clamp(20px, 4cqw, 30px) * var(--lyrics-font-scale, 1));
   }
 }
 

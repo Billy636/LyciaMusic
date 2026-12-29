@@ -425,7 +425,7 @@ onUnmounted(() => {
     @click="handleFooterClick"
     @mouseenter="handleFooterMouseEnter" @mousemove="handleFooterMouseEnter" @mouseleave="handleFooterMouseLeave"
     @focusin="isIdle = false; clearIdleTimer()" @focusout="handleFooterFocusOut" @contextmenu="openFooterContextMenu" @keydown="openFooterMenuFromKeyboard">
-    <div v-if="showPlayerDetail && currentSong && isVisualizerEnabled" class="pointer-events-none absolute inset-x-5 -top-[76px] z-40 h-16 transition-opacity duration-300" :class="isIdle ? 'opacity-25' : 'opacity-100'">
+    <div v-if="showPlayerDetail && currentSong && isVisualizerEnabled" data-immersive-spectrum class="pointer-events-none absolute inset-x-5 -top-[76px] z-40 h-16 transition-opacity duration-300" :class="isIdle ? 'opacity-25' : 'opacity-100'">
       <AudioVisualizer :active="showPlayerDetail && isVisualizerEnabled" :is-playing="isPlaying" :song-path="currentSong.path" />
     </div>
     <div v-if="!isProgressHidden" ref="progressBarRef" data-player-progress role="slider" tabindex="0" aria-label="播放进度"

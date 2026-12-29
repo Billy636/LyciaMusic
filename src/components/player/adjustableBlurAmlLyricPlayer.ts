@@ -1,4 +1,4 @@
-import { DomLyricPlayer } from '@applemusic-like-lyrics/core';
+import { DomLyricPlayer, LayoutReason } from '@applemusic-like-lyrics/core';
 
 import { clampLyricsBlurStrength, DEFAULT_LYRICS_BLUR_STRENGTH } from '../../composables/lyrics/constants';
 
@@ -22,6 +22,17 @@ export class AdjustableBlurAmlLyricPlayer extends DomLyricPlayer {
       this.applyBlur(this.bottomLine.getElement(), this.bottomLineBlur);
     };
     this.applyBlur(this.bottomLine.getElement(), this.bottomLineBlur);
+  }
+
+  override calcLayout(reason: LayoutReason) {
+    // FLIP already moves the whole lyrics column. Use AMLL's immediate
+    // positioning strategy for just this resize, preserving playback springs.
+    if (reason === LayoutReason.Resize && this.getElement().closest('[data-immersive-resize]')) {
+      super.calcLayout(LayoutReason.ContinuousScroll);
+      this.update(0);
+      return;
+    }
+    super.calcLayout(reason);
   }
 
   setBlurStrength(value: number) {

@@ -1,3 +1,4 @@
+import type { Channel } from '@tauri-apps/api/core';
 import type {
   AlbumCatalogItem,
   ArtistCatalogItem,
@@ -262,9 +263,23 @@ export interface PreparedCustomBackgroundImage {
   displayHeight: number;
 }
 
+export type ViewportRect = [number, number, number, number];
+export interface ViewportChange {
+  source: ViewportRect;
+  width: number;
+  height: number;
+  ready: string;
+  presenting: boolean;
+}
+export interface ImmersiveHandoff {
+  handoff: Channel<ViewportChange>;
+  crop?: ViewportRect;
+}
+
 export interface ImmersiveFullscreenState {
   isFullscreen: boolean;
   wasMaximizedBeforeFullscreen: boolean;
+  motionReady: boolean;
 }
 
 export interface TauriCommandMap {
@@ -556,7 +571,7 @@ export interface TauriCommandMap {
     response: ForegroundFullscreenState;
   };
   set_immersive_fullscreen: {
-    payload: { fullscreen: boolean; restoreMaximized: boolean };
+    payload: { fullscreen: boolean; restoreMaximized: boolean } & Partial<ImmersiveHandoff>;
     response: ImmersiveFullscreenState;
   };
   refresh_current_window_topmost: {
