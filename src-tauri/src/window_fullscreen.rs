@@ -1,26 +1,22 @@
 use serde::Serialize;
 
 #[cfg(windows)]
-mod preview;
+mod dissolve;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImmersiveFullscreenState {
     pub is_fullscreen: bool,
     pub was_maximized_before_fullscreen: bool,
-    pub motion_ready: bool,
 }
 
-// The native cover bridges a single viewport resize. All geometry animation
-// runs on the live WebView layers while it has the larger viewport.
+// The WebView acknowledges a paint at the actual destination size.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ViewportChange {
-    source: [f32; 4],
     width: i32,
     height: i32,
     ready: String,
-    presenting: bool,
 }
 
 #[tauri::command]
@@ -30,7 +26,7 @@ pub async fn set_immersive_fullscreen(
     fullscreen: bool,
     restore_maximized: bool,
     handoff: Option<tauri::ipc::JavaScriptChannelId>,
-    crop: Option<[f32; 4]>,
+    backdrop: Option<String>,
 ) -> Result<ImmersiveFullscreenState, String> {
     #[cfg(windows)]
     {
@@ -39,7 +35,7 @@ pub async fn set_immersive_fullscreen(
         }
         let handoff = handoff.map(|id| id.channel_on(webview));
         tauri::async_runtime::spawn_blocking(move || {
-            native::transition(&window, fullscreen, restore_maximized, handoff, crop)
+            native::transition(&window, fullscreen, restore_maximized, handoff, backdrop)
         })
         .await
         .map_err(|e| e.to_string())?
@@ -70,7 +66,6 @@ fn instant(
         return Ok(ImmersiveFullscreenState {
             is_fullscreen: true,
             was_maximized_before_fullscreen: was_maximized,
-            motion_ready: false,
         });
     }
 
@@ -85,32 +80,57 @@ fn instant(
     Ok(ImmersiveFullscreenState {
         is_fullscreen: false,
         was_maximized_before_fullscreen: false,
-        motion_ready: false,
     })
 }
 
 #[cfg(windows)]
 pub(crate) mod native {
-    use super::preview::Overlay;
+    use super::dissolve::Dissolve;
     use super::*;
-    use std::{sync::Mutex, time::Duration};
+    use std::{
+        sync::{
+            atomic::{AtomicPtr, Ordering},
+            Mutex,
+        },
+        time::Duration,
+    };
     use tauri::{Listener, Manager};
     use windows_sys::Win32::{
         Foundation::{HWND, POINT, RECT},
         Graphics::{
             Dwm::{
-                DwmFlush, DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_CLOAK,
+                DwmFlush, DwmGetWindowAttribute, DwmSetWindowAttribute,
                 DWMWA_TRANSITIONS_FORCEDISABLED,
             },
             Gdi::{
-                ClientToScreen, CreateRectRgn, DeleteObject, GetMonitorInfoW, GetWindowRgnBox,
-                MonitorFromWindow, SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+                ClientToScreen, GetMonitorInfoW, MonitorFromWindow, MONITORINFO,
+                MONITOR_DEFAULTTONEAREST,
             },
         },
         UI::WindowsAndMessaging::*,
     };
+    // Only the serialized main-window command can own this guard. The UI
+    // thread must never wait on its mutex while processing a window message.
+    static RESIZING: AtomicPtr<std::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
+    pub(crate) fn is_resizing(hwnd: HWND) -> bool {
+        RESIZING.load(Ordering::Relaxed) == hwnd
+    }
+
+    struct ResizeGuard;
+    impl ResizeGuard {
+        fn begin(hwnd: HWND) -> Self {
+            RESIZING.store(hwnd, Ordering::Relaxed);
+            Self
+        }
+    }
+    impl Drop for ResizeGuard {
+        fn drop(&mut self) {
+            RESIZING.store(std::ptr::null_mut(), Ordering::Relaxed);
+        }
+    }
+
     // The WebView occupies the client area. Invisible resize borders are
-    // part of GetWindowRect, but not part of either CSS layout or the snapshot.
+    // part of GetWindowRect, but not part of the WebView layout.
     fn client_rect(hwnd: HWND) -> Option<RECT> {
         unsafe {
             let mut rect: RECT = std::mem::zeroed();
@@ -128,43 +148,6 @@ pub(crate) mod native {
                 right: origin.x + rect.right,
                 bottom: origin.y + rect.bottom,
             })
-        }
-    }
-
-    // The first WebView surface after a fullscreen resize can still be at
-    // (0,0). While uncloaking, expose only pixels under the stationary cover.
-    // Never replace a pre-existing region owned by the window manager.
-    struct RevealClip(HWND);
-    impl RevealClip {
-        fn install(hwnd: HWND, cover: RECT) -> Option<Self> {
-            unsafe {
-                let mut bounds: RECT = std::mem::zeroed();
-                if GetWindowRgnBox(hwnd, &mut bounds) != 0 || GetWindowRect(hwnd, &mut bounds) == 0
-                {
-                    return None;
-                }
-                let region = CreateRectRgn(
-                    cover.left - bounds.left,
-                    cover.top - bounds.top,
-                    cover.right - bounds.left,
-                    cover.bottom - bounds.top,
-                );
-                if region.is_null() {
-                    return None;
-                }
-                if SetWindowRgn(hwnd, region, 0) == 0 {
-                    DeleteObject(region);
-                    return None;
-                }
-                Some(Self(hwnd))
-            }
-        }
-    }
-    impl Drop for RevealClip {
-        fn drop(&mut self) {
-            unsafe {
-                SetWindowRgn(self.0, std::ptr::null_mut(), 1);
-            }
         }
     }
 
@@ -203,9 +186,10 @@ pub(crate) mod native {
             let size = std::mem::size_of::<i32>() as u32;
             let key = DWMWA_TRANSITIONS_FORCEDISABLED as u32;
             unsafe {
-                if DwmGetWindowAttribute(hwnd, key, (&mut old as *mut i32).cast(), size) < 0
-                    || DwmSetWindowAttribute(hwnd, key, (&1i32 as *const i32).cast(), size) < 0
-                {
+                // Some compositors support setting this flag but not reading it.
+                // This window normally uses the system default.
+                DwmGetWindowAttribute(hwnd, key, (&mut old as *mut i32).cast(), size);
+                if DwmSetWindowAttribute(hwnd, key, (&1i32 as *const i32).cast(), size) < 0 {
                     return None;
                 }
             }
@@ -225,99 +209,31 @@ pub(crate) mod native {
         }
     }
 
-    // Hide the old framebuffer while Windows changes the client bounds.
-    // Always undo our own cloak, including on errors and renderer timeouts.
-    struct Cloak(HWND);
-    impl Cloak {
-        fn set(hwnd: HWND, enabled: bool) -> bool {
-            let value = i32::from(enabled);
-            unsafe {
-                DwmSetWindowAttribute(
-                    hwnd,
-                    DWMWA_CLOAK as u32,
-                    (&value as *const i32).cast(),
-                    std::mem::size_of::<i32>() as u32,
-                ) >= 0
-            }
-        }
-    }
-    impl Drop for Cloak {
-        fn drop(&mut self) {
-            Self::set(self.0, false);
-        }
-    }
-
-    fn prepare(
-        win: &tauri::Window,
-        hwnd: HWND,
-        crop: Option<[f32; 4]>,
-    ) -> Option<(Overlay, [f32; 4])> {
-        if !motion_enabled() || unsafe { GetForegroundWindow() != hwnd || IsIconic(hwnd) != 0 } {
-            return None;
-        }
-        let from = client_rect(hwnd)?;
-        let screen = monitor_rect(hwnd)?;
-        let w = (screen.right - screen.left) as f32;
-        let h = (screen.bottom - screen.top) as f32;
-        let source = [
-            (from.left - screen.left) as f32 / w,
-            (from.top - screen.top) as f32 / h,
-            (from.right - from.left) as f32 / w,
-            (from.bottom - from.top) as f32 / h,
-        ];
-        let [x, y, width, height] = crop.unwrap_or(source);
-        if ![x, y, width, height].iter().all(|n| n.is_finite())
-            || width <= 0.
-            || height <= 0.
-            || x < 0.
-            || y < 0.
-            || x + width > 1.00001
-            || y + height > 1.00001
-        {
-            return None;
-        }
-        let at = RECT {
-            left: screen.left + (x * w).round() as i32,
-            top: screen.top + (y * h).round() as i32,
-            right: screen.left + ((x + width) * w).round() as i32,
-            bottom: screen.top + ((y + height) * h).round() as i32,
-        };
-        let overlay = Overlay::create(win, hwnd, at, crop)?;
-        Some((overlay, source))
-    }
-
     fn wait_for_layout(
         win: &tauri::Window,
         hwnd: HWND,
         channel: &tauri::ipc::Channel<ViewportChange>,
-        source: [f32; 4],
-        presenting: bool,
-    ) -> bool {
+    ) {
         let Some(view) = client_rect(hwnd) else {
-            return false;
+            return;
         };
-        let ready = format!("immersive-ready-{}-{}", channel.id(), presenting);
+        let ready = format!("immersive-ready-{}", channel.id());
         let (tx, rx) = std::sync::mpsc::channel();
         let app = win.app_handle();
-        let token = app.once(ready.clone(), move |event| {
-            let _ = tx.send(event.payload() == "true");
+        let token = app.once(ready.clone(), move |_| {
+            let _ = tx.send(());
         });
         let sent = channel
             .send(ViewportChange {
-                source,
                 width: view.right - view.left,
                 height: view.bottom - view.top,
                 ready,
-                presenting,
             })
             .is_ok();
-        let timeout = if presenting { 90 } else { 210 };
-        let acknowledged = sent
-            && rx
-                .recv_timeout(Duration::from_millis(timeout))
-                .unwrap_or(false);
+        if sent {
+            let _ = rx.recv_timeout(Duration::from_millis(185));
+        }
         app.unlisten(token);
-        acknowledged
     }
 
     // The main window is the only immersive window. Both focus events and
@@ -333,6 +249,9 @@ pub(crate) mod native {
         let fullscreen = focused && win.is_fullscreen().unwrap_or(false);
         TEMPORARY_PIN.with(|pin| unsafe {
             let promote = fullscreen && GetForegroundWindow() == hwnd && IsIconic(hwnd) == 0;
+            if promote && is_resizing(hwnd) {
+                return;
+            }
             if !promote && !pin.get() {
                 return;
             }
@@ -341,6 +260,12 @@ pub(crate) mod native {
                 return;
             }
             let already_pinned = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
+            if already_pinned == promote {
+                if !promote {
+                    pin.set(false);
+                }
+                return;
+            }
             if SetWindowPos(
                 hwnd,
                 if promote {
@@ -362,7 +287,17 @@ pub(crate) mod native {
 
     fn refresh_layer(win: &tauri::Window) {
         let main = win.clone();
-        let _ = win.run_on_main_thread(move || sync_layer(&main, true));
+        let (tx, rx) = std::sync::mpsc::channel();
+        if win
+            .run_on_main_thread(move || {
+                sync_layer(&main, true);
+                let _ = tx.send(());
+            })
+            .is_ok()
+        {
+            // This runs on the blocking command worker, never on the UI thread.
+            let _ = rx.recv_timeout(Duration::from_millis(100));
+        }
     }
 
     // Save the placement before unmaximizing. Tao saves its copy later, after
@@ -418,7 +353,7 @@ pub(crate) mod native {
         on: bool,
         restore: bool,
         handoff: Option<tauri::ipc::Channel<ViewportChange>>,
-        crop: Option<[f32; 4]>,
+        backdrop: Option<String>,
     ) -> Result<ImmersiveFullscreenState, String> {
         static TRANSITION: Mutex<Option<Placement>> = Mutex::new(None);
         let mut previous = TRANSITION.lock().map_err(|e| e.to_string())?;
@@ -431,24 +366,27 @@ pub(crate) mod native {
             return Ok(ImmersiveFullscreenState {
                 is_fullscreen: on,
                 was_maximized_before_fullscreen: on && restore,
-                motion_ready: false,
             });
         }
         let origin = Placement::capture(hwnd);
-        let overlay = handoff
-            .as_ref()
-            .and_then(|_| prepare(win, hwnd, if on { None } else { crop }));
-        let _guard = Transitions::pause(hwnd);
-        let cloak = if overlay.is_some() && Cloak::set(hwnd, true) {
-            // Apply the cloak before Windows moves the client origin to (0,0).
-            unsafe {
-                DwmFlush();
-            }
-            Some(Cloak(hwnd))
+        let dissolve = if handoff.is_some() && motion_enabled() {
+            origin.as_ref().and_then(|placement| {
+                Dissolve::begin(win, hwnd, placement.screen, backdrop.as_deref()?)
+            })
         } else {
             None
         };
-        let mut result = instant(win, on, restore)?;
+        if on && handoff.is_some() && !dissolve::in_foreground(hwnd) {
+            // Restoring a maximized window can otherwise steal focus back
+            // from the app the user selected during the fade.
+            return Ok(ImmersiveFullscreenState {
+                is_fullscreen: false,
+                was_maximized_before_fullscreen: false,
+            });
+        }
+        let _guard = Transitions::pause(hwnd);
+        let resize = ResizeGuard::begin(hwnd);
+        let result = instant(win, on, restore)?;
         // The logical fullscreen bit alone does not confirm the Win32 resize.
         let state = win.is_fullscreen().map_err(|e| e.to_string())?;
         let wrong_screen = on
@@ -462,6 +400,7 @@ pub(crate) mod native {
                     p.restore_if_needed(hwnd);
                 }
             }
+            drop(resize);
             refresh_layer(win);
             return Err("窗口未完成全屏切换".into());
         }
@@ -470,25 +409,16 @@ pub(crate) mod native {
         } else if let Some(p) = previous.take() {
             p.restore_if_needed(hwnd);
         }
-        if let (Some((overlay, source)), Some(channel)) = (overlay, handoff) {
-            let prepared = wait_for_layout(win, hwnd, &channel, source, false);
-            let clip = if on && prepared {
-                RevealClip::install(hwnd, overlay.at)
-            } else {
-                None
-            };
-            drop(cloak);
-            // A cloaked WebView can acknowledge layout without presenting it.
-            // Keep the preview through the first visible paint, not a fixed sleep.
-            if prepared {
-                result.motion_ready = wait_for_layout(win, hwnd, &channel, source, true);
-            }
+        if let (Some(layer), Some(channel)) = (dissolve, handoff) {
+            wait_for_layout(win, hwnd, &channel);
             unsafe {
                 DwmFlush();
             }
-            drop(clip);
-            drop(overlay);
+            layer.reveal();
         }
+        // Promoting the player while the dissolve is visible can move it
+        // above the popup, exposing Windows' intermediate restore surface.
+        drop(resize);
         refresh_layer(win);
         Ok(result)
     }

@@ -263,23 +263,19 @@ export interface PreparedCustomBackgroundImage {
   displayHeight: number;
 }
 
-export type ViewportRect = [number, number, number, number];
 export interface ViewportChange {
-  source: ViewportRect;
   width: number;
   height: number;
   ready: string;
-  presenting: boolean;
 }
 export interface ImmersiveHandoff {
   handoff: Channel<ViewportChange>;
-  crop?: ViewportRect;
+  backdrop: string;
 }
 
 export interface ImmersiveFullscreenState {
   isFullscreen: boolean;
   wasMaximizedBeforeFullscreen: boolean;
-  motionReady: boolean;
 }
 
 export interface TauriCommandMap {

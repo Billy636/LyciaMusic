@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { Disc3 } from 'lucide-vue-next';
 import { MAX_PLAYER_COVER_SCALE, useLyrics } from '../../composables/lyrics';
 import { useSongDetailCache } from '../../composables/useSongDetailCache';
 import { usePlaybackController } from '../../features/playback/usePlaybackController';
@@ -10,7 +11,7 @@ import { useSharedTransition } from '../../composables/useSharedTransition';
 import { useToast } from '../../composables/toast';
 import { windowApi } from '../../services/tauri/windowApi';
 import type { ImmersiveHandoff } from '../../services/tauri/contracts';
-import { createImmersiveMotion } from './immersiveMotion';
+import { playWindowsMotion } from './immersiveMotion';
 import type { SongDetail } from '../../types';
 import LyricsView from './LyricsView.vue';
 import LyricsAppearancePanel from './LyricsAppearancePanel.vue';
@@ -21,6 +22,7 @@ import ImmersiveTransitionOverlay from './ImmersiveTransitionOverlay.vue';
 import SongArtistLinks from '../common/SongArtistLinks.vue';
 import { resolvePlayerDetailEscapeAction } from './playerDetailKeyboard';
 import { usePlayerBackgroundImage } from './usePlayerBackgroundImage';
+import { ARTWORK_FADE_MS, useImmersiveArtwork } from './useImmersiveArtwork';
 import { hideMainWindowToTray } from '../../composables/renderingPower';
 import { onMainWindowExit } from '../../composables/mainWindowExit';
 import { isPlayerDetailFullscreen as isFullscreen } from '../../composables/playerDetailFullscreen';
@@ -40,6 +42,8 @@ const { src: customBackgroundSrc } = backgroundImage;
 const { parsedLyrics, lyricsStatus, lyricsSettings, showLyricsPlayerSettingsPanel } = useLyrics();
 const immersiveLayout = computed(() => lyricsSettings.playerPageStyle === 'immersive');
 const coverVisible = computed(() => lyricsSettings.playerCoverVisible !== false);
+const immersiveOpen = computed(() => immersiveLayout.value && showPlayerDetail.value);
+const artwork = useImmersiveArtwork(immersiveOpen);
 const lyricsAppearancePreview = ref(readLyricsAppearanceDraft(lyricsSettings));
 const hasLyricsPresentation = computed(() => lyricsStatus.value === 'loading'
   || lyricsStatus.value === 'error'
@@ -56,7 +60,6 @@ let topChromeHideTimer: ReturnType<typeof setTimeout> | null = null;
 const isImmersiveCursorHidden = ref(false);
 let immersiveCursorHideTimer: ReturnType<typeof setTimeout> | null = null;
 const currentSongDetail = ref<SongDetail | null>(null);
-let detailRequestId = 0;
 
 const { isPlayerCoverFocused: isCoverFocused } = storeToRefs(useUiStore());
 watch(coverVisible, (visible) => {
@@ -100,22 +103,20 @@ let pendingFullscreenTransitions = 0;
 let fullscreenTransitionVersion = 0;
 let fullscreenTransitionQueue = Promise.resolve();
 
-const playWindowsMotion = createImmersiveMotion();
 const setDetailFullscreen = async (entering: boolean, animate = true) => {
   const operation = async (transition?: ImmersiveHandoff) => {
-    if (entering && !showPlayerDetail.value) return false;
+    if (entering && !showPlayerDetail.value) return;
     const state = await windowApi.setImmersiveFullscreen(
       entering, !entering && wasMaximizedBeforeFullscreen.value, transition,
     );
     isFullscreen.value = state.isFullscreen;
     wasMaximizedBeforeFullscreen.value = state.wasMaximizedBeforeFullscreen;
-    return state.motionReady;
   };
   const enabled = animate && showPlayerDetail.value && !document.hidden && !isFocusContentTransitioning.value
     && !showPlaylist.value && !showLyricsPlayerSettingsPanel.value
     && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (navigator.userAgent.includes('Windows')) {
-    await playWindowsMotion(entering, operation, value => { isFullscreen.value = value; }, enabled);
+  if (enabled && navigator.userAgent.includes('Windows')) {
+    await playWindowsMotion(entering, operation, value => { isFullscreen.value = value; });
   } else if (enabled && immersiveTransition.value) {
     await immersiveTransition.value.play(async () => { await operation(); });
   } else {
@@ -264,43 +265,22 @@ watch(showPlayerDetail, async (visible) => {
   // content state so even a quick reopen cannot flash partially faded lyrics.
   isFocusContentTransitioning.value = false;
   isFocusContentMounted.value = !isCoverFocused.value;
-  currentSongDetail.value = null;
   clearSongDetailCache();
 
   // Exit fullscreen if we collapse the player details page
   await exitImmersiveFullscreen();
 });
 
-watch([showPlayerDetail, () => currentSong.value?.path ?? ''], async ([visible, path]) => {
-  const requestId = ++detailRequestId;
-
-  if (!visible || !path) {
-    currentSongDetail.value = null;
-    return;
-  }
-
-  try {
-    const detail = await loadSongDetail(path);
-    if (
-      requestId !== detailRequestId
-      || !showPlayerDetail.value
-      || path !== (currentSong.value?.path ?? '')
-    ) {
-      return;
-    }
-
-    currentSongDetail.value = detail;
-  } catch {
-    if (
-      requestId !== detailRequestId
-      || !showPlayerDetail.value
-      || path !== (currentSong.value?.path ?? '')
-    ) {
-      return;
-    }
-
-    currentSongDetail.value = null;
-  }
+// The lyrics and focused-cover layouts don't use file metadata.
+const metadataPath = computed(() => showPlayerDetail.value && !hasLyricsPresentation.value
+  && isFocusContentMounted.value ? currentSong.value?.path : undefined);
+watch(metadataPath, async (path, _, onCleanup) => {
+  currentSongDetail.value = null;
+  if (!path) return;
+  let stale = false;
+  onCleanup(() => { stale = true; });
+  const detail = await loadSongDetail(path).catch(() => null);
+  if (!stale) currentSongDetail.value = detail;
 }, { immediate: true });
 
 const isTypingTarget = (target: EventTarget | null) => {
@@ -456,6 +436,28 @@ const handleClose = () => {
   closePlayerDetail();
 };
 
+const immersiveInfo = computed(() => {
+  const song = currentSong.value;
+  if (!song || hasLyricsPresentation.value) return null;
+  const detail = currentSongDetail.value;
+  const album = song.album?.trim();
+  const rate = detail?.sample_rate || song.sample_rate;
+  const depth = detail?.bit_depth || song.bit_depth;
+  const bitrate = detail?.bitrate || song.bitrate;
+  return {
+    album: album === (song.title || song.name).trim() ? '' : album,
+    year: detail?.year || song.year,
+    genre: detail?.genre || song.genre,
+    format: detail?.format || song.format || detail?.container || song.container,
+    specs: [
+      depth && `${depth} bit`,
+      rate && `${rate / 1000} kHz`,
+      bitrate && `${Math.round(bitrate)} kbps`,
+      formatFileSize(detail?.file_size || song.file_size),
+    ].filter(Boolean),
+  };
+});
+
 const metaInfo = computed(() => {
   if (!currentSong.value) return [];
 
@@ -487,6 +489,7 @@ const metaInfo = computed(() => {
     :data-immersive-resize="isFullscreenTransitioning || undefined"
     class="player-detail fixed inset-x-0 bottom-0 z-[50] flex h-[100vh] flex-col overflow-visible font-sans select-none text-white"
     :style="{
+      '--artwork-fade': `${ARTWORK_FADE_MS}ms`,
       '--player-cover-scale': lyricsAppearancePreview.playerCoverScale,
       '--player-cover-max-scale': MAX_PLAYER_COVER_SCALE,
       '--player-cover-resize-duration': showLyricsPlayerSettingsPanel ? '0ms' : undefined,
@@ -507,17 +510,36 @@ const metaInfo = computed(() => {
       @preview="lyricsAppearancePreview = $event"
     />
     <div class="relative flex h-[100vh] w-full flex-col pt-[calc(100vh-100%)]">
-      <div
-        data-immersive-background
-        class="absolute inset-0 transition-all duration-600 ease-[cubic-bezier(0.22,1,0.36,1)]"
-        :style="{
-          opacity: showPlayerDetail ? 1 : 0,
-          transform: showPlayerDetail ? 'translateY(0)' : 'translateY(100%)',
-        }"
-      >
-        <PlayerDetailBackground :bgOpacity="1" :active="showPlayerDetail" :custom-background-src="customBackgroundSrc" />
-        <div v-if="immersiveLayout" class="immersive-shade absolute inset-0 pointer-events-none"></div>
-        <div class="absolute inset-0 z-[-1] bg-[#0a0a0a]"></div>
+      <div class="absolute inset-0"
+        :class="{ 'immersive-entry': immersiveOpen && artwork, 'immersive-preparing': immersiveOpen && !artwork }">
+        <div
+          data-immersive-background
+          class="absolute inset-0 transition-all duration-600 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          :style="{
+            opacity: showPlayerDetail ? 1 : 0,
+            transform: immersiveLayout || showPlayerDetail ? 'translateY(0)' : 'translateY(100%)',
+          }"
+        >
+          <PlayerDetailBackground
+            :active="showPlayerDetail && (!immersiveLayout || !!artwork)"
+            :custom-background-src="customBackgroundSrc"
+            :artwork="artwork"
+          />
+          <div v-if="immersiveLayout" class="immersive-shade absolute inset-0 pointer-events-none"></div>
+          <div class="absolute inset-0 z-[-1] bg-[#0a0a0a]"></div>
+        </div>
+
+        <!-- The collapsed cover belongs to the main footer, independently of this page's preference. -->
+        <PlayerDetailLeft
+          v-if="!showPlayerDetail || coverVisible"
+          :immersive-artwork="immersiveLayout"
+          :artwork="artwork"
+          :isExpanded="showPlayerDetail"
+          :isResizingWindow="isFullscreenTransitioning"
+          :isCoverFocused="isCoverFocused"
+          :isFocusTransitioning="isFocusContentTransitioning"
+          @toggle-focus="isCoverFocused = !isCoverFocused"
+        />
       </div>
 
       <div
@@ -607,17 +629,6 @@ const metaInfo = computed(() => {
         </div>
       </div>
 
-      <!-- The collapsed cover belongs to the main footer, independently of this page's preference. -->
-      <PlayerDetailLeft
-        v-if="!showPlayerDetail || coverVisible"
-        :immersive-artwork="immersiveLayout"
-        :isExpanded="showPlayerDetail"
-        :isResizingWindow="isFullscreenTransitioning"
-        :isCoverFocused="isCoverFocused"
-        :isFocusTransitioning="isFocusContentTransitioning"
-        @toggle-focus="isCoverFocused = !isCoverFocused"
-      />
-
       <!-- Let the left spacer pass pointer events through to the shared cover. -->
       <div class="detail-viewport pointer-events-none absolute left-0 top-0 z-50 flex h-full w-full flex-col">
         <div class="h-24 shrink-0" aria-hidden="true"></div>
@@ -631,24 +642,45 @@ const metaInfo = computed(() => {
             :aria-hidden="!showPlayerDetail || isCoverFocused"
             :style="staggerStyle(2, 'X', 20)"
           >
-            <header v-if="immersiveLayout && currentSong && !isCoverFocused" class="immersive-song-heading">
-              <h2 class="truncate" :title="currentSong.title || currentSong.name">{{ currentSong.title || currentSong.name }}</h2>
-              <SongArtistLinks :song="currentSong" class="min-w-0 text-white/75" @navigate="closePlayerDetail" />
-            </header>
             <Transition
               name="cover-focus-content"
               @after-leave="handleFocusContentHidden"
               @after-enter="handleFocusContentShown"
             >
-              <div v-show="!isCoverFocused" class="h-full min-h-0 w-full flex-1">
-                <transition v-if="isFocusContentMounted" name="fade-scale" mode="out-in">
+              <div v-show="!isCoverFocused" class="h-full min-h-0 w-full flex-1"
+                :class="{ 'flex flex-col justify-center': immersiveLayout }">
+                <header
+                  v-if="immersiveLayout && currentSong && showPlayerDetail && isFocusContentMounted"
+                  class="immersive-song-heading"
+                  :class="{ 'immersive-song-heading--compact': hasLyricsPresentation }"
+                  :style="{ textAlign: hasLyricsPresentation ? lyricsSettings.playerAlignment : undefined }"
+                >
+                  <div v-if="immersiveInfo && (immersiveInfo.album || immersiveInfo.year || immersiveInfo.genre)"
+                    class="immersive-release" :title="currentSong.album">
+                    <Disc3 aria-hidden="true" :stroke-width="1.65" />
+                    <span v-if="immersiveInfo.album" class="truncate">{{ immersiveInfo.album }}</span>
+                    <span v-if="immersiveInfo.year" class="truncate">{{ immersiveInfo.year }}</span>
+                    <span v-if="immersiveInfo.genre" class="truncate" :title="immersiveInfo.genre">{{ immersiveInfo.genre }}</span>
+                  </div>
+                  <h2 :title="currentSong.title || currentSong.name">{{ currentSong.title || currentSong.name }}</h2>
+                  <SongArtistLinks v-if="currentSong.artist || currentSong.artist_names?.length"
+                    :song="currentSong" class="immersive-artists" @navigate="closePlayerDetail" />
+                  <div v-if="immersiveInfo && (immersiveInfo.format || immersiveInfo.specs.length)"
+                    class="immersive-audio" aria-label="音频信息">
+                    <span v-if="immersiveInfo.format" class="immersive-format">{{ immersiveInfo.format }}</span>
+                    <span v-for="spec in immersiveInfo.specs" :key="spec">{{ spec }}</span>
+                  </div>
+                </header>
+                <transition v-if="isFocusContentMounted" name="fade-scale" mode="out-in"
+                  :css="!immersiveLayout || hasLyricsPresentation">
                   <LyricsView
                     v-if="showPlayerDetail && hasLyricsPresentation"
                     :appearance-preview="lyricsAppearancePreview"
                     class="h-full"
+                    :class="{ 'immersive-lyrics': immersiveLayout }"
                   />
 
-                  <transition v-else name="song-switch-meta" mode="out-in">
+                  <transition v-else-if="!immersiveLayout" name="song-switch-meta" mode="out-in">
                     <div
                       :key="currentSong?.path"
                       class="flex h-full flex-col items-center justify-center opacity-80"
@@ -686,8 +718,31 @@ const metaInfo = computed(() => {
   --player-cover-size: calc(var(--player-cover-base) * var(--player-cover-scale));
 }
 
+/* One entrance for the composed scene. The collapsed thumbnail still belongs
+   to the footer, so it must stay visible outside this animation. */
+.immersive-preparing { opacity: 0; }
+.immersive-entry > [data-immersive-background],
+.immersive-preparing > [data-immersive-background] { transition: none; }
+.player-detail :deep(.artwork-switch-leave-active) { position: absolute; inset: 0; }
+.player-detail :deep(.artwork-mist),
+.player-detail :deep(.artwork-mist > div) { transition-duration: 0ms; }
+@media (prefers-reduced-motion: no-preference) {
+  .immersive-entry { animation: immersive-reveal var(--artwork-fade) ease-out; }
+  @keyframes immersive-reveal { from { opacity: 0; } to { opacity: 1; } }
+  .player-detail :deep(.artwork-switch-enter-from),
+  .player-detail :deep(.artwork-switch-leave-to) { opacity: 0; }
+  .player-detail :deep(.artwork-switch-enter-active),
+  .player-detail :deep(.artwork-switch-leave-active) { transition: opacity var(--artwork-fade) ease-in-out; }
+  .player-detail :deep(.artwork-mist:not(.artwork-mist--initial)),
+  .player-detail :deep(.artwork-mist:not(.artwork-mist--initial) > div) {
+    transition-duration: var(--artwork-fade);
+    transition-timing-function: ease-in-out;
+  }
+}
+
 .immersive-shade {
-  background: linear-gradient(90deg, transparent 38%, rgb(9 15 24 / 26%) 60%, rgb(9 15 24 / 40%));
+  background: linear-gradient(108deg, transparent 26%, rgb(10 12 23 / 18%) 42%,
+    rgb(9 12 25 / 42%) 60%, rgb(6 8 19 / 72%) 100%);
 }
 /* Only the text column reflows in the moving viewport. The cover, background
    and controls remain independent composited layers. */
@@ -697,8 +752,8 @@ const metaInfo = computed(() => {
   width: max(40%, var(--player-cover-x) + var(--player-cover-size) / 2 - 1rem);
 }
 .player-detail--immersive .detail-columns { padding-left: 0; }
-.player-detail--immersive .cover-spacer { width: calc(54% * var(--player-cover-scale)); }
-.player-detail--immersive .detail-content { padding: 0 clamp(24px, 4cqw, 96px) 0 0; }
+.player-detail--immersive .cover-spacer { width: calc(53% * var(--player-cover-scale)); }
+.player-detail--immersive .detail-content { padding: 0 clamp(20px, 3cqw, 96px) 0 0; }
 .player-detail--cover-hidden .detail-columns { padding-inline: 0; }
 .player-detail--cover-hidden .detail-content { padding-inline: clamp(20px, 5cqw, 96px); }
 .player-detail--cover-hidden .immersive-shade { background: rgb(9 12 25 / 38%); }
@@ -710,15 +765,86 @@ const metaInfo = computed(() => {
 }
 .immersive-song-heading {
   flex: none;
-  margin: 0 0 clamp(12px, 3cqh, 40px);
-  padding-inline: 4%;
-  text-shadow: 0 1px 12px rgb(0 0 0 / 32%);
+  margin-inline: clamp(18px, 3cqw, 80px);
+  line-height: 1.45;
+  text-shadow: 0 2px 8px rgb(0 0 0 / 20%);
 }
 .immersive-song-heading h2 {
-  font-size: clamp(21px, 2cqw, 38px);
-  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  text-wrap: balance;
+  font-size: clamp(25px, min(2.75cqw, 5.5cqh), 62px);
+  line-height: 1.26;
   font-weight: 650;
-  margin-bottom: 5px;
+  letter-spacing: -0.018em;
+}
+.immersive-artists {
+  margin-top: .65em;
+  color: rgb(255 255 255 / 80%);
+  font-size: clamp(16px, 1.45cqw, 30px);
+  font-weight: 500;
+}
+.immersive-lyrics {
+  flex: 1;
+  font-weight: 550;
+}
+.immersive-release,
+.immersive-audio {
+  display: flex;
+  align-items: center;
+  gap: .7em;
+  font-size: clamp(13px, 1.04cqw, 21px);
+  font-weight: 500;
+  color: rgb(255 255 255 / 68%);
+}
+.immersive-release { margin-bottom: 1.35em; }
+.immersive-release svg { width: 1.35em; height: 1.35em; flex: none; }
+.immersive-release span + span::before,
+.immersive-audio span:not(.immersive-format) + span::before {
+  content: '·';
+  margin-right: .7em;
+  opacity: .65;
+}
+.immersive-audio {
+  flex-wrap: wrap;
+  margin-top: clamp(22px, 4cqh, 56px);
+  padding-top: clamp(14px, 2.4cqh, 36px);
+  background: linear-gradient(to right, rgb(255 255 255 / 24%), transparent) top left / 100% 1px no-repeat;
+  font-variant-numeric: tabular-nums;
+}
+.immersive-format {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 1px solid rgb(255 255 255 / 42%);
+  border-radius: .36em;
+  padding: .15em .55em;
+  line-height: 1.3;
+  font-size: .82em;
+  font-weight: 650;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: rgb(255 255 255 / 88%);
+}
+.immersive-song-heading--compact {
+  margin-bottom: clamp(6px, 1.5cqh, 25px);
+  padding-bottom: clamp(12px, 2.4cqh, 36px);
+  background: linear-gradient(to right, rgb(255 255 255 / 18%), transparent) bottom / 100% 1px no-repeat;
+}
+.immersive-song-heading--compact h2 {
+  -webkit-line-clamp: 2;
+  font-size: clamp(18px, min(1.85cqw, 3.5cqh), 36px);
+  letter-spacing: -.01em;
+}
+.immersive-song-heading--compact .immersive-artists {
+  margin-top: .35em;
+  font-size: clamp(14px, 1.22cqw, 24px);
+  color: rgb(255 255 255 / 76%);
 }
 .player-detail--immersive.player-detail--fullscreen .detail-columns { padding-top: clamp(0px, 3cqh, 48px); }
 
