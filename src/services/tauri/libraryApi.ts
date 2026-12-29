@@ -1,7 +1,9 @@
-import type { FolderNode, LibraryFolder, LibraryScanSettings, LibraryScanSource } from '../../types';
+import type { ArtistRules, FolderNode, LibraryFolder, LibraryScanSettings, LibraryScanSource } from '../../types';
 import { tauriInvoke } from './invoke';
 
 export const libraryApi = {
+  previewArtistRules: (rules: ArtistRules, artist: string): Promise<string[]> =>
+    tauriInvoke('preview_artist_rules', { rules, artist }),
   getLibraryFolders: (): Promise<LibraryFolder[]> => tauriInvoke('get_library_folders'),
   getLibraryScanSettings: (source: LibraryScanSource): Promise<LibraryScanSettings> =>
     tauriInvoke('get_library_scan_settings', { source }),

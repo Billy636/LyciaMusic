@@ -4,6 +4,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { ChevronDown, ChevronLeft, ChevronRight, Folder, FolderOpen, LoaderCircle, Plus, X } from 'lucide-vue-next';
 import type { LibraryScanSettings, LibraryScanSource, RemoteFileEntry, RemoteSourceInput } from '../../types';
 import { remoteLibraryApi } from '../../services/tauri/remoteLibraryApi';
+import ArtistRuleEditor from './ArtistRuleEditor.vue';
 import {
   hasLibraryScanFormats,
   libraryScanFormatOptions,
@@ -138,6 +139,8 @@ onScopeDispose(() => { browseGeneration++; });
 
 <template>
   <section class="scan-options">
+    <ArtistRuleEditor :model-value="modelValue.artistRules" :disabled="disabled"
+      @update:model-value="patch({ artistRules: $event })" />
     <div class="scan-options-heading">
       <button type="button" class="scan-disclosure" :aria-expanded="expanded" :aria-controls="contentId" :disabled="disabled" @click="expanded = !expanded">
         <span>扫描范围</span>
@@ -161,14 +164,6 @@ onScopeDispose(() => { browseGeneration++; });
           </div>
           <p v-if="!validFormats" class="scan-error" role="alert">{{ cueAvailable ? '请至少选择一种音频格式，CUE 需搭配对应的音源格式' : '请至少选择一种音频格式' }}</p>
         </fieldset>
-
-        <label v-if="source.kind === 'local'" class="flex items-start gap-2 py-2 text-sm">
-          <input type="checkbox" class="mt-0.5 accent-brand" :checked="modelValue.splitUnspacedArtistSlash" :disabled="disabled"
-            @change="patch({ splitUnspacedArtistSlash: ($event.target as HTMLInputElement).checked })">
-          <span>兼容无空格斜杠分隔的歌手
-            <small class="block opacity-70">开启后，王力宏/章子怡会拆成两位。AC/DC 这类名称可在歌曲信息里纠正。</small>
-          </span>
-        </label>
 
         <div class="scan-directory-heading"><span>排除的文件夹</span><button type="button" class="scan-add-directory" :disabled="disabled" @click="chooseDirectory"><Plus :size="14" aria-hidden="true" />添加文件夹</button></div>
         <div class="scan-directory-list">

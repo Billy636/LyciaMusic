@@ -11,7 +11,7 @@ use super::parser::{
 use super::progress::ScanProgressReporter;
 use super::{
     clamp_i64_to_u32, deserialize_string_list, i64_to_bool, i64_to_u64_opt, i64_to_u8_opt,
-    resolve_song_artist_names, ScanOptions,
+    ScanOptions,
 };
 use crate::music::scan_settings::LocalScanRules;
 use rayon::prelude::*;
@@ -761,14 +761,12 @@ pub(super) fn collect_scan_diff_with_rules(
         }
     }
 
+    let splitter = rules.settings.artist_rules.compile()?;
     for (song, change) in songs.iter_mut().zip(&mut changes) {
-        if (change.is_none() && !song.artist.contains('/'))
-            || song.tagged_artist_names.is_none()
-            || rules.is_delegated_song(song)
-        {
+        if song.tagged_artist_names.is_none() || rules.is_delegated_song(song) {
             continue;
         }
-        let names = resolve_song_artist_names(song, rules.settings.split_unspaced_artist_slash);
+        let names = splitter.resolve(song);
         if names != song.artist_names {
             song.artist_names = names;
             change.get_or_insert(ChangeKind::Update);

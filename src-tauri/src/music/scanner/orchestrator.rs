@@ -8,9 +8,7 @@ use super::progress::ScanProgressReporter;
 use super::repository::{
     apply_artist_credit_edit, apply_scan_changes, load_cue_stamps, save_cue_stamps,
 };
-use super::{
-    normalize_artist_names, resolve_song_artist_names, ScanOptions, LOCAL_METADATA_WRITE_LOCK,
-};
+use super::{normalize_artist_names, ScanOptions, LOCAL_METADATA_WRITE_LOCK};
 use crate::database::DbState;
 use crate::music::scan_settings::load_local_rules;
 use rusqlite::{params, OptionalExtension};
@@ -312,8 +310,7 @@ pub async fn set_song_artist_credits(
             .song;
         let rules = load_local_rules(&conn, folder)?;
         edited.artist_credit_override = names;
-        edited.artist_names =
-            resolve_song_artist_names(&edited, rules.settings.split_unspaced_artist_slash);
+        edited.artist_names = rules.settings.artist_rules.compile()?.resolve(&edited);
         save_edited_album_groups(&mut conn, snapshot, edited, None)
     })
     .await
@@ -330,9 +327,9 @@ pub(crate) fn persist_local_song_edit(
         .filter(|folder| !folder.is_empty())
         .ok_or("歌曲位置无效")?;
     let rules = load_local_rules(conn, folder)?;
+    let splitter = rules.settings.artist_rules.compile()?;
     if song.id.is_none() {
-        song.artist_names =
-            resolve_song_artist_names(song, rules.settings.split_unspaced_artist_slash);
+        song.artist_names = splitter.resolve(song);
         enrich_album_groups(std::slice::from_mut(song));
         return Ok(Vec::new());
     }
@@ -346,7 +343,7 @@ pub(crate) fn persist_local_song_edit(
         song.artist_credit_override
             .clone_from(&previous.artist_credit_override);
     }
-    song.artist_names = resolve_song_artist_names(song, rules.settings.split_unspaced_artist_slash);
+    song.artist_names = splitter.resolve(song);
     let mut updates = save_edited_album_groups(conn, snapshot, song.clone(), Some(&previous))?;
     if let Some(index) = updates.iter().position(|edited| edited.path == song.path) {
         *song = updates.swap_remove(index);

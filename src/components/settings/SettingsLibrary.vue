@@ -94,7 +94,7 @@
             <div v-if="folder.locked" class="folder-stats" title="目录或网络共享暂时不可访问，已有歌曲记录已保留">暂不可访问</div>
             <div v-else class="folder-stats">{{ folder.song_count }} 首歌曲</div>
           </div>
-          <button type="button" class="scan-settings-trigger" :disabled="isScanning || scanSettingsBusy" @click="openScanSettings(folder.path)"><SlidersHorizontal :size="15" aria-hidden="true" /><span>扫描设置</span></button>
+          <button type="button" class="scan-settings-trigger" title="设置歌手分隔规则、收录格式和排除目录" :disabled="isScanning || scanSettingsBusy" @click="openScanSettings(folder.path)"><SlidersHorizontal :size="15" aria-hidden="true" /><span>扫描设置</span></button>
           <button type="button" class="remove-btn" title="移除文件夹" @click="requestRemove(folder.path)">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="3 6 5 6 21 6"/>
@@ -141,7 +141,7 @@
         <section ref="scanDialog" role="dialog" aria-modal="true" :aria-labelledby="scanDialogTitleId" :aria-busy="scanSettingsBusy || scanSettingsLoading" class="scan-dialog">
           <header class="scan-dialog-heading"><h2 :id="scanDialogTitleId"><span aria-hidden="true"></span>扫描设置</h2><button ref="scanDialogCloseButton" type="button" :disabled="scanSettingsBusy" aria-label="关闭扫描设置" @click="closeScanSettings()"><X :size="18" aria-hidden="true" /></button></header>
           <div class="scan-dialog-scroll custom-scrollbar">
-            <div class="scan-dialog-source"><Folder :size="23" aria-hidden="true" /><div><div class="scan-dialog-path" :title="scanSettingsPath">{{ scanSettingsPath }}</div><div class="scan-dialog-context">此音乐库的扫描范围</div></div></div>
+            <div class="scan-dialog-source"><Folder :size="23" aria-hidden="true" /><div><div class="scan-dialog-path" :title="scanSettingsPath">{{ scanSettingsPath }}</div><div class="scan-dialog-context">歌手归类与扫描范围仅应用于此音乐库</div></div></div>
             <div v-if="scanSettingsLoading" class="scan-dialog-loading" role="status"><LoaderCircle :size="18" class="animate-spin" aria-hidden="true" />加载中…</div>
             <LibraryScanOptions v-else-if="!scanSettingsLoadFailed" v-model="scanSettingsDraft" :source="{ kind: 'local', path: scanSettingsPath }" :root-path="scanSettingsPath" :disabled="scanSettingsBusy" />
             <p v-if="scanSettingsError" class="scan-dialog-error" role="alert">{{ scanSettingsError }}</p>
@@ -285,7 +285,7 @@ const handleScanSettingsKeydown = (event: KeyboardEvent) => {
   event.stopPropagation();
   if (event.key === 'Escape') { event.preventDefault(); closeScanSettings(); return; }
   if (event.key !== 'Tab') return;
-  const controls = [...(scanDialog.value?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)') ?? [])]
+  const controls = [...(scanDialog.value?.querySelectorAll<HTMLElement>('button:enabled, input:enabled, textarea:enabled') ?? [])]
     .filter(element => element.getClientRects().length > 0 && !element.closest('[inert]'));
   const first = controls[0], last = controls[controls.length - 1];
   if (!first || !last) { event.preventDefault(); return; }

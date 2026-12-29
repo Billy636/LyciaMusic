@@ -206,11 +206,18 @@ export type LibraryScanSource =
   | { kind: 'local'; path: string }
   | { kind: 'remote'; sourceId: string };
 
+export interface ArtistRules {
+  slash: 'all' | 'spaced' | 'off';
+  separators: string[];
+  exceptions: string[];
+  splitTaggedNames: boolean;
+}
+
 export interface LibraryScanSettings {
   includedExtensions: string[];
   readCue: boolean;
   excludedDirectories: string[];
-  splitUnspacedArtistSlash?: boolean;
+  artistRules?: ArtistRules;
 }
 
 export type RemoteSourceProvider = 'webdav';

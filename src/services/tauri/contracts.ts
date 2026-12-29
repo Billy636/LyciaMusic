@@ -5,6 +5,7 @@ import type {
   GenreCatalogItem,
   GenreGroups,
   LibraryFolder,
+  ArtistRules,
   LibraryScanSettings,
   LibraryScanSource,
   LibrarySong,
@@ -314,6 +315,7 @@ export interface TauriCommandMap {
   get_folder_children: { payload: { folderPath: string }; response: FolderNode[] };
   get_library_folders: { payload: undefined; response: LibraryFolder[] };
   get_library_scan_settings: { payload: { source: LibraryScanSource }; response: LibraryScanSettings };
+  preview_artist_rules: { payload: { rules: ArtistRules; artist: string }; response: string[] };
   set_library_scan_settings: {
     payload: { source: LibraryScanSource; settings: LibraryScanSettings };
     response: LibraryScanSettings;

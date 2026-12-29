@@ -66,6 +66,7 @@ commands.allow = [
   "set_audio_output_mode",
   "get_library_folders",
   "get_library_scan_settings",
+  "preview_artist_rules",
   "set_library_scan_settings",
   "is_directory",
   "add_library_folder",

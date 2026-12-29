@@ -331,7 +331,10 @@ fn load_remote_song_snapshots(
                 s.disc_number,
                 s.added_at,
                 s.file_modified_at,
-                s.comment
+                s.comment,
+                s.tagged_artist_names,
+                s.tagged_album_artist,
+                s.artist_credit_override
              FROM remote_files rf
              LEFT JOIN songs s ON s.path = rf.remote_uri
              WHERE rf.source_id = ?1 AND rf.is_audio = 1",
@@ -361,9 +364,13 @@ fn load_remote_song_snapshots(
                         artist: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
                         artist_names,
                         effective_artist_names,
-                        tagged_artist_names: None,
-                        tagged_album_artist: None,
-                        artist_credit_override: None,
+                        tagged_artist_names: row
+                            .get::<_, Option<String>>(29)?
+                            .and_then(|raw| serde_json::from_str(&raw).ok()),
+                        tagged_album_artist: row.get(30)?,
+                        artist_credit_override: row
+                            .get::<_, Option<String>>(31)?
+                            .and_then(|raw| serde_json::from_str(&raw).ok()),
                         album: row.get::<_, Option<String>>(10)?.unwrap_or_default(),
                         album_artist: row.get::<_, Option<String>>(11)?.unwrap_or_default(),
                         album_key: row.get::<_, Option<String>>(12)?.unwrap_or_default(),
@@ -523,6 +530,7 @@ pub(crate) async fn sync_source(
 
     let mut songs = Vec::with_capacity(files.len());
     let mut cache_updates = Vec::new();
+    let splitter = settings.artist_rules.compile()?;
     let total = files.len();
     for (index, file) in files.iter().enumerate() {
         let current = index + 1;
@@ -550,6 +558,10 @@ pub(crate) async fn sync_source(
             cache_updates.push((remote_uri, cache_path));
         }
         songs.push(song);
+    }
+
+    for song in &mut songs {
+        splitter.apply_remote(song);
     }
 
     emit_sync_progress(

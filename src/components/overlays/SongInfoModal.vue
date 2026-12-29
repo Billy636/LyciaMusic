@@ -497,7 +497,7 @@ const saveArtistCredits = async (reset = false) => {
     if (session !== detailRequestId) return;
     savedSongOverride.value = songs.find(song => song.path === songPath) ?? songs[0] ?? null;
     artistCreditDraft.value = null;
-    showToast(reset ? '已恢复按文件标签归类' : '歌手归类已保存', 'success');
+    showToast(reset ? '已恢复自动归类' : '歌手归类已保存', 'success');
   } catch (error) {
     if (session === detailRequestId) songInfoEditError.value = String(error);
   } finally {
@@ -787,12 +787,12 @@ const formatTime = (timestampSeconds?: number) => {
                 <label for="song-info-artist-credits" class="font-semibold text-gray-800 dark:text-gray-100">歌手归类</label>
                 <textarea id="song-info-artist-credits" v-model="artistCreditDraft" rows="3" class="song-info-edit-input"
                   aria-describedby="song-info-artist-credits-help" :disabled="isArtistCreditSaving" />
-                <p id="song-info-artist-credits-help" class="text-xs text-gray-600 dark:text-gray-300">每行填写一位歌手或一个完整组合名。仅用于当前歌曲在曲库中的归类。</p>
+                <p id="song-info-artist-credits-help" class="text-xs text-gray-600 dark:text-gray-300">每行填写一位歌手或一个完整组合名，仅对当前歌曲生效。如需批量调整，请在「本地音乐库 → 扫描设置」中修改歌手分隔规则。</p>
                 <div class="flex flex-wrap gap-2">
                   <button type="button" class="rounded-md bg-brand px-3 py-1.5 text-white disabled:opacity-50"
                     :disabled="isArtistCreditSaving || isRefreshingSongInfo" @click="saveArtistCredits()">保存归类</button>
                   <button type="button" class="rounded-md border border-current/20 px-3 py-1.5 text-gray-700 dark:text-gray-200 disabled:opacity-50"
-                    :disabled="isArtistCreditSaving || isRefreshingSongInfo" @click="saveArtistCredits(true)">按文件标签恢复</button>
+                    :disabled="isArtistCreditSaving || isRefreshingSongInfo" @click="saveArtistCredits(true)">恢复自动归类</button>
                   <button type="button" class="px-2 py-1.5 text-gray-600 dark:text-gray-300 disabled:opacity-50"
                     :disabled="isArtistCreditSaving" @click="artistCreditDraft = null; songInfoEditError = ''">取消</button>
                 </div>

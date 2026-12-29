@@ -13,6 +13,7 @@ use crate::remote::cache::{
     ensure_cached_path, is_remote_uri, remote_playback_source, RemotePlaybackSource,
 };
 use crate::remote::repository::get_source_for_remote_uri;
+use crate::music::scan_settings::{load_settings, LibraryScanSource};
 use crate::remote::scanner::song_from_cached_remote_file;
 use crate::remote::types::RemoteFileEntry;
 use souvlaki::{MediaMetadata, MediaPlayback, MediaPosition};
@@ -249,7 +250,7 @@ fn update_cached_remote_audio_metadata(
         modified_at: None,
         is_dir: false,
     };
-    let Some(song) = song_from_cached_remote_file(&source, &remote_file, Path::new(cache_path))
+    let Some(mut song) = song_from_cached_remote_file(&source, &remote_file, Path::new(cache_path))
     else {
         return None;
     };
@@ -257,6 +258,11 @@ fn update_cached_remote_audio_metadata(
         return None;
     }
     if let Ok(mut conn) = db_state.conn.lock() {
+        let settings = load_settings(
+            &conn,
+            &LibraryScanSource::Remote { source_id: source.id },
+        ).ok()?;
+        settings.artist_rules.compile().ok()?.apply_remote(&mut song);
         let _ = apply_scan_changes(&mut conn, &[], std::slice::from_ref(&song), &[], None);
     }
     Some(song)
