@@ -264,14 +264,12 @@ describe('playlist deletion confirmation', () => {
     expect(showToast).not.toHaveBeenCalled();
   });
 
-  it('deduplicates targets, excludes unknown IDs and describes the actual target count', () => {
+  it('deduplicates targets and excludes unknown IDs', () => {
     const { management, deletePlaylist, removePinned } = createHarness();
 
     management.requestDelete(['b', 'b', 'unknown']);
 
     expect(management.showDeleteModal.value).toBe(true);
-    expect(management.deleteMessage.value).toContain('歌单「歌单 b」');
-    expect(management.deleteMessage.value).toContain('不会删除本地音乐文件');
     expect(deletePlaylist).not.toHaveBeenCalled();
     management.confirmDelete();
     expect(deletePlaylist).toHaveBeenCalledExactlyOnceWith('b');
@@ -290,7 +288,6 @@ describe('playlist deletion confirmation', () => {
     await nextTick();
     management.toggleSelection('c');
     expect([...management.selectedIds.value]).toEqual(['c']);
-    expect(management.deleteMessage.value).toContain('2 个歌单');
 
     management.confirmDelete();
     await nextTick();

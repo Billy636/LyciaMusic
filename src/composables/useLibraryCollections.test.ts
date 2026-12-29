@@ -13,11 +13,10 @@ vi.mock('../router', () => ({
   },
 }));
 
-vi.mock('../services/storage/playerStorage', () => ({
-  playerStorage: {
-    remove: vi.fn(),
-  },
-}));
+vi.mock('../services/storage/playerStorage', async importOriginal => {
+  const actual = await importOriginal<typeof import('../services/storage/playerStorage')>();
+  return { ...actual, playerStorage: { ...actual.playerStorage, remove: vi.fn() } };
+});
 
 vi.mock('../services/tauri/historyApi', () => ({
   historyApi: {
@@ -133,8 +132,8 @@ describe('library collections domain', () => {
     await clearHistory();
 
     expect(collectionsStore.favoritePaths).toEqual([]);
-    expect(historyApi.addToHistory).toHaveBeenNthCalledWith(1, firstSong.path);
-    expect(historyApi.addToHistory).toHaveBeenNthCalledWith(2, secondSong.path);
+    expect(historyApi.addToHistory).toHaveBeenNthCalledWith(1, firstSong.path, undefined);
+    expect(historyApi.addToHistory).toHaveBeenNthCalledWith(2, secondSong.path, undefined);
     expect(historyApi.removeFromRecentHistory).toHaveBeenCalledWith([firstSong.path]);
     expect(historyApi.clearRecentHistory).toHaveBeenCalledTimes(1);
     expect(playerStorage.remove).toHaveBeenCalled();
