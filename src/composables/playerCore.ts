@@ -11,6 +11,7 @@ import { createPlayerFolderImport } from './playerFolderImport';
 import { createPlayerFolderTree } from './playerFolderTree';
 import { createPlayerHistoryFavorites } from './playerHistoryFavorites';
 import { createPlayerLibraryBatch } from './playerLibraryBatch';
+import { useScannedMetadata } from './useScannedMetadata';
 import { createPlayerLibraryManager } from './playerLibraryManager';
 import { createPlayerLibraryRuntime } from './playerLibraryRuntime';
 import { createPlayerLifecycle } from './playerLifecycle';
@@ -221,6 +222,7 @@ function createPlayerCore() {
     isFolderMode,
   } = libraryView;
 
+  const refreshScannedMetadata = useScannedMetadata();
   const {
     collectScanDeletions,
     applyLibraryScanBatch,
@@ -229,6 +231,7 @@ function createPlayerCore() {
     dispose: disposeLibraryBatch,
   } = createPlayerLibraryBatch({
     createSongLookup,
+    refreshScannedMetadata,
     stopPlayback: stopPlaybackAndReset,
   });
 

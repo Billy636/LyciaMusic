@@ -1,4 +1,4 @@
-use super::progress::ScanProgressReporter;
+use super::progress::{ScanChange, ScanProgressReporter};
 use super::{
     serialize_string_list, u64_opt_to_i64_saturated, u64_to_i64_saturated, DB_PROGRESS_BATCH,
     UNKNOWN_ARTIST,
@@ -520,7 +520,7 @@ pub(crate) fn apply_scan_changes(
         written_operations += chunk.len();
         if let Some(reporter) = reporter {
             reporter.emit_writing(written_operations, total_operations);
-            reporter.emit_batch(chunk.to_vec(), Vec::new());
+            reporter.emit_batch(ScanChange::Added(chunk));
         }
     }
 
@@ -529,7 +529,7 @@ pub(crate) fn apply_scan_changes(
         written_operations += chunk.len();
         if let Some(reporter) = reporter {
             reporter.emit_writing(written_operations, total_operations);
-            reporter.emit_batch(chunk.to_vec(), Vec::new());
+            reporter.emit_batch(ScanChange::Updated(chunk));
         }
     }
 
@@ -538,7 +538,7 @@ pub(crate) fn apply_scan_changes(
         written_operations += chunk.len();
         if let Some(reporter) = reporter {
             reporter.emit_writing(written_operations, total_operations);
-            reporter.emit_batch(Vec::new(), chunk.to_vec());
+            reporter.emit_batch(ScanChange::Deleted(chunk));
         }
     }
 

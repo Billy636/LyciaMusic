@@ -26,6 +26,7 @@ import { defaultDominantColors, useUiStore } from '../shared/stores/ui';
 import { isRemoteSong } from '../utils/remoteSong';
 import { FIXED_FLOW_PRESET } from '../constants/themeBackground';
 import type { PlaybackErrorPayload, PlaybackFinishedPayload, PlaybackStartedPayload } from './playerPlayback';
+import type { LibraryScanBatchPayload } from './playerLibraryBatch';
 
 interface SeekCompletedPayload {
   request_id: number;
@@ -36,15 +37,6 @@ type RemoteLyricsCacheReadyPayload = string | {
   uri: string;
   song?: Song | null;
 };
-
-interface LibraryScanBatchPayload {
-  songs: Song[];
-  deleted_paths: string[];
-  excluded_paths?: string[];
-  folder_path: string;
-  folder_index: number;
-  folder_total: number;
-}
 
 interface LibraryScanProgressPayload extends LibraryScanProgress {}
 

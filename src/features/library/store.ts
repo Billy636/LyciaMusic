@@ -566,6 +566,7 @@ export const useLibraryStore = defineStore('library', () => {
   const patchLibrarySongPaths = (payload: { added_paths: string[]; deleted_paths: string[] }) => {
     const addedPaths = payload.added_paths.filter(Boolean);
     const deletedSet = new Set(payload.deleted_paths.filter(Boolean));
+    if (!addedPaths.length && !deletedSet.size) return;
     const existingSet = new Set(canonicalSongPaths.value);
     let nextCanonicalPaths = canonicalSongPaths.value.filter(path => !deletedSet.has(path));
     let nextSourcePaths = sourceSongPaths.value.filter(path => !deletedSet.has(path));

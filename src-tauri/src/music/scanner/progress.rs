@@ -3,7 +3,7 @@ use crate::music::types::Song;
 use serde::Serialize;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter};
 
 #[derive(Clone, Serialize)]
@@ -24,12 +24,26 @@ struct ScanProgressPayload {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
 struct ScanBatchPayload {
-    songs: Vec<Song>,
+    added_paths: Vec<String>,
+    updated_paths: Vec<String>,
     deleted_paths: Vec<String>,
     excluded_paths: Vec<String>,
     folder_path: String,
     folder_index: usize,
     folder_total: usize,
+}
+
+pub(super) enum ScanChange<'a> {
+    Added(&'a [Song]),
+    Updated(&'a [Song]),
+    Deleted(&'a [String]),
+}
+
+#[derive(Default)]
+struct PendingBatch {
+    added_paths: Vec<String>,
+    updated_paths: Vec<String>,
+    deleted_paths: Vec<String>,
 }
 
 fn now_millis() -> u64 {
@@ -48,10 +62,9 @@ pub(crate) struct ScanProgressReporter {
     folder_total: usize,
     parse_processed: Arc<AtomicUsize>,
     last_emit_ms: Arc<AtomicU64>,
-    buffered_songs: Arc<std::sync::Mutex<Vec<Song>>>,
-    buffered_deleted: Arc<std::sync::Mutex<Vec<String>>>,
+    pending_batch: Arc<Mutex<PendingBatch>>,
     last_batch_emit_ms: Arc<AtomicU64>,
-    excluded_paths: Arc<std::sync::Mutex<HashSet<String>>>,
+    excluded_paths: Arc<Mutex<HashSet<String>>>,
 }
 
 impl ScanProgressReporter {
@@ -68,10 +81,9 @@ impl ScanProgressReporter {
             folder_total,
             parse_processed: Arc::new(AtomicUsize::new(0)),
             last_emit_ms: Arc::new(AtomicU64::new(0)),
-            buffered_songs: Arc::new(std::sync::Mutex::new(Vec::new())),
-            buffered_deleted: Arc::new(std::sync::Mutex::new(Vec::new())),
+            pending_batch: Arc::new(Mutex::new(PendingBatch::default())),
             last_batch_emit_ms: Arc::new(AtomicU64::new(0)),
-            excluded_paths: Arc::new(std::sync::Mutex::new(HashSet::new())),
+            excluded_paths: Arc::new(Mutex::new(HashSet::new())),
         }
     }
 
@@ -152,22 +164,17 @@ impl ScanProgressReporter {
     }
 
     fn flush_batch_internal(&self, now: u64) {
-        let (songs, deleted_paths) = {
-            let mut songs_guard = self.buffered_songs.lock().ok();
-            let mut deleted_guard = self.buffered_deleted.lock().ok();
+        let PendingBatch {
+            added_paths,
+            updated_paths,
+            deleted_paths,
+        } = self
+            .pending_batch
+            .lock()
+            .map(|mut batch| std::mem::take(&mut *batch))
+            .unwrap_or_default();
 
-            let songs = songs_guard
-                .as_mut()
-                .map(|g| std::mem::take(&mut **g))
-                .unwrap_or_default();
-            let deleted = deleted_guard
-                .as_mut()
-                .map(|g| std::mem::take(&mut **g))
-                .unwrap_or_default();
-            (songs, deleted)
-        };
-
-        if songs.is_empty() && deleted_paths.is_empty() {
+        if added_paths.is_empty() && updated_paths.is_empty() && deleted_paths.is_empty() {
             return;
         }
 
@@ -187,7 +194,8 @@ impl ScanProgressReporter {
         let _ = self.app.emit(
             LIBRARY_SCAN_BATCH_EVENT,
             ScanBatchPayload {
-                songs,
+                added_paths,
+                updated_paths,
                 deleted_paths,
                 excluded_paths,
                 folder_path: self.folder_path.clone(),
@@ -236,17 +244,21 @@ impl ScanProgressReporter {
         self.emit("error", 0, 0, Some(message), last, last);
     }
 
-    pub(super) fn emit_batch(&self, songs: Vec<Song>, deleted_paths: Vec<String>) {
-        if songs.is_empty() && deleted_paths.is_empty() {
-            return;
-        }
-
-        {
-            if let Ok(mut buf_songs) = self.buffered_songs.lock() {
-                buf_songs.extend(songs);
-            }
-            if let Ok(mut buf_deleted) = self.buffered_deleted.lock() {
-                buf_deleted.extend(deleted_paths);
+    pub(super) fn emit_batch(&self, change: ScanChange<'_>) {
+        // Keep only committed paths across the throttle interval.
+        if let Ok(mut batch) = self.pending_batch.lock() {
+            match change {
+                ScanChange::Added(songs) => {
+                    batch
+                        .added_paths
+                        .extend(songs.iter().map(|song| song.path.clone()));
+                }
+                ScanChange::Updated(songs) => {
+                    batch
+                        .updated_paths
+                        .extend(songs.iter().map(|song| song.path.clone()));
+                }
+                ScanChange::Deleted(paths) => batch.deleted_paths.extend_from_slice(paths),
             }
         }
 

@@ -9,7 +9,16 @@ import { isProfilingEnabled } from '../utils/profiling';
 
 const LIBRARY_SCAN_BATCH_FLUSH_MS = 120;
 
+export interface LibraryScanBatchPayload {
+  added_paths?: string[];
+  updated_paths?: string[];
+  songs?: Song[];
+  deleted_paths: string[];
+  excluded_paths?: string[];
+}
+
 interface CreatePlayerLibraryBatchDeps {
+  refreshScannedMetadata?: (paths: string[]) => void;
   stopPlayback?: () => Promise<void>;
   createSongLookup: (fallbackSongs?: Song[]) => Map<string, Song>;
 }
@@ -17,6 +26,7 @@ interface CreatePlayerLibraryBatchDeps {
 export const createPlayerLibraryBatch = ({
   stopPlayback,
   createSongLookup,
+  refreshScannedMetadata,
 }: CreatePlayerLibraryBatchDeps) => {
   const libraryStore = useLibraryStore();
   const playbackStore = usePlaybackStore();
@@ -24,7 +34,8 @@ export const createPlayerLibraryBatch = ({
   const { canonicalSongPaths } = storeToRefs(libraryStore);
   const { currentSong, playQueuePaths, tempQueuePaths } = storeToRefs(playbackStore);
   let libraryScanBatchFlushTimer: ReturnType<typeof setTimeout> | null = null;
-  const pendingLibraryScanSongs = new Map<string, Song>();
+  const pendingAdditions = new Set<string>();
+  const pendingUpdates = new Set<string>();
   const pendingLibraryScanDeletedPaths = new Set<string>();
   const deletionCollectors = new Set<Set<string>>();
 
@@ -53,26 +64,22 @@ export const createPlayerLibraryBatch = ({
       libraryScanBatchFlushTimer = null;
     }
 
-    if (pendingLibraryScanSongs.size === 0 && pendingLibraryScanDeletedPaths.size === 0) {
-      return;
-    }
+    const pendingSongsCount = pendingAdditions.size + pendingUpdates.size;
+    const pendingDeletedCount = pendingLibraryScanDeletedPaths.size;
+    if (!pendingSongsCount && !pendingDeletedCount) return;
 
     const startTime = isProfilingEnabled() ? performance.now() : 0;
-    const pendingSongsCount = pendingLibraryScanSongs.size;
-    const pendingDeletedCount = pendingLibraryScanDeletedPaths.size;
-
-    libraryStore.patchLibrarySongPaths({
-      added_paths: Array.from(pendingLibraryScanSongs.keys()),
-      deleted_paths: Array.from(pendingLibraryScanDeletedPaths.values()),
-    });
-    const activeSongUpdate = currentSong.value?.path
-      ? pendingLibraryScanSongs.get(currentSong.value.path)
-      : null;
-    if (activeSongUpdate) {
-      currentSong.value = activeSongUpdate;
+    if (pendingAdditions.size || pendingDeletedCount) {
+      libraryStore.patchLibrarySongPaths({
+        added_paths: [...pendingAdditions],
+        deleted_paths: [...pendingLibraryScanDeletedPaths],
+      });
     }
-
-    pendingLibraryScanSongs.clear();
+    const activePath = playbackStore.currentSongPath;
+    if (activePath && pendingAdditions.has(activePath)) pendingUpdates.add(activePath);
+    if (pendingUpdates.size) refreshScannedMetadata?.([...pendingUpdates]);
+    pendingAdditions.clear();
+    pendingUpdates.clear();
     pendingLibraryScanDeletedPaths.clear();
 
     if (isProfilingEnabled()) {
@@ -88,16 +95,14 @@ export const createPlayerLibraryBatch = ({
     }, LIBRARY_SCAN_BATCH_FLUSH_MS);
   };
 
-  const applyLibraryScanBatch = (payload: {
-    songs: Song[];
-    deleted_paths: string[];
-    excluded_paths?: string[];
-  }) => {
-    const incomingSongs = Array.isArray(payload.songs) ? payload.songs : [];
+  const applyLibraryScanBatch = (payload: LibraryScanBatchPayload) => {
+    const added = payload.added_paths ?? payload.songs?.map(song => song.path) ?? [];
+    const updated = payload.updated_paths ?? [];
 
     for (const deletedPath of payload.deleted_paths ?? []) {
       pendingLibraryScanDeletedPaths.add(deletedPath);
-      pendingLibraryScanSongs.delete(deletedPath);
+      pendingAdditions.delete(deletedPath);
+      pendingUpdates.delete(deletedPath);
     }
 
     // Excluding files only changes library membership. Keep their collection
@@ -106,7 +111,8 @@ export const createPlayerLibraryBatch = ({
     const deletedPaths = (payload.deleted_paths ?? []).filter(path => !excludedPaths.has(path));
     for (const collector of deletionCollectors) {
       for (const path of deletedPaths) collector.add(path);
-      for (const song of incomingSongs) collector.delete(song.path);
+      for (const path of added) collector.delete(path);
+      for (const path of updated) collector.delete(path);
     }
     if (deletedPaths.length > 0) {
       const deletedSet = new Set(deletedPaths);
@@ -126,12 +132,14 @@ export const createPlayerLibraryBatch = ({
       collectionsStore.recentSongs = collectionsStore.recentSongs.filter(item => !deletedSet.has(item.path));
     }
 
-    for (const song of incomingSongs) {
-      if (!song?.path) continue;
-      pendingLibraryScanDeletedPaths.delete(song.path);
-      pendingLibraryScanSongs.set(song.path, song);
+    for (const path of added) {
+      pendingLibraryScanDeletedPaths.delete(path);
+      pendingAdditions.add(path);
     }
-
+    for (const path of updated) {
+      if (pendingLibraryScanDeletedPaths.delete(path)) pendingAdditions.add(path);
+      pendingUpdates.add(path);
+    }
     scheduleLibraryScanBatchFlush();
   };
 
@@ -140,7 +148,8 @@ export const createPlayerLibraryBatch = ({
       clearTimeout(libraryScanBatchFlushTimer);
       libraryScanBatchFlushTimer = null;
     }
-    pendingLibraryScanSongs.clear();
+    pendingAdditions.clear();
+    pendingUpdates.clear();
     pendingLibraryScanDeletedPaths.clear();
   };
 

@@ -787,37 +787,36 @@ export function useCoverCache() {
     );
   };
 
-  const invalidateSongCover = (path: string) => {
-    if (!path) {
-      return;
+  const invalidateSongCovers = (paths: readonly string[]) => {
+    if (!paths.length) return;
+    const invalid = new Set(paths);
+    const kinds = Object.keys(cacheConfigs) as CoverKind[];
+    for (const path of invalid) {
+      for (const kind of kinds) {
+        const config = cacheConfigs[kind];
+        const requestKey = buildCacheKey(path, kind);
+        deleteCacheEntry(config.cache, config.expiry, config.paths, path);
+        // Removing the token makes any older response stale without invalidating
+        // requests or cached artwork belonging to other songs.
+        requestTokens.delete(requestKey);
+        inFlightRequests.delete(requestKey);
+        loadingSet.delete(requestKey);
+        recentFailureCache.delete(requestKey);
+        queuedPathPriority.delete(requestKey);
+      }
+      queuedBackgroundFullPaths.delete(path);
     }
 
-    for (const kind of Object.keys(cacheConfigs) as CoverKind[]) {
-      const config = cacheConfigs[kind];
-      const requestKey = buildCacheKey(path, kind);
-      deleteCacheEntry(config.cache, config.expiry, config.paths, path);
-      // Removing the token makes any older response stale without invalidating
-      // requests or cached artwork belonging to other songs.
-      requestTokens.delete(requestKey);
-      inFlightRequests.delete(requestKey);
-      loadingSet.delete(requestKey);
-      recentFailureCache.delete(requestKey);
-      queuedPathPriority.delete(requestKey);
-    }
-
+    // A scan can change many tracks. Sweep each pending queue and notify the
+    // visible rows only once for the whole batch.
     for (const queue of [priorityPreloadQueue, backgroundPreloadQueue]) {
       for (let index = queue.length - 1; index >= 0; index -= 1) {
-        if (queue[index]?.path === path) {
-          queue.splice(index, 1);
-        }
+        if (invalid.has(queue[index].path)) queue.splice(index, 1);
       }
     }
     for (let index = backgroundFullPreloadQueue.length - 1; index >= 0; index -= 1) {
-      if (backgroundFullPreloadQueue[index] === path) {
-        backgroundFullPreloadQueue.splice(index, 1);
-      }
+      if (invalid.has(backgroundFullPreloadQueue[index])) backgroundFullPreloadQueue.splice(index, 1);
     }
-    queuedBackgroundFullPaths.delete(path);
     scheduleCachePrune();
     // Visible owners retain URLs beyond the shared LRU, so also tell them to
     // discard the old image and request it again after all stale work is removed.
@@ -870,7 +869,8 @@ export function useCoverCache() {
     preloadPriorityCovers: (paths: string[], kind: PreviewKind = 'thumbnail') => preloadCovers(paths, 'priority', kind),
     preloadFullCovers,
     retainFullCoverPaths,
-    invalidateSongCover,
+    invalidateSongCover: (path: string) => { if (path) invalidateSongCovers([path]); },
+    invalidateSongCovers,
     clearCoverCaches,
   };
 }
