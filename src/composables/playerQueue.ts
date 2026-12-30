@@ -251,10 +251,15 @@ export const createPlayerQueue = ({
   };
 
   const addSongPathsToQueue = (paths: string[]) => {
-    const normalizedPaths = paths.filter(Boolean);
-    if (normalizedPaths.length === 0) return;
-    playQueuePaths.value = appendUniquePaths(playQueuePaths.value, normalizedPaths);
-    showToast(`已添加 ${normalizedPaths.length} 首歌曲到播放队列`, 'success');
+    if (!paths.length) return;
+    const next = appendUniquePaths(playQueuePaths.value, paths);
+    const added = next.length - playQueuePaths.value.length;
+    if (!added) {
+      showToast('歌曲已在播放队列中', 'info');
+      return;
+    }
+    playQueuePaths.value = next;
+    showToast(`已添加 ${added} 首歌曲到播放队列`, 'success');
   };
 
   const toggleMode = () => {

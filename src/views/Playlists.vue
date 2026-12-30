@@ -12,7 +12,6 @@ import PlaylistActionsMenu, { type PlaylistMenuAction } from '../components/play
 import { usePlaylistLibraryStore } from '../features/collections/playlistLibrary';
 import { useLibraryCollections } from '../features/collections/useLibraryCollections';
 import { usePlaylistCoverActions } from '../features/collections/usePlaylistCoverActions';
-import { usePlaybackController } from '../features/playback/usePlaybackController';
 import { usePlaylistPlayback } from '../features/playback/usePlaylistPlayback';
 import { useHomeNavigation } from '../composables/useHomeNavigation';
 import { useListScrollMemory } from '../composables/useListScrollMemory';
@@ -31,8 +30,7 @@ const library = usePlaylistLibraryStore();
 const { searchQuery, filter, viewMode, sortMode, visiblePlaylists } = storeToRefs(library);
 const { playlists, createPlaylist, deletePlaylist } = useLibraryCollections();
 const { coverBusy, changeCover } = usePlaylistCoverActions();
-const { addSongPathsToQueue } = usePlaybackController();
-const { playingId, playPlaylist } = usePlaylistPlayback();
+const { playingId, playPlaylist, addPlaylistsToQueue } = usePlaylistPlayback();
 const { showToast } = useToast();
 const PAGE_SIZE = 24;
 const container = ref<HTMLElement | null>(null);
@@ -83,9 +81,7 @@ const closeMenu = () => {
   if (menuTrigger?.isConnected) menuTrigger.focus();
 };
 const addSelectionToQueue = () => {
-  const paths = [...new Set(playlists.value.filter(playlist => selectedIds.value.has(playlist.id)).flatMap(playlist => playlist.songPaths))];
-  if (paths.length) addSongPathsToQueue(paths);
-  else showToast('所选歌单中还没有歌曲', 'info');
+  addPlaylistsToQueue(pagedPlaylists.value.filter(playlist => selectedIds.value.has(playlist.id)));
 };
 const pinSelection = () => library.setPinned([...selectedIds.value], !allSelectedPinned.value);
 const handleMenuAction = (action: PlaylistMenuAction) => {
@@ -94,7 +90,7 @@ const handleMenuAction = (action: PlaylistMenuAction) => {
   if (!playlist) return;
   if (action === 'open') void openHomePlaylist(playlist.id);
   if (action === 'play') void playPlaylist(playlist);
-  if (action === 'queue') addSongPathsToQueue(playlist.songPaths);
+  if (action === 'queue') addPlaylistsToQueue([playlist]);
   if (action === 'pin') library.togglePin(playlist.id);
   if (action === 'rename') requestRename(playlist);
   if (action === 'cover') void changeCover(playlist.id, 'choose');

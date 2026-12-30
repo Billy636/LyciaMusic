@@ -12,7 +12,6 @@ import { useSidebarNavigationPath } from '../../composables/useSidebarNavigation
 import { useLibraryCollections } from '../../features/collections/useLibraryCollections';
 import { usePlaylistLibraryStore } from '../../features/collections/playlistLibrary';
 import { usePlaylistPlayback } from '../../features/playback/usePlaylistPlayback';
-import { usePlaybackController } from '../../features/playback/usePlaybackController';
 import { usePlayerLibraryView } from '../../features/library/usePlayerLibraryView';
 import { dragSession } from '../../composables/dragState';
 import { usePlayerViewState } from '../../composables/usePlayerViewState';
@@ -28,8 +27,7 @@ import SidebarPlaylists from './SidebarPlaylists.vue';
 import type { Playlist } from '../../types';
 
 const { artistList, albumList } = usePlayerLibraryView();
-const { addSongsToQueue } = usePlaybackController();
-const { playPlaylist } = usePlaylistPlayback();
+const { playPlaylist, addPlaylistsToQueue } = usePlaylistPlayback();
 const { settings } = useSettings();
 
 const {
@@ -43,7 +41,6 @@ const {
   createPlaylist,
   deletePlaylist,
   reorderPlaylists,
-  getSongsFromPlaylist,
 } = useLibraryCollections();
 const { shortcutPlaylists, pinnedIds } = storeToRefs(usePlaylistLibraryStore());
 
@@ -186,8 +183,8 @@ const {
 } = useSidebarPlaylistContextMenu({
   selectedPlaylistIds,
   ensurePlaylistSelected,
-  getSongsFromPlaylist,
-  addSongsToQueue,
+  playlists: shortcutPlaylists,
+  addPlaylistsToQueue,
   playPlaylist,
   openHomePlaylist,
   deletePlaylist,

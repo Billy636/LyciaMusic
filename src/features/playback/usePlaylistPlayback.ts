@@ -42,5 +42,11 @@ export function usePlaylistPlayback() {
     }
   };
 
-  return { playPlaylist, playingId };
+  const addPlaylistsToQueue = (playlists: Playlist[]) => {
+    const paths = playlists.flatMap(playlist => playlist.songPaths);
+    if (paths.length) addSongPathsToQueue(paths);
+    else showToast('所选歌单中还没有歌曲', 'info');
+  };
+
+  return { playPlaylist, playingId, addPlaylistsToQueue };
 }

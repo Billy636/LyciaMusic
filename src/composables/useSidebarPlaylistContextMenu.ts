@@ -1,12 +1,12 @@
 import { ref, type Ref } from 'vue';
 
-import type { Playlist, Song } from '../types';
+import type { Playlist } from '../types';
 
 interface UseSidebarPlaylistContextMenuOptions {
   selectedPlaylistIds: Ref<Set<string>>;
   ensurePlaylistSelected: (id: string) => void;
-  getSongsFromPlaylist: (id: string) => Song[];
-  addSongsToQueue: (songs: Song[]) => void;
+  playlists: Ref<Playlist[]>;
+  addPlaylistsToQueue: (playlists: Playlist[]) => void;
   playPlaylist: (playlist: Playlist) => Promise<void>;
   openHomePlaylist: (playlistId: string) => Promise<unknown> | unknown;
   deletePlaylist: (id: string) => void;
@@ -16,8 +16,8 @@ interface UseSidebarPlaylistContextMenuOptions {
 export function useSidebarPlaylistContextMenu({
   selectedPlaylistIds,
   ensurePlaylistSelected,
-  getSongsFromPlaylist,
-  addSongsToQueue,
+  playlists,
+  addPlaylistsToQueue,
   playPlaylist,
   openHomePlaylist,
   deletePlaylist,
@@ -75,11 +75,9 @@ export function useSidebarPlaylistContextMenu({
 
   const handleMenuAddToQueue = () => {
     if (selectedPlaylistIds.value.size > 1) {
-      selectedPlaylistIds.value.forEach(id => {
-        addSongsToQueue(getSongsFromPlaylist(id));
-      });
+      addPlaylistsToQueue(playlists.value.filter(playlist => selectedPlaylistIds.value.has(playlist.id)));
     } else if (targetPlaylist.value) {
-      addSongsToQueue(getSongsFromPlaylist(targetPlaylist.value.id));
+      addPlaylistsToQueue([targetPlaylist.value]);
     }
     showContextMenu.value = false;
   };
