@@ -12,6 +12,7 @@ import { usePlaybackController } from '../../features/playback/usePlaybackContro
 import { useRenderingPower } from '../../composables/renderingPower';
 import { usePlaybackStore } from '../../features/playback/store';
 import { useSettingsStore } from '../../features/settings/store';
+import { isDirectPointer } from '../../utils/touchClickSupport';
 import LightLyricPlayer from './LightLyricPlayer.vue';
 import { getPlaybackSeekSecondsForAmlLine } from './amllSeekLayout';
 import { getAmlLineSourceStartTime } from './lyricPlaybackTiming';
@@ -56,7 +57,7 @@ let directInput = false;
 let tapId = 0;
 let previousTap: { song: string | undefined; time: number; at: number; id: number } | null = null;
 function beginPointer(event: PointerEvent) {
-  directInput = event.pointerType === 'touch' || event.pointerType === 'pen';
+  directInput = isDirectPointer(event);
   tapId++;
 }
 function acceptLineTap(time: number) {

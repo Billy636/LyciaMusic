@@ -101,7 +101,7 @@ defineEmits<{
 </script>
 
 <template>
-  <section ref="containerRef" class="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 custom-scrollbar relative z-0">
+  <section ref="containerRef" class="flex-1 overflow-y-auto touch-pan-y overscroll-y-contain p-4 md:p-6 lg:p-8 custom-scrollbar relative z-0">
     <div
       v-if="albums.length > 0"
       class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-x-6 gap-y-10"
@@ -111,7 +111,7 @@ defineEmits<{
         :key="album.key"
         :data-cover-path="album.firstSongPath"
         @click="$emit('openAlbum', album.key)"
-        class="group cursor-pointer rounded-xl p-2 md:p-3 transition-all duration-300 flex flex-col relative select-none hover:bg-white/40 dark:hover:bg-white/10"
+        class="group cursor-pointer rounded-xl p-2 md:p-3 transition-all duration-300 flex flex-col relative select-none hover:bg-white/40 dark:hover:bg-white/10 touch-pan-y *:pointer-events-none"
       >
         <div class="relative w-full aspect-square mb-3 mt-4">
           <div class="absolute inset-x-2 top-0 bottom-1/2 bg-[#1c1c1c] rounded-t-full shadow-inner origin-bottom translate-y-[-10%] group-hover:translate-y-[-24%] transition-transform duration-500 ease-out z-0 flex items-center justify-center overflow-hidden border border-[#333]">

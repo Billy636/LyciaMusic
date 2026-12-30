@@ -245,11 +245,9 @@ watchPostEffect(() => {
 
 // 统一且可复用的 DOM 精确几何中心定位函数
 function scrollToActiveLine(instant = false) {
-  if (isUserInteracting.value && !instant) return;
-
   nextTick(() => {
     const playerEl = playerRef.value;
-    if (!playerEl) return;
+    if (!playerEl || touching || (isUserInteracting.value && !instant)) return;
 
     // 当 activeLineIndex 小于 0 时（开头），默认定位第一句真正歌词
     const targetIdx = activeLineIndex.value >= 0 
@@ -276,6 +274,11 @@ let autoScrollTimeout: ReturnType<typeof setTimeout> | null = null;
 
 let touching = false;
 function beginTouchScroll() {
+  // Stop an in-flight smooth recenter before the finger takes over.
+  const playerEl = playerRef.value;
+  if (playerEl && !isUserInteracting.value) {
+    playerEl.scrollTo({ top: playerEl.scrollTop, behavior: 'instant' });
+  }
   touching = true;
   markUserInteraction();
 }

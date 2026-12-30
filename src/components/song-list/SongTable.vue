@@ -24,6 +24,7 @@ import { isRemoteSong } from '../../utils/remoteSong';
 import { useSongDetailCache } from '../../composables/useSongDetailCache';
 import { useLibrarySongWindowCache } from '../../composables/useLibrarySongWindowCache';
 import { isProfilingEnabled } from '../../utils/profiling';
+import { isDirectPointer } from '../../utils/touchClickSupport';
 
 const { settings } = useSettings();
 const libraryStore = useLibraryStore();
@@ -431,6 +432,7 @@ const syncScrollbarHotZone = (event: MouseEvent | PointerEvent) => {
 };
 
 const handleSongTablePointerMove = (event: PointerEvent) => {
+  if (isDirectPointer(event)) return;
   handleRootMouseMove(event);
   syncScrollbarHotZone(event);
 };
@@ -592,9 +594,7 @@ watch(
 );
 
 const handlePointerDown = (event: PointerEvent, song: Song, index: number) => {
-  if (event.pointerType === 'mouse' && event.button !== 0) {
-    return;
-  }
+  if (!event.isPrimary || event.button !== 0) return;
   emit('drag-start', { event, song, index });
 };
 
@@ -776,7 +776,7 @@ const getRowStyle = (songIndex: number, songPath: string) => {
   >
     <div
       ref="containerRef"
-      class="h-full overflow-y-auto overflow-x-hidden pl-2.5 pb-8 custom-scrollbar song-list-scroll-container"
+      class="h-full overflow-y-auto overflow-x-hidden touch-pan-y overscroll-y-contain pl-2.5 pb-8 custom-scrollbar song-list-scroll-container"
       :class="{ 'song-list-scrollbar-active': isScrollbarActive }"
       @scroll="onScroll"
     >
@@ -837,7 +837,7 @@ const getRowStyle = (songIndex: number, songPath: string) => {
           </div>
 
           <div class="w-12 h-12 rounded-lg bg-gray-200/50 dark:bg-white/5 flex items-center justify-center shrink-0 overflow-hidden text-gray-400 dark:text-white/40 relative border border-black/5 dark:border-white/5" :data-cover-path="song.path">
-            <img v-if="getDisplayedCoverUrl(song.path)" :src="getDisplayedCoverUrl(song.path)" class="w-full h-full object-cover transition-opacity duration-300" alt="Cover" decoding="async" />
+            <img v-if="getDisplayedCoverUrl(song.path)" :src="getDisplayedCoverUrl(song.path)" class="w-full h-full object-cover transition-opacity duration-300" alt="Cover" decoding="async" draggable="false" />
             <svg v-else xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 opacity-40 absolute inset-0 m-auto" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" />
             </svg>

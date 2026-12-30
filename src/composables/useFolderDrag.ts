@@ -1,6 +1,7 @@
 import { onDeactivated, onScopeDispose, watch, type Ref } from 'vue';
 import { dragSession } from './dragState';
 import { folderMoveTargetError } from '../utils/folderMove';
+import { isDirectPointer } from '../utils/touchClickSupport';
 
 type Folder = { path: string; name: string };
 
@@ -127,8 +128,7 @@ export function useFolderDrag(options: {
     startFolderDrag: ({ event, node }: { event: PointerEvent; node: Folder }) => {
       if (!options.enabled.value || dragSession.active || event.button !== 0 || event.isPrimary === false
         || (event.target as HTMLElement).closest('button') || !options.canMove(node)) return;
-      if ((event.pointerType === 'touch' || event.pointerType === 'pen')
-        && !(event.target as Element).closest('[data-folder-drag-handle]')) return;
+      if (isDirectPointer(event) && !(event.target as Element).closest('[data-folder-drag-handle]')) return;
       reset();
       pending = { folder: { path: node.path, name: node.name }, x: event.clientX, y: event.clientY, pointerId: event.pointerId };
       window.addEventListener('pointermove', pointerMove, { passive: false });
