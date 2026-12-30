@@ -2,8 +2,11 @@
 import { computed, ref, useId } from 'vue';
 import { Check, ImageIcon } from 'lucide-vue-next';
 import { useThemeSettings } from '../../composables/useThemeSettings';
+import { usePlaybackStore } from '../../features/playback/store';
 import {
+  getSongBackgroundBrightness,
   normalizePlayerBackgroundSettings,
+  PLAYER_BACKGROUND_BRIGHTNESS,
   PLAYER_BACKGROUND_MODE_LABELS,
   PLAYER_IMAGE_BLUR,
   PLAYER_IMAGE_BRIGHTNESS,
@@ -17,10 +20,13 @@ type BackgroundMode = PlayerBackgroundSettings['playerBackgroundMode'];
 type BackgroundPalette = PlayerBackgroundSettings['playerBackgroundPalette'];
 
 const { theme, patchTheme } = useThemeSettings();
+const playback = usePlaybackStore();
 const props = defineProps<{ backgroundImage: ReturnType<typeof usePlayerBackgroundImage> }>();
 const emit = defineEmits<{ edit: [] }>();
 const background = computed(() => normalizePlayerBackgroundSettings(theme.value));
 const selectedMode = computed(() => background.value.playerBackgroundMode);
+const songPath = computed(() => playback.currentSong?.path ?? '');
+const songBrightness = computed(() => getSongBackgroundBrightness(background.value, songPath.value));
 const imageOptions = computed(() => background.value.playerBackgroundImageOptions);
 const editingImage = ref(false);
 const imageName = computed(() => background.value.playerBackgroundImagePath.split(/[\\/]/).pop());
@@ -28,6 +34,7 @@ const hasPalette = computed(() => selectedMode.value === 'soft' || selectedMode.
 const hasMotion = computed(() => selectedMode.value === 'soft');
 const controlId = useId();
 const modeLabelId = `${controlId}-mode`;
+const brightnessLabelId = `${controlId}-brightness`;
 const paletteLabelId = `${controlId}-palette`;
 const motionLabelId = `${controlId}-motion`;
 const modes: readonly { value: BackgroundMode; description: string }[] = [
@@ -53,6 +60,29 @@ function setMode(mode: BackgroundMode) {
 
 function setPalette(palette: BackgroundPalette) {
   if (palette !== background.value.playerBackgroundPalette) patchTheme({ playerBackgroundPalette: palette });
+}
+
+function setSongBrightness(value: number) {
+  const path = songPath.value;
+  if (!path.trim()) return;
+  patchTheme({
+    playerBackgroundBrightnessOverrides: { ...background.value.playerBackgroundBrightnessOverrides, [path]: value },
+  });
+}
+
+function toggleSongBrightness() {
+  if (songBrightness.value === undefined) {
+    setSongBrightness(background.value.playerBackgroundBrightness);
+    return;
+  }
+  const overrides = { ...background.value.playerBackgroundBrightnessOverrides };
+  delete overrides[songPath.value];
+  patchTheme({ playerBackgroundBrightnessOverrides: overrides });
+}
+
+function setBrightness(value: number) {
+  if (songBrightness.value === undefined) patchTheme({ playerBackgroundBrightness: value });
+  else setSongBrightness(value);
 }
 
 function toggleMotion() {
@@ -124,6 +154,28 @@ function toggleMotion() {
         :model-value="imageOptions.opacity"
         @update:model-value="patchTheme({ playerBackgroundImageOptions: { ...imageOptions, opacity: $event } })"
       />
+    </div>
+    <div v-else :key="songPath" class="appearance-control-group appearance-control-group--divided">
+      <LyricsAppearanceRange
+        label="背景亮度"
+        v-bind="PLAYER_BACKGROUND_BRIGHTNESS"
+        :model-value="songBrightness ?? background.playerBackgroundBrightness"
+        @update:model-value="setBrightness"
+      />
+      <div v-if="songPath.trim()" class="appearance-switch-row">
+        <span :id="brightnessLabelId" class="appearance-control-label">仅调整当前歌曲</span>
+        <button
+          type="button"
+          role="switch"
+          class="appearance-switch"
+          :aria-labelledby="brightnessLabelId"
+          :aria-checked="songBrightness !== undefined"
+          title="关闭后，当前歌曲跟随全局亮度"
+          @click="toggleSongBrightness"
+        >
+          <span class="appearance-switch-track" aria-hidden="true"><span></span></span>
+        </button>
+      </div>
     </div>
 
     <Transition name="appearance-background-reveal">

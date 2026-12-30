@@ -349,6 +349,8 @@ export interface ThemeSettings {
   playerBackgroundMode?: PlayerBackgroundMode;
   playerBackgroundPalette?: PlayerBackgroundPalette;
   playerBackgroundMotion?: boolean;
+  playerBackgroundBrightness?: number;
+  playerBackgroundBrightnessOverrides?: Record<string, number>;
   playerBackgroundImagePath?: string;
   playerBackgroundImageOptions?: PlayerBackgroundImageOptions;
   windowMaterial: 'none' | 'mica' | 'acrylic' | 'blur' | 'transparent';

@@ -181,10 +181,14 @@ export const createPlayerFileManager = ({
       .map(([folder, paths]) => [remap(folder), paths.map(remap)]));
     libraryStore.setArtistCatalog(libraryStore.artistCatalog.map(item => ({ ...item, firstSongPath: remap(item.firstSongPath) })));
     libraryStore.setAlbumCatalog(libraryStore.albumCatalog.map(item => ({ ...item, firstSongPath: remap(item.firstSongPath) })));
-    const overrides = settingsStore.settings.lyrics.readingOrderOverrides;
-    if (overrides) settingsStore.settings.lyrics.readingOrderOverrides = Object.fromEntries(
+    const remapOverrides = <T>(overrides: Record<string, T>) => Object.fromEntries(
       Object.entries(overrides).map(([path, value]) => [remap(path), value]),
     );
+    const { lyrics, theme } = settingsStore.settings;
+    if (lyrics.readingOrderOverrides) lyrics.readingOrderOverrides = remapOverrides(lyrics.readingOrderOverrides);
+    if (theme.playerBackgroundBrightnessOverrides) {
+      theme.playerBackgroundBrightnessOverrides = remapOverrides(theme.playerBackgroundBrightnessOverrides);
+    }
     navigationStore.currentFolderFilter = remap(navigationStore.currentFolderFilter);
     navigationStore.folderCollectionPath = remap(navigationStore.folderCollectionPath);
     try {

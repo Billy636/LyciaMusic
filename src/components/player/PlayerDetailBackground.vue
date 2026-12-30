@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { usePlayer } from '../../composables/player';
 import { useRenderingPower } from '../../composables/renderingPower';
+import { getSongBackgroundBrightness } from '../../features/settings/playerBackground';
 import { usePlayerBackgroundSource, type ImmersiveArtwork } from './useImmersiveArtwork';
 import { backgroundRenderScale, calculateBackgroundTransform, calculateCoverGeometry } from '../../composables/useThemeBackgroundGeometry';
 import MistBackground from '../layout/MistBackground.vue';
@@ -14,10 +15,13 @@ const props = defineProps<{
   artwork?: ImmersiveArtwork | null;
 }>();
 
-const { dominantColors, currentCover } = usePlayer();
+const { dominantColors, currentCover, currentSong } = usePlayer();
 const { isMainWindowLowPower } = useRenderingPower();
 const { playerBackground, usesMistBackground, matchingCoverSrc, coverPending } = usePlayerBackgroundSource();
 const coverSrc = computed(() => props.artwork?.src ?? matchingCoverSrc.value);
+const brightness = computed(() => getSongBackgroundBrightness(
+  playerBackground.value, props.artwork?.path ?? currentSong.value?.path,
+) ?? playerBackground.value.playerBackgroundBrightness);
 
 const viewport = ref({
   width: typeof window === 'undefined' ? 0 : window.innerWidth,
@@ -131,6 +135,12 @@ onUnmounted(() => {
       <div class="absolute inset-0 bg-gradient-to-r from-black/6 via-transparent to-black/6 z-[18]"></div>
       <div class="absolute inset-0 bg-gradient-to-b from-black/3 via-transparent to-black/22 z-20"></div>
     </template>
+
+    <div
+      v-if="!props.customBackgroundSrc && brightness < 1"
+      class="absolute inset-0 z-30 bg-black"
+      :style="{ opacity: 1 - brightness }"
+    ></div>
   </div>
 </template>
 
