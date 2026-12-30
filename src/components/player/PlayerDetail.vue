@@ -23,6 +23,7 @@ import SongArtistLinks from '../common/SongArtistLinks.vue';
 import { resolvePlayerDetailEscapeAction } from './playerDetailKeyboard';
 import { usePlayerBackgroundImage } from './usePlayerBackgroundImage';
 import { ARTWORK_FADE_MS, useImmersiveArtwork } from './useImmersiveArtwork';
+import { useCoverVisibilityMotion } from './useCoverVisibilityMotion';
 import { hideMainWindowToTray } from '../../composables/renderingPower';
 import { onMainWindowExit } from '../../composables/mainWindowExit';
 import { isPlayerDetailFullscreen as isFullscreen } from '../../composables/playerDetailFullscreen';
@@ -62,7 +63,10 @@ let immersiveCursorHideTimer: ReturnType<typeof setTimeout> | null = null;
 const currentSongDetail = ref<SongDetail | null>(null);
 
 const { isPlayerCoverFocused: isCoverFocused } = storeToRefs(useUiStore());
+const leavingFocusedCover = ref(false);
 watch(coverVisible, (visible) => {
+  // Keep a centered cover at its current crop until it has faded out.
+  leavingFocusedCover.value = !visible && isCoverFocused.value;
   if (!visible) isCoverFocused.value = false;
 }, { immediate: true });
 
@@ -96,6 +100,16 @@ const appWindow = getCurrentWindow();
 
 const wasMaximizedBeforeFullscreen = ref(false);
 const isFullscreenTransitioning = ref(false);
+const { contentFrame, switchingCover } = useCoverVisibilityMotion(
+  coverVisible,
+  () => showPlayerDetail.value && !isFullscreenTransitioning.value,
+  () => {
+    if (!hasLyricsPresentation.value) return 0.5;
+    const alignment = lyricsSettings.playerWritingMode === 'vertical' ? 'center' : lyricsSettings.playerAlignment;
+    const anchor = alignment === 'left' ? 0 : alignment === 'right' ? 1 : 0.5;
+    return anchor + lyricsAppearancePreview.value.playerOffsetX / 100;
+  },
+);
 const immersiveTransition = ref<InstanceType<typeof ImmersiveTransitionOverlay> | null>(null);
 let unlistenResize: (() => void) | null = null;
 let unlistenExit: (() => void) | undefined;
@@ -486,7 +500,8 @@ const metaInfo = computed(() => {
     aria-hidden="true" @pointerdown.stop.prevent @pointerup.stop.prevent @click.stop.prevent
     @wheel.stop.prevent @contextmenu.prevent />
   <div
-    :data-immersive-resize="isFullscreenTransitioning || undefined"
+    :data-immersive-resize="isFullscreenTransitioning || switchingCover || undefined"
+    :data-cover-switch="switchingCover || undefined"
     class="player-detail fixed inset-x-0 bottom-0 z-[50] flex h-[100vh] flex-col overflow-visible font-sans select-none text-white"
     :style="{
       '--artwork-fade': `${ARTWORK_FADE_MS}ms`,
@@ -530,16 +545,20 @@ const metaInfo = computed(() => {
         </div>
 
         <!-- The collapsed cover belongs to the main footer, independently of this page's preference. -->
-        <PlayerDetailLeft
-          v-if="!showPlayerDetail || coverVisible"
-          :immersive-artwork="immersiveLayout"
-          :artwork="artwork"
-          :isExpanded="showPlayerDetail"
-          :isResizingWindow="isFullscreenTransitioning"
-          :isCoverFocused="isCoverFocused"
-          :isFocusTransitioning="isFocusContentTransitioning"
-          @toggle-focus="isCoverFocused = !isCoverFocused"
-        />
+        <div class="cover-layer pointer-events-none absolute inset-0"
+          :class="{ 'cover-layer--hidden': showPlayerDetail && !coverVisible }"
+          :inert="showPlayerDetail && !coverVisible">
+          <PlayerDetailLeft
+            v-if="!showPlayerDetail || coverVisible || switchingCover"
+            :immersive-artwork="immersiveLayout"
+            :artwork="artwork"
+            :isExpanded="showPlayerDetail"
+            :isResizingWindow="isFullscreenTransitioning"
+            :isCoverFocused="isCoverFocused || (switchingCover && leavingFocusedCover)"
+            :isFocusTransitioning="isFocusContentTransitioning"
+            @toggle-focus="isCoverFocused = !isCoverFocused"
+          />
+        </div>
       </div>
 
       <div
@@ -647,7 +666,7 @@ const metaInfo = computed(() => {
               @after-leave="handleFocusContentHidden"
               @after-enter="handleFocusContentShown"
             >
-              <div v-show="!isCoverFocused" class="h-full min-h-0 w-full flex-1"
+              <div ref="contentFrame" v-show="!isCoverFocused" class="h-full min-h-0 w-full flex-1"
                 :class="{ 'flex flex-col justify-center': immersiveLayout }">
                 <header
                   v-if="immersiveLayout && currentSong && showPlayerDetail && isFocusContentMounted"
@@ -740,7 +759,28 @@ const metaInfo = computed(() => {
   }
 }
 
-.immersive-shade {
+.cover-layer { transform-origin: var(--player-cover-x) 45%; }
+.cover-layer--hidden {
+  opacity: 0;
+  transform: translateX(-3%) scale(.9);
+}
+.player-detail--immersive .cover-layer--hidden { transform: translateX(-4%); }
+/* The layer remains at the cover's departure point until the next toggle.
+   Opening and closing the page still use the footer's own thumbnail flight. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-cover-switch] .cover-layer {
+    transition: transform 480ms cubic-bezier(.2,.78,.18,1) 50ms, opacity 310ms ease-out 105ms;
+  }
+  [data-cover-switch] .cover-layer--hidden {
+    transition: transform 360ms cubic-bezier(.38,0,.22,1), opacity 240ms cubic-bezier(.32,0,.24,1);
+  }
+  [data-cover-switch] .immersive-shade { transition: background-color 400ms ease; }
+  [data-cover-switch] .immersive-shade::before { transition: opacity 400ms ease; }
+}
+.immersive-shade::before {
+  content: '';
+  position: absolute;
+  inset: 0;
   background: linear-gradient(108deg, transparent 26%, rgb(10 12 23 / 18%) 42%,
     rgb(9 12 25 / 42%) 60%, rgb(6 8 19 / 72%) 100%);
 }
@@ -756,7 +796,8 @@ const metaInfo = computed(() => {
 .player-detail--immersive .detail-content { padding: 0 clamp(20px, 3cqw, 96px) 0 0; }
 .player-detail--cover-hidden .detail-columns { padding-inline: 0; }
 .player-detail--cover-hidden .detail-content { padding-inline: clamp(20px, 5cqw, 96px); }
-.player-detail--cover-hidden .immersive-shade { background: rgb(9 12 25 / 38%); }
+.player-detail--cover-hidden .immersive-shade { background-color: rgb(9 12 25 / 38%); }
+.player-detail--cover-hidden .immersive-shade::before { opacity: 0; }
 .player-detail--cover-hidden .immersive-song-heading:not(.immersive-song-heading--compact) { text-align: center; }
 .player-detail--cover-hidden .immersive-release,
 .player-detail--cover-hidden .immersive-audio { justify-content: center; }
@@ -863,7 +904,8 @@ const metaInfo = computed(() => {
 
 @media (prefers-reduced-motion: reduce) {
   .cover-focus-content-enter-active,
-  .cover-focus-content-leave-active {
+  .cover-focus-content-leave-active,
+  .player-detail :deep(.reflection-reveal-enter-active) {
     transition: none;
   }
 }
