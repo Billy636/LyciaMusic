@@ -161,6 +161,24 @@ fn progress_duration(progress: &Arc<SharedProgress>) -> Duration {
     ))
 }
 
+// The exclusive worker may fail before opening the source, or after filling its
+// device buffer. Neither the previous position nor the prefetched one is the target.
+fn restore_position(
+    progress: &Arc<SharedProgress>,
+    pending_seek: &Option<SeekCompletedPayload>,
+) -> Duration {
+    pending_seek.as_ref().map_or_else(
+        || progress_duration(progress),
+        |seek| Duration::from_secs_f64(seek.time),
+    )
+}
+
+fn complete_pending_seek(app: &AppHandle, pending_seek: &mut Option<SeekCompletedPayload>) {
+    if let Some(payload) = pending_seek.take() {
+        let _ = app.emit("seek_completed", payload);
+    }
+}
+
 fn reset_playback_progress(progress: &Arc<SharedProgress>) {
     progress.samples_played.store(0, Ordering::Relaxed);
     progress.visualizer.reset();
@@ -242,6 +260,8 @@ fn restore_preferred_output(
     user_volume: Arc<std::sync::atomic::AtomicU32>,
     cue_start_offset: Duration,
     total_duration: Option<Duration>,
+    pending_seek: &mut Option<SeekCompletedPayload>,
+    app: &AppHandle,
 ) -> Result<(), String> {
     *current_normalizer_handle = None;
     *output = None;
@@ -255,7 +275,7 @@ fn restore_preferred_output(
             selected_device_name.clone(),
             current_volume,
             is_playing_flag,
-            progress_duration(progress),
+            restore_position(progress, pending_seek),
             progress,
             volume_balance_gain,
             equalizer_handle.clone(),
@@ -268,6 +288,7 @@ fn restore_preferred_output(
                 *active_output_mode = AudioOutputMode::WasapiExclusive;
                 *fallback_reason = None;
                 *exclusive_playback = Some(playback);
+                complete_pending_seek(app, pending_seek);
                 return Ok(());
             }
             Err(error) => {
@@ -305,6 +326,8 @@ fn restore_preferred_output(
         user_volume,
         cue_start_offset,
         total_duration,
+        pending_seek,
+        app,
     )
 }
 
@@ -323,6 +346,8 @@ fn restore_shared_output(
     user_volume: Arc<std::sync::atomic::AtomicU32>,
     cue_start_offset: Duration,
     total_duration: Option<Duration>,
+    pending_seek: &mut Option<SeekCompletedPayload>,
+    app: &AppHandle,
 ) -> Result<(), String> {
     *output = SharedOutputBackend::open(host, selected_device_name.as_deref()).ok();
     *active_device_name = output
@@ -332,12 +357,12 @@ fn restore_shared_output(
     let Some(source) = current_source.filter(|_| output.is_some()) else {
         return Ok(());
     };
-    append_audio_source(
+    let result = append_audio_source(
         source,
         output,
         current_sink,
         progress,
-        Some(progress_duration(progress)),
+        Some(restore_position(progress, pending_seek)),
         volume_balance_gain,
         current_normalizer_handle,
         equalizer_handle,
@@ -345,7 +370,13 @@ fn restore_shared_output(
         cue_start_offset,
         total_duration,
         is_playing_flag,
-    )
+    );
+    if result.is_ok() {
+        complete_pending_seek(app, pending_seek);
+    } else {
+        *pending_seek = None;
+    }
+    result
 }
 
 fn initialize_media_controls(app: &AppHandle) -> Arc<Mutex<Option<MediaControls>>> {
@@ -712,13 +743,11 @@ fn append_audio_source(
 fn handle_seek(
     time: f64,
     is_playing: bool,
-    request_id: u64,
     output: &Option<SharedOutputBackend>,
     current_sink: &mut Option<Sink>,
     current_source: &Option<AudioSource>,
     is_playing_flag: &mut bool,
     progress: &Arc<SharedProgress>,
-    app: &AppHandle,
     volume_balance_gain: f32,
     current_normalizer_handle: &mut Option<VolumeNormalizerHandle>,
     equalizer_handle: Arc<crate::player::equalizer::EqualizerHandle>,
@@ -726,8 +755,7 @@ fn handle_seek(
     duration_ms: Option<u64>,
     cue_start_offset_ms: Option<u64>,
 ) -> Result<(), String> {
-    let clamped_time = time.max(0.0);
-    let jump_target = Duration::from_secs_f64(clamped_time);
+    let jump_target = Duration::from_secs_f64(time);
     *is_playing_flag = is_playing;
     progress.visualizer.reset();
 
@@ -761,13 +789,6 @@ fn handle_seek(
         )?;
     }
 
-    let _ = app.emit(
-        "seek_completed",
-        SeekCompletedPayload {
-            request_id,
-            time: clamped_time,
-        },
-    );
     Ok(())
 }
 
@@ -811,6 +832,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
         let mut current_duration_ms: Option<u64> = None;
         let mut current_cue_start_offset_ms: Option<u64> = None;
         let mut current_playback_id: u64 = 0;
+        let mut pending_seek: Option<SeekCompletedPayload> = None;
         let mut requested_output_mode = AudioOutputMode::Shared;
         let mut active_output_mode = AudioOutputMode::Shared;
         let mut fallback_reason: Option<String> = None;
@@ -879,6 +901,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         cue_start_offset_ms,
                         playback_id,
                     } => {
+                        pending_seek = None;
                         requested_output_mode = output_mode;
                         current_volume_balance_gain = volume_balance_gain;
                         current_duration_ms = duration_ms;
@@ -1054,6 +1077,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         is_playing_flag = false;
                     }
                     AudioCommand::Stop => {
+                        pending_seek = None;
                         playback_fade.reset(1.0);
                         is_playing_flag = false;
                         current_path.clear();
@@ -1095,7 +1119,11 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         time,
                         is_playing,
                         request_id,
+                        #[cfg(target_os = "windows")]
+                        reply,
                     } => {
+                        let time = time.max(0.0);
+                        pending_seek = Some(SeekCompletedPayload { request_id, time });
                         playback_fade.reset(if is_playing { 1.0 } else { 0.0 });
                         thread_user_volume.store(
                             (current_volume * playback_fade.gain).to_bits(),
@@ -1103,15 +1131,12 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         );
                         #[cfg(target_os = "windows")]
                         if let Some(playback) = &exclusive_playback {
-                            let clamped_time = time.max(0.0);
                             is_playing_flag = is_playing;
-                            playback.seek(Duration::from_secs_f64(clamped_time), is_playing);
-                            let _ = thread_app_handle.emit(
-                                "seek_completed",
-                                SeekCompletedPayload {
-                                    request_id,
-                                    time: clamped_time,
-                                },
+                            playback.seek(
+                                Duration::from_secs_f64(time),
+                                is_playing,
+                                request_id,
+                                reply,
                             );
                             continue;
                         }
@@ -1119,13 +1144,11 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         let result = handle_seek(
                             time,
                             is_playing,
-                            request_id,
                             &output,
                             &mut current_sink,
                             &current_source,
                             &mut is_playing_flag,
                             &thread_progress,
-                            &thread_app_handle,
                             current_volume_balance_gain,
                             &mut current_normalizer_handle,
                             thread_eq_handle.clone(),
@@ -1133,6 +1156,11 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                             current_duration_ms,
                             current_cue_start_offset_ms,
                         );
+                        if result.is_err() {
+                            pending_seek = None;
+                        } else if current_sink.is_some() || current_source.is_none() {
+                            complete_pending_seek(&thread_app_handle, &mut pending_seek);
+                        }
                         report_playback_result(
                             result,
                             current_playback_id,
@@ -1142,6 +1170,16 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                             &thread_app_handle,
                             &thread_controls,
                         );
+                    }
+                    #[cfg(target_os = "windows")]
+                    AudioCommand::ExclusiveSeekReady { request_id } => {
+                        if exclusive_playback.is_some()
+                            && pending_seek
+                                .as_ref()
+                                .is_some_and(|seek| seek.request_id == request_id)
+                        {
+                            complete_pending_seek(&thread_app_handle, &mut pending_seek);
+                        }
                     }
                     AudioCommand::SetVolume(vol) => {
                         current_volume = vol;
@@ -1190,6 +1228,8 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                             thread_user_volume.clone(),
                             cue_start_offset,
                             total_duration,
+                            &mut pending_seek,
+                            &thread_app_handle,
                         );
                         report_playback_result(
                             result,
@@ -1258,6 +1298,8 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                             thread_user_volume.clone(),
                             cue_start_offset,
                             total_duration,
+                            &mut pending_seek,
+                            &thread_app_handle,
                         );
                         report_playback_result(
                             result,
@@ -1318,6 +1360,13 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                     {
                         stop_exclusive_playback(&mut exclusive_playback);
 
+                        // EOF can win the race with a queued seek. Recover the
+                        // requested position instead of finishing the old track.
+                        let result = if result.is_ok() && pending_seek.is_some() {
+                            Err("独占输出在跳转完成前已结束".to_string())
+                        } else {
+                            result
+                        };
                         match result {
                             Ok(()) => {
                                 is_playing_flag = false;
@@ -1355,6 +1404,8 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                                     thread_user_volume.clone(),
                                     cue_start_offset,
                                     total_duration,
+                                    &mut pending_seek,
+                                    &thread_app_handle,
                                 );
                                 report_playback_result(
                                     result,
@@ -1424,7 +1475,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                             default_device_changed,
                             stream_has_error,
                             output.is_some(),
-                            is_playing_flag,
+                            is_playing_flag || pending_seek.is_some(),
                         )
                     {
                         if selected_device_name.is_none() {
@@ -1466,6 +1517,8 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                             thread_user_volume.clone(),
                             cue_start_offset,
                             total_duration,
+                            &mut pending_seek,
+                            &thread_app_handle,
                         );
 
                         report_playback_result(

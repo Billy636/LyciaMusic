@@ -421,6 +421,9 @@ pub fn seek_audio(
         time: sanitized_time,
         is_playing,
         request_id,
+        // Only the in-flight command keeps a return path to the player thread.
+        #[cfg(target_os = "windows")]
+        reply: tx.clone(),
     })
     .map_err(|e| e.to_string())?;
 

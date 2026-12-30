@@ -289,6 +289,12 @@ pub enum AudioCommand {
         time: f64,
         is_playing: bool,
         request_id: u64,
+        #[cfg(target_os = "windows")]
+        reply: Sender<AudioCommand>,
+    },
+    #[cfg(target_os = "windows")]
+    ExclusiveSeekReady {
+        request_id: u64,
     },
     SetVolume(f32),
     SetVolumeBalance {

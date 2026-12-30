@@ -207,6 +207,7 @@ export const createPlayerPlayback = ({
 
   const startPlaybackRuntime = () => {
     stopPlaybackRuntime();
+    if (isSeeking || !isPlaying.value) return;
     const generation = runtimeGeneration;
     reanchorPlaybackClock(currentTime.value);
 
@@ -636,11 +637,8 @@ export const createPlayerPlayback = ({
         isPlaying: isPlaying.value,
         requestId,
       });
-      if (requestId !== latestSeekRequestId || playbackRequestId !== playRequestId) return;
-      reanchorPlaybackClock(targetTime);
-      if (isPlaying.value) {
-        startPlaybackRuntime();
-      }
+      // The command only queues the seek. The output thread confirms readiness
+      // separately and its event can arrive before this promise resolves.
     } catch (error) {
       if (requestId === latestSeekRequestId && playbackRequestId === playRequestId) {
         isSeeking = false;
@@ -682,12 +680,17 @@ export const createPlayerPlayback = ({
   };
 
   const handleSeekCompleted = (payload: SeekCompletedPayload) => {
-    if (payload.request_id !== latestSeekRequestId) return;
+    if (!isSeeking || payload.request_id !== latestSeekRequestId) return;
 
     isSeeking = false;
     const offsetSec = (currentSong.value?.cue_start_offset || 0) / 1000;
     const trackTime = Math.max(0, payload.time - offsetSec);
-    reanchorPlaybackClock(trackTime);
+    if (isPlaying.value) {
+      currentTime.value = trackTime;
+      startPlaybackRuntime();
+    } else {
+      reanchorPlaybackClock(trackTime);
+    }
   };
 
   const invalidatePlayback = () => {

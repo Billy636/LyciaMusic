@@ -14,6 +14,8 @@ pub const DEFAULT_PREFETCH_BUFFER_CAPACITY: usize = 131_072;
 const DECODER_CHUNK_SIZE: usize = 1024;
 const INITIAL_PREFETCH_TARGET_FRAMES: usize = 4096; // ~85ms at 48kHz stereo
 const STEREO_FRAME_SAMPLES: usize = 2;
+// The consumer normally wakes us at half capacity. This only bounds a missed wakeup.
+const DECODER_PARK_TIMEOUT: Duration = Duration::from_secs(1);
 
 pub struct PrefetchConsumerSource {
     consumer: SpscConsumer<f32>,
@@ -71,7 +73,7 @@ impl PrefetchConsumerSource {
 
             // When buffer falls below half and the worker is parked, wake it up.
             if self.consumer.available_read() < self.consumer.capacity() / 2
-                && self.worker_is_parked.load(Ordering::Relaxed)
+                && self.worker_is_parked.load(Ordering::Acquire)
             {
                 self.worker_is_parked.store(false, Ordering::Relaxed);
                 self.worker_thread.unpark();
@@ -328,9 +330,13 @@ fn run_decoder_worker(
 
         let avail_write = producer.available_write();
         if avail_write < DECODER_CHUNK_SIZE {
-            // Buffer is sufficiently full, park briefly
+            // Publish the wait before rechecking. The consumer may have drained the
+            // ring or dropped the source between the first capacity check and here.
             worker_is_parked.store(true, Ordering::Release);
-            thread::park_timeout(Duration::from_millis(15));
+            if !stop_flag.load(Ordering::Acquire) && producer.available_write() < DECODER_CHUNK_SIZE
+            {
+                thread::park_timeout(DECODER_PARK_TIMEOUT);
+            }
             worker_is_parked.store(false, Ordering::Release);
             continue;
         }
