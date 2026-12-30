@@ -369,10 +369,7 @@ export const createPlayerPlayback = ({
     isSeeking = false;
     latestSeekRequestId += 1;
     flushPlaySession();
-    onBeforePlay?.(song, options);
-
     const preserveQueue = options.preserveQueue ?? false;
-    currentSong.value = song;
 
     if (!preserveQueue) {
       if (options.insertAfterCurrent) {
@@ -395,6 +392,10 @@ export const createPlayerPlayback = ({
       }
     }
 
+    // Reconcile the shuffle cycle against the new queue while the previous
+    // song is still available for history.
+    onBeforePlay?.(song, options);
+    currentSong.value = song;
     const remote = isRemoteSong(song);
 
     isPlaying.value = true;

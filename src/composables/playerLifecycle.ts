@@ -1,6 +1,6 @@
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { onMounted, onScopeDispose, watch, type Ref } from 'vue';
+import { computed, onMounted, onScopeDispose, watch, type Ref } from 'vue';
 import { storeToRefs } from 'pinia';
 
 import { clearPaletteCache, extractDominantColors } from './colorExtraction';
@@ -45,6 +45,9 @@ interface CreatePlayerLifecycleDeps {
   togglePlay: () => void | Promise<void>;
   nextSong: () => void;
   prevSong: () => void;
+  peekNextPath?: () => string | undefined;
+  isNavigating?: () => boolean;
+  flushShuffle?: () => void;
   seekTo: (time: number) => Promise<void>;
   handleAutoNext: () => void;
   applyLibraryScanBatch: (payload: LibraryScanBatchPayload) => void;
@@ -180,6 +183,9 @@ export const createPlayerLifecycle = ({
   togglePlay,
   nextSong,
   prevSong,
+  peekNextPath,
+  isNavigating,
+  flushShuffle,
   seekTo,
   applyLibraryScanBatch,
   flushBufferedLibraryScanBatch,
@@ -471,22 +477,46 @@ export const createPlayerLifecycle = ({
       void updateDominantColors(nextCover);
     }, { immediate: true });
 
-    let lastPrecachedRemotePath = '';
-    watch([currentSong, currentTime, playQueuePaths], ([song, time, queuePaths]) => {
-      if (!isPlaying.value || !song || song.duration <= 0 || time / song.duration < 0.6) {
-        return;
-      }
-
-      const index = queuePaths.indexOf(song.path);
-      const nextPath = index >= 0 ? queuePaths[index + 1] : null;
-      if (!nextPath || !isRemoteSong({ path: nextPath }) || nextPath === lastPrecachedRemotePath) {
-        return;
-      }
-
-      lastPrecachedRemotePath = nextPath;
-      remoteLibraryApi.precacheRemoteSong(nextPath).catch(error => {
-        console.warn('Failed to precache remote song:', error);
+    // The clock is sampled frequently. Resolve navigation only on threshold
+    // crossings and changes that can actually alter the next song.
+    let precachedPath = '';
+    let precachedSession = -1;
+    const readyToPrecache = computed(() => {
+      const duration = currentSong.value?.duration ?? 0;
+      return isPlaying.value && playbackStore.isSongLoaded && playbackStore.currentPlaybackId > 0
+        && !isNavigating?.() && duration > 0 && currentTime.value >= duration * 0.6;
+    });
+    watch([
+      readyToPrecache,
+      currentSongPath,
+      () => playbackStore.currentPlaybackId,
+      playMode,
+      playQueuePaths,
+      () => playQueuePaths.value.length ? null : sourceSongPaths.value,
+      () => playbackStore.tempQueuePaths[0],
+    ], ([ready, path, session, mode], _, onCleanup) => {
+      if (!ready || !path || mode === 1) return;
+      const nextPath = peekNextPath?.();
+      if (!nextPath || nextPath === path || !isRemoteSong({ path: nextPath })) return;
+      if (precachedSession === session && precachedPath === nextPath) return;
+      let cancelled = false;
+      let retry: ReturnType<typeof setTimeout> | undefined;
+      onCleanup(() => {
+        cancelled = true;
+        clearTimeout(retry);
       });
+      const precache = (canRetry: boolean) => {
+        remoteLibraryApi.precacheRemoteSong(nextPath).then(() => {
+          if (cancelled) return;
+          precachedSession = session;
+          precachedPath = nextPath;
+        }).catch(error => {
+          if (cancelled) return;
+          if (canRetry) retry = setTimeout(() => precache(false), 3000);
+          else console.warn('Failed to precache remote song:', error);
+        });
+      };
+      precache(true);
     });
 
     const remoteAutoSyncKey = 'lycia_remote_auto_sync_at';
@@ -565,6 +595,7 @@ export const createPlayerLifecycle = ({
     };
 
     const beforeUnloadHandler = () => {
+      flushShuffle?.();
       flushPersistedState();
       persistCurrentPlaybackTime();
     };
@@ -643,6 +674,7 @@ export const createPlayerLifecycle = ({
       });
       window.removeEventListener('beforeunload', beforeUnloadHandler);
       document.removeEventListener('visibilitychange', visibilityChangeHandler);
+      flushShuffle?.();
       disposePlayerPlayback();
       disposeLibraryRuntime();
       disposePlayerPersistence();

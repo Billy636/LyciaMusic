@@ -14,6 +14,7 @@ export const playerStorageKeys = {
   volume: 'player_volume',
   playMode: 'player_mode',
   shuffleState: 'player_shuffle_state_v1',
+  shuffleOrder: 'player_shuffle_order_v2',
   lastTime: 'player_last_time',
   outputDevice: 'player_output_device',
   outputDeviceMode: 'player_output_device_mode',

@@ -1,5 +1,6 @@
 import type { PlaybackSource } from '../features/songNotification/settings';
 import { storeToRefs } from 'pinia';
+import { ref } from 'vue';
 
 import { playbackApi } from '../services/tauri/playbackApi';
 import { useLibraryStore } from '../features/library/store';
@@ -46,34 +47,61 @@ export const createPlayerQueue = ({
   const { loadSong, loadSongs, peekSong, rememberSongs } = useLibrarySongResolver();
   const savedShuffle = playerStorage.readObject<{
     version?: number;
+    orderId?: number;
     cycle?: unknown;
     history?: unknown;
     future?: unknown;
   }>(playerStorageKeys.shuffleState);
-  const restoredShuffle = savedShuffle?.version === 1 ? savedShuffle : null;
+  const savedOrder = savedShuffle?.version === 2
+    ? playerStorage.readObject<{ id: number; paths: string[] }>(playerStorageKeys.shuffleOrder)
+    : null;
+  const restoredShuffle = savedShuffle?.version === 1
+    || (savedOrder && savedOrder.id === savedShuffle?.orderId) ? savedShuffle : null;
   const readHistory = (value: unknown): string[] => Array.isArray(value)
     ? value.filter((path): path is string => typeof path === 'string' && !!path).slice(-SHUFFLE_HISTORY_LIMIT)
     : [];
-  const shuffleCycle = createShuffleCycle(restoredShuffle?.cycle);
+  const shuffleCycle = createShuffleCycle(restoredShuffle?.cycle, restoredShuffle ? savedOrder?.paths : undefined);
   const shuffleHistory = readHistory(restoredShuffle?.history);
   const shuffleFuture = readHistory(restoredShuffle?.future);
   let navigationRequestId = 0;
+  const navigating = ref(false);
 
-  const persistShuffle = () => {
+  let orderId = savedOrder?.id ?? 0;
+  let savedRevision = savedOrder && restoredShuffle ? 0 : -1;
+  let persistTimer: ReturnType<typeof setTimeout> | undefined;
+  let shuffleDirty = false;
+  const flushShuffle = () => {
+    clearTimeout(persistTimer);
+    persistTimer = undefined;
+    if (!shuffleDirty) return;
     try {
+      const { revision, order, progress } = shuffleCycle.snapshot();
+      if (revision !== savedRevision) {
+        const id = orderId + 1;
+        playerStorage.setString(playerStorageKeys.shuffleOrder, JSON.stringify({ id, paths: order }));
+        savedRevision = revision;
+        orderId = id;
+      }
       playerStorage.setString(playerStorageKeys.shuffleState, JSON.stringify({
-        version: 1,
-        cycle: shuffleCycle.snapshot(),
+        version: 2,
+        orderId,
+        cycle: progress,
         history: shuffleHistory,
         future: shuffleFuture,
       }));
+      shuffleDirty = false;
     } catch (error) {
       console.warn('Failed to save shuffle progress:', error);
     }
   };
+  const persistShuffle = () => {
+    shuffleDirty = true;
+    if (persistTimer === undefined) persistTimer = setTimeout(flushShuffle, 200);
+  };
 
   const cancelPendingNavigation = () => {
     navigationRequestId += 1;
+    navigating.value = false;
   };
 
   const resetShuffleState = () => {
@@ -92,7 +120,7 @@ export const createPlayerQueue = ({
   };
 
   const handleBeforePlay = (song: Song, options: QueuePlaySongOptions = {}) => {
-    if (!options.preserveQueue) navigationRequestId += 1;
+    if (!options.preserveQueue) cancelPendingNavigation();
     const shouldUpdateShuffleHistory = options.updateShuffleHistory ?? true;
     const shouldClearShuffleFuture = options.clearShuffleFuture ?? true;
     const previousSong = currentSong.value;
@@ -136,32 +164,6 @@ export const createPlayerQueue = ({
     void loadSongs(nextPaths).catch(() => {});
   };
 
-  const playPath = (path: string | undefined, options: QueuePlaySongOptions = {}) => {
-    if (!path) return;
-    cancelTrackInterval?.();
-    const requestId = ++navigationRequestId;
-    const playOptions: QueuePlaySongOptions = {
-      preserveQueue: true,
-      ...options,
-    };
-    const cachedSong = getCachedSong(path);
-    if (cachedSong) {
-      void playSong(cachedSong, playOptions);
-      return;
-    }
-    void loadSong(path)
-      .then((song) => {
-        if (requestId !== navigationRequestId) return;
-        if (song) {
-          void playSong(song, playOptions);
-        } else if (playMode.value === 2) {
-          shuffleCycle.discard(path);
-          persistShuffle();
-        }
-      })
-      .catch(() => {});
-  };
-
   // Previews use the same candidate without consuming queue or history entries.
   const resolveTarget = (direction: 'next' | 'previous') => {
     const next = direction === 'next';
@@ -174,7 +176,7 @@ export const createPlayerQueue = ({
     if (playMode.value === 2) {
       const stack = next ? shuffleFuture : shuffleHistory;
       for (let index = stack.length - 1; index >= 0; index--) {
-        if (paths.includes(stack[index])) {
+        if (shuffleCycle.has(stack[index], paths, current)) {
           return { kind: 'remembered', path: stack[index], stack, index } as const;
         }
       }
@@ -184,24 +186,46 @@ export const createPlayerQueue = ({
     return { kind: 'ordered', path: paths[index], paths, index } as const;
   };
 
-  const navigate = (direction: 'next' | 'previous', source?: PlaybackSource) => {
+  const navigate = async (direction: 'next' | 'previous', source?: PlaybackSource) => {
     const target = resolveTarget(direction);
     if (!target?.path) return;
-    const options: QueuePlaySongOptions = source ? { source } : {};
-    if (target.kind === 'temporary') {
-      options.playlistId = null;
-      tempQueuePaths.value = tempQueuePaths.value.slice(1);
-    }
-    if (target.kind === 'remembered') {
-      target.stack.length = target.index;
-      options.clearShuffleFuture = false;
-      if (direction === 'previous') {
-        if (currentSong.value) pushBounded(shuffleFuture, currentSong.value.path);
-        options.updateShuffleHistory = false;
+    cancelTrackInterval?.();
+    const requestId = ++navigationRequestId;
+    navigating.value = true;
+    try {
+      const song = getCachedSong(target.path) ?? await loadSong(target.path);
+      if (requestId !== navigationRequestId) return;
+      const options: QueuePlaySongOptions = { preserveQueue: true };
+      if (source) options.source = source;
+      if (target.kind === 'temporary') {
+        if (tempQueuePaths.value[0] !== target.path) return;
+        options.playlistId = null;
+        options.clearShuffleFuture = false;
+        tempQueuePaths.value = tempQueuePaths.value.slice(1);
       }
+      if (target.kind === 'remembered') {
+        target.stack.length = target.index;
+        options.clearShuffleFuture = false;
+        if (song && direction === 'previous') {
+          if (currentSong.value) pushBounded(shuffleFuture, currentSong.value.path);
+          options.updateShuffleHistory = false;
+        }
+      }
+      if (!song) {
+        if (playMode.value === 2) {
+          shuffleCycle.discard(target.path);
+          persistShuffle();
+        }
+        return;
+      }
+      const playing = playSong(song, options);
+      if (target.kind === 'ordered') preloadAdjacentSongs(target.paths, target.index);
+      await playing;
+    } catch (error) {
+      if (requestId === navigationRequestId) console.warn('Failed to navigate playback queue:', error);
+    } finally {
+      if (requestId === navigationRequestId) navigating.value = false;
     }
-    playPath(target.path, options);
-    if (target.kind === 'ordered') preloadAdjacentSongs(target.paths, target.index);
   };
 
   const clearQueue = async () => {
@@ -274,11 +298,13 @@ export const createPlayerQueue = ({
 
   return {
     cancelPendingNavigation,
+    flushShuffle,
     resetShuffleState,
     handleBeforePlay,
+    isNavigating: () => navigating.value,
     peekSwitchPath: (direction: 'next' | 'previous') => resolveTarget(direction)?.path,
-    nextSong: (source?: PlaybackSource) => navigate('next', source),
-    prevSong: (source?: PlaybackSource) => navigate('previous', source),
+    nextSong: (source?: PlaybackSource) => void navigate('next', source),
+    prevSong: (source?: PlaybackSource) => void navigate('previous', source),
     clearQueue,
     removeSongFromQueue,
     addSongToQueue,
