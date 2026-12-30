@@ -1,7 +1,9 @@
 // music/library.rs - 音乐库管理命令
 
-use super::scanner::ScanOptions;
-use super::scanner::{scan_folder_recursive, scan_single_directory_summary_internal};
+use super::scanner::{
+    load_folder_children, load_folder_hierarchy, scan_single_directory_summary_internal,
+    ScanOptions,
+};
 use super::search::{
     build_song_search_predicate, load_matching_song_paths, search_index_is_complete,
 };
@@ -13,11 +15,10 @@ use super::types::{
     AlbumCatalogItem, ArtistCatalogItem, FolderNode, GenreArtistItem, GenreCatalogItem, GenreGroups,
     LibraryFolder, LibrarySong, LibrarySongLabel, LibrarySongPage, LibrarySongPathPage,
 };
-use super::utils::{descendant_like_patterns, is_dot_prefixed_path, normalize_path};
+use super::utils::{descendant_like_patterns, normalize_path};
 use crate::database::DbState;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
 use std::time::SystemTime;
 use tauri::{AppHandle, State};
 
@@ -2171,35 +2172,15 @@ pub async fn scan_library(
 pub async fn get_library_hierarchy(
     db_state: State<'_, DbState>,
 ) -> Result<Vec<FolderNode>, String> {
-    let db_conn = db_state.conn.clone();
-
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let conn = db_conn.lock().map_err(|e| e.to_string())?;
-
-        let mut stmt = conn
-            .prepare("SELECT path FROM library_folders ORDER BY added_at DESC")
-            .map_err(|e| e.to_string())?;
-        let roots: Vec<String> = stmt
-            .query_map([], |row| row.get(0))
-            .map_err(|e| e.to_string())?
-            .filter_map(|r| r.ok())
-            .collect();
-
-        let mut tree = Vec::new();
-
-        for root in roots {
-            let root_path = PathBuf::from(&root);
-            if let Some(root_node) = scan_folder_recursive(root_path.clone(), 0, 1, &conn) {
-                tree.push(root_node);
-            }
-        }
-
-        Ok::<Vec<FolderNode>, String>(tree)
+    let db = db_state.conn.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        load_folder_hierarchy(
+            &db,
+            "SELECT path FROM library_folders ORDER BY added_at DESC",
+        )
     })
     .await
-    .map_err(|e| e.to_string())??;
-
-    Ok(result)
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -2207,45 +2188,10 @@ pub async fn get_folder_children(
     folder_path: String,
     db_state: State<'_, DbState>,
 ) -> Result<Vec<FolderNode>, String> {
-    let db_conn = db_state.conn.clone();
-    let normalized_folder = normalize_path(&folder_path);
-
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let conn = db_conn.lock().map_err(|e| e.to_string())?;
-        let root_path = PathBuf::from(&normalized_folder);
-        let read_dir = match std::fs::read_dir(&root_path) {
-            Ok(dir) => dir,
-            Err(_) => return Ok::<Vec<FolderNode>, String>(Vec::new()),
-        };
-        let mut subdirs: Vec<PathBuf> = read_dir
-            .filter_map(|entry| entry.ok())
-            .map(|entry| entry.path())
-            .filter(|path| path.is_dir() && !is_dot_prefixed_path(path))
-            .collect();
-
-        subdirs.sort_by(|left, right| {
-            let left_name = left
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| left.to_string_lossy().into_owned());
-            let right_name = right
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| right.to_string_lossy().into_owned());
-            left_name.cmp(&right_name)
-        });
-
-        let children = subdirs
-            .into_iter()
-            .filter_map(|path| scan_folder_recursive(path, 0, 0, &conn))
-            .collect();
-
-        Ok::<Vec<FolderNode>, String>(children)
-    })
-    .await
-    .map_err(|e| e.to_string())??;
-
-    Ok(result)
+    let db = db_state.conn.clone();
+    tauri::async_runtime::spawn_blocking(move || load_folder_children(&db, &folder_path))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

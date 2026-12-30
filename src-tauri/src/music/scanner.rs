@@ -7,6 +7,8 @@ use std::sync::{Mutex, OnceLock};
 
 #[path = "scanner/diff.rs"]
 mod diff;
+#[path = "scanner/folders.rs"]
+mod folders;
 #[path = "scanner/orchestrator.rs"]
 mod orchestrator;
 #[path = "scanner/parser.rs"]
@@ -16,13 +18,14 @@ mod progress;
 #[path = "scanner/repository.rs"]
 mod repository;
 
+pub(crate) use folders::{load_folder_children, load_folder_hierarchy};
 pub use orchestrator::{
-    get_folder_first_song, parse_audio_files, scan_folder_as_playlists, scan_folder_recursive,
-    scan_music_folder, scan_music_folder_paths, scan_single_directory_internal, set_song_artist_credits,
+    get_folder_first_song, parse_audio_files, scan_folder_as_playlists, scan_music_folder,
+    scan_music_folder_paths, scan_single_directory_internal, set_song_artist_credits,
 };
 pub(crate) use orchestrator::{persist_local_song_edit, scan_single_directory_summary_internal};
-pub(crate) use parser::parse_song_from_file;
 pub(crate) use parser::parse_audio_files_internal;
+pub(crate) use parser::parse_song_from_file;
 pub(crate) use repository::apply_scan_changes;
 
 pub(super) static LOCAL_METADATA_WRITE_LOCK: Mutex<()> = Mutex::new(());
