@@ -15,7 +15,10 @@ export const playerStorageKeys = {
   playMode: 'player_mode',
   shuffleState: 'player_shuffle_state_v1',
   shuffleOrder: 'player_shuffle_order_v2',
-  lastTime: 'player_last_time',
+  playbackPosition: 'player_playback_position',
+  legacyLastTime: 'player_last_time',
+  legacyLastSongPath: 'player_last_song_path',
+  legacyLastSong: 'player_last_song',
   outputDevice: 'player_output_device',
   outputDeviceMode: 'player_output_device_mode',
   watchedFolders: 'player_watched_folders',
@@ -78,10 +81,37 @@ export interface PersistedPlayerState {
 
 export type PlayerStateField = keyof PersistedPlayerState;
 
+export interface PlaybackPosition {
+  path: string;
+  /** Seconds from the start of the track, including for CUE entries. */
+  time: number;
+}
+
 export const playerStorage = {
   getString: localStore.getString,
   setString: localStore.setString,
   remove: localStore.remove,
+
+  readPlaybackPosition(): PlaybackPosition | null {
+    const saved = localStore.getJson<Partial<PlaybackPosition>>(playerStorageKeys.playbackPosition);
+    if (typeof saved?.path === 'string' && saved.path.trim()) {
+      const time = saved.time;
+      return { path: saved.path, time: typeof time === 'number' && Number.isFinite(time) ? Math.max(0, time) : 0 };
+    }
+    const path = localStore.getString(playerStorageKeys.legacyLastSongPath)
+      || playerStorage.readSong(playerStorageKeys.legacyLastSong)?.path;
+    if (!path?.trim()) return null;
+    return { path, time: Math.max(0, playerStorage.readNumber(playerStorageKeys.legacyLastTime) ?? 0) };
+  },
+
+  writePlaybackPosition(position: PlaybackPosition | null) {
+    // Write both fields in one operation. If storage is full, keep the old record for retry.
+    if (position) localStore.setJson(playerStorageKeys.playbackPosition, position);
+    else localStore.remove(playerStorageKeys.playbackPosition);
+    for (const key of [playerStorageKeys.legacyLastSongPath, playerStorageKeys.legacyLastSong, playerStorageKeys.legacyLastTime]) {
+      if (localStore.getString(key) !== null) localStore.remove(key);
+    }
+  },
 
   readStringArray(key: string): string[] | null {
     const parsed = localStore.getJson<unknown>(key);

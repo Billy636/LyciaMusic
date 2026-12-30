@@ -8,6 +8,7 @@ import type { LibraryScanProgress, Song } from '../types';
 import {
   playerStorage,
   playerStorageKeys,
+  type PlaybackPosition,
   type PlayerStateField,
   type AlbumSortMode,
   type AlbumDetailSortMode,
@@ -59,7 +60,7 @@ interface CreatePlayerLifecycleDeps {
   handlePlaybackStarted?: (payload: PlaybackStartedPayload) => void;
   schedulePersistedState: (field: PlayerStateField) => void;
   flushPersistedState: () => void;
-  restorePathBackedState: () => Promise<void>;
+  restorePathBackedState: (position: PlaybackPosition | null) => Promise<void>;
   restoreRecentHistory: () => Promise<void>;
   refreshStateSongReferences: () => void;
   loadLyrics: () => void | Promise<void>;
@@ -69,8 +70,6 @@ interface CreatePlayerLifecycleDeps {
   disposeLibraryBatch: () => void;
   initExternalSongEdits?: () => void;
   disposeExternalSongEdits?: () => void;
-  lastSongPathKey: string;
-  legacyLastSongKey: string;
 }
 
 let lifecycleInitDone = false;
@@ -207,8 +206,6 @@ export const createPlayerLifecycle = ({
   disposeLibraryBatch,
   initExternalSongEdits,
   disposeExternalSongEdits,
-  lastSongPathKey,
-  legacyLastSongKey,
 }: CreatePlayerLifecycleDeps) => {
   const collectionsStore = useCollectionsStore();
   const libraryStore = useLibraryStore();
@@ -288,12 +285,15 @@ export const createPlayerLifecycle = ({
     await bootstrapLibrary();
   });
 
-  let saveBeforeExit = flushPersistedState;
+  let saveBeforeExit = () => {};
   const init = () => {
     if (lifecycleInitDone) {
       return;
     }
     lifecycleInitDone = true;
+    let pendingPosition = playerStorage.readPlaybackPosition();
+    let playbackStateRestored = false;
+    let disposed = false;
     initExternalSongEdits?.();
 
     const listenerRegistrations = [
@@ -380,8 +380,15 @@ export const createPlayerLifecycle = ({
       playerStorage.writeNumber(playerStorageKeys.playMode, value);
     });
 
-    watch(sourceSongPaths, scheduleStatePersistence('sourceSongPaths'));
-    watch(playQueuePaths, scheduleStatePersistence('playQueuePaths'));
+    // Bootstrap briefly populates the source with the entire library. Do not let
+    // the debounce overwrite the user's previous source/queue before we read it.
+    const pendingPaths = new Set<PlayerStateField>();
+    const persistPaths = (field: 'sourceSongPaths' | 'playQueuePaths') => () => {
+      if (playbackStateRestored) schedulePersistedState(field);
+      else pendingPaths.add(field);
+    };
+    watch(sourceSongPaths, persistPaths('sourceSongPaths'));
+    watch(playQueuePaths, persistPaths('playQueuePaths'));
     watch(watchedFolders, scheduleStatePersistence('watchedFolders'));
     watch(favoritePaths, scheduleStatePersistence('favoritePaths'), { deep: true });
     watch(playlists, scheduleStatePersistence('playlists'), { deep: true });
@@ -420,17 +427,6 @@ export const createPlayerLifecycle = ({
     });
     watch(playlistSortMode, value => {
       playerStorage.setString(playerStorageKeys.playlistSortMode, value);
-    });
-
-    watch(currentSongPath, path => {
-      if (path) {
-        playerStorage.setString(lastSongPathKey, path);
-        playerStorage.remove(legacyLastSongKey);
-        return;
-      }
-
-      playerStorage.remove(lastSongPathKey);
-      playerStorage.remove(legacyLastSongKey);
     });
 
     const resolveCoverUrl = (cover: string) => {
@@ -546,15 +542,25 @@ export const createPlayerLifecycle = ({
       }
     };
 
-    let lastPersistedPlaybackTime = Number.NaN;
-    let playbackStateRestored = false;
+    let lastSavedPosition: PlaybackPosition | null = null;
 
-    const persistCurrentPlaybackTime = () => {
-      if (!currentSong.value) return;
-      const nextTime = Math.max(0, currentTime.value);
-      if (Math.abs(nextTime - lastPersistedPlaybackTime) < 0.5) return;
-      lastPersistedPlaybackTime = nextTime;
-      playerStorage.writeNumber(playerStorageKeys.lastTime, nextTime);
+    const persistPlaybackPosition = () => {
+      if (!playbackStateRestored) return;
+      const path = currentSongPath.value;
+      // resetCurrentTrack advances seekRevision even when the song has not loaded
+      // yet. Keep the previous record if the library lookup was simply unavailable.
+      if (!path && !lastSavedPosition && !(pendingPosition && playbackStore.seekRevision > 0)) return;
+      const time = Math.max(0, currentTime.value);
+      if (!Number.isFinite(time)) return;
+      if (lastSavedPosition?.path === path && Math.abs(time - lastSavedPosition.time) < 0.5) return;
+      const position = path ? { path, time } : null;
+      try {
+        playerStorage.writePlaybackPosition(position);
+        lastSavedPosition = position;
+        pendingPosition = null;
+      } catch (error) {
+        console.warn('Failed to save playback position', error);
+      }
     };
 
     watch(
@@ -579,28 +585,25 @@ export const createPlayerLifecycle = ({
 
     watch(isPlaying, playing => {
       if (!playing) {
-        persistCurrentPlaybackTime();
+        persistPlaybackPosition();
       }
     });
 
-    watch(currentSongPath, () => {
-      if (!playbackStateRestored) return;
-      lastPersistedPlaybackTime = Number.NaN;
-      queueMicrotask(persistCurrentPlaybackTime);
-    });
+    watch(currentSongPath, persistPlaybackPosition, { flush: 'post' });
 
-    const playbackTimePersistTimer = setInterval(persistCurrentPlaybackTime, 5000);
+    const playbackTimePersistTimer = setInterval(persistPlaybackPosition, 5000);
 
     const visibilityChangeHandler = () => {
       if (document.visibilityState === 'hidden') {
-        persistCurrentPlaybackTime();
+        persistPlaybackPosition();
       }
     };
 
     const beforeUnloadHandler = () => {
+      if (!playbackStateRestored) return;
       flushShuffle?.();
+      persistPlaybackPosition();
       flushPersistedState();
-      persistCurrentPlaybackTime();
     };
     saveBeforeExit = beforeUnloadHandler;
 
@@ -608,7 +611,9 @@ export const createPlayerLifecycle = ({
       const storedVolume = playerStorage.readNumber(playerStorageKeys.volume);
       if (storedVolume !== null) {
         volume.value = storedVolume;
-        await playbackApi.setVolume(volume.value / 100);
+        await playbackApi.setVolume(volume.value / 100).catch(error => {
+          console.warn('Failed to restore playback volume:', error);
+        });
       }
 
       const storedPlayMode = playerStorage.readNumber(playerStorageKeys.playMode);
@@ -648,27 +653,28 @@ export const createPlayerLifecycle = ({
       }
       await syncEqualizerSettings();
 
-      await restorePathBackedState();
-      await restoreRecentHistory();
-      refreshStateSongReferences();
-
-      const storedLastTime = playerStorage.readNumber(playerStorageKeys.lastTime);
-      if (storedLastTime !== null) {
-        currentTime.value = storedLastTime;
-      }
+      if (disposed) return;
+      await restorePathBackedState(pendingPosition);
+      if (disposed) return;
       playbackStateRestored = true;
-
+      for (const field of pendingPaths) schedulePersistedState(field);
+      pendingPaths.clear();
+      persistPlaybackPosition();
       window.addEventListener('beforeunload', beforeUnloadHandler);
       document.addEventListener('visibilitychange', visibilityChangeHandler);
+      await restoreRecentHistory();
+      if (disposed) return;
+      refreshStateSongReferences();
       window.setTimeout(() => void runRemoteAutoSync(), 30_000);
       remoteAutoSyncTimer = setInterval(() => void runRemoteAutoSync(), 60 * 60 * 1000);
     });
 
     onScopeDispose(() => {
+      disposed = true;
       if (remoteAutoSyncTimer) {
         clearInterval(remoteAutoSyncTimer);
       }
-      persistCurrentPlaybackTime();
+      persistPlaybackPosition();
       clearInterval(playbackTimePersistTimer);
       dominantColorTaskId += 1;
       dominantColorSignature = '';

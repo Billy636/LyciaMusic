@@ -4,6 +4,7 @@ import { watch } from 'vue';
 import type { Song } from '../types';
 import { playbackApi } from '../services/tauri/playbackApi';
 import { usePlaybackStore } from '../features/playback/store';
+import { clampTrackTime, trackDurationMs } from '../features/playback/trackTime';
 import { useSettingsStore } from '../features/settings/store';
 import { useUiStore } from '../shared/stores/ui';
 import { isRemoteSong } from '../utils/remoteSong';
@@ -65,12 +66,6 @@ let playbackStartOffset = 0;
 let isSeeking = false;
 
 const getSmtcTitle = (song: Song) => song.title?.trim() || song.name.replace(/\.[^/.]+$/, '');
-const trackDurationMs = (song: Song) => {
-  const start = song.cue_start_offset ?? 0;
-  const end = song.cue_end_offset;
-  if (song.cue_source_path && end != null && end > start) return end - start;
-  return Math.round(song.duration * 1000);
-};
 const NORMAL_PROGRESS_UPDATE_MS = 100;
 const LOW_POWER_PROGRESS_UPDATE_MS = 1000;
 
@@ -473,9 +468,8 @@ export const createPlayerPlayback = ({
     }
     const isCueTrack = Boolean(song.cue_source_path);
     const cueStartOffset = song.cue_start_offset || 0;
-    const requestedStartTime = Number.isFinite(options.startTime) ? (options.startTime as number) : 0;
     const durationMs = trackDurationMs(song);
-    const resumeTime = Math.max(0, Math.min(requestedStartTime, durationMs / 1000 || requestedStartTime));
+    const resumeTime = clampTrackTime(options.startTime, durationMs);
 
     stopPlaybackRuntime();
     reanchorPlaybackClock(resumeTime);
@@ -750,6 +744,7 @@ export const createPlayerPlayback = ({
 
   return {
     getPlayRequestId: () => playRequestId,
+    hasPlaybackIntent: () => playbackIntentId !== 0,
     cancelTrackInterval,
     flushPlaySession,
     stopPlaybackAndReset,

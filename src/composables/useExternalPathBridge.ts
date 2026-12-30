@@ -81,22 +81,27 @@ export function useExternalPathBridge({
   };
 
   onMounted(async () => {
+    // A missing event channel must not leave startupPathsPromise pending forever.
+    const registrationFailed = (error: unknown) => {
+      console.warn('Failed to listen for external paths:', error);
+      return null;
+    };
     unlistenDragDrop = await listen<{ paths: string[] }>('tauri://drag-drop', async (event) => {
       isExternalDragActive.value = false;
       await enqueueExternalPaths(event.payload?.paths ?? [], 'drop');
-    });
+    }).catch(registrationFailed);
 
     unlistenDragOver = await listen('tauri://drag-over', () => {
       isExternalDragActive.value = true;
-    });
+    }).catch(registrationFailed);
 
     unlistenDragLeave = await listen('tauri://drag-leave', () => {
       isExternalDragActive.value = false;
-    });
+    }).catch(registrationFailed);
 
     unlistenOpenPaths = await listen('app:open-paths', async () => {
       await consumePendingOpenPaths();
-    });
+    }).catch(registrationFailed);
 
     await consumePendingOpenPaths({ startup: true });
 

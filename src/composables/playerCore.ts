@@ -64,11 +64,9 @@ interface LibraryRefreshSummary {
 
 const PLAYER_PLAYLIST_PATHS_KEY = 'player_playlist_paths';
 const PLAYER_QUEUE_PATHS_KEY = 'player_queue_paths';
-const PLAYER_LAST_SONG_PATH_KEY = 'player_last_song_path';
 const LEGACY_PLAYER_PLAYLIST_KEY = 'player_playlist';
 const LEGACY_PLAYER_QUEUE_KEY = 'player_queue';
 const LEGACY_PLAYER_HISTORY_KEY = 'player_history';
-const LEGACY_PLAYER_LAST_SONG_KEY = 'player_last_song';
 
 const finalizeLibraryScanProgress = (songs: ArrayLike<unknown>, failed = false, message?: string) => {
   const libraryStore = useLibraryStore();
@@ -90,7 +88,6 @@ const finalizeLibraryScanProgress = (songs: ArrayLike<unknown>, failed = false, 
 
 const readStoredStringArray = (key: string): string[] | null => playerStorage.readStringArray(key);
 const readStoredSongArray = (key: string): Song[] => playerStorage.readSongArray(key);
-const readStoredSong = (key: string): Song | null => playerStorage.readSong(key);
 const readStoredHistory = (key: string): HistoryItem[] => playerStorage.readHistory(key);
 
 const dedupePaths = (paths: string[]) =>
@@ -540,15 +537,13 @@ function createPlayerCore() {
     keys: {
       playerPlaylistPaths: PLAYER_PLAYLIST_PATHS_KEY,
       playerQueuePaths: PLAYER_QUEUE_PATHS_KEY,
-      playerLastSongPath: PLAYER_LAST_SONG_PATH_KEY,
       legacyPlayerPlaylist: LEGACY_PLAYER_PLAYLIST_KEY,
       legacyPlayerQueue: LEGACY_PLAYER_QUEUE_KEY,
       legacyPlayerHistory: LEGACY_PLAYER_HISTORY_KEY,
-      legacyPlayerLastSong: LEGACY_PLAYER_LAST_SONG_KEY,
     },
     readStoredHistory,
     readStoredSongArray,
-    readStoredSong,
+    hasPlaybackIntent: () => playerPlayback.hasPlaybackIntent(),
     readStoredStringArray,
     loadLibrarySongsFromCache: () => libraryRuntime.loadLibrarySongsFromCache(),
   });
@@ -595,8 +590,6 @@ function createPlayerCore() {
     disposeLibraryBatch,
     initExternalSongEdits: externalSongEdits.init,
     disposeExternalSongEdits: externalSongEdits.dispose,
-    lastSongPathKey: PLAYER_LAST_SONG_PATH_KEY,
-    legacyLastSongKey: LEGACY_PLAYER_LAST_SONG_KEY,
   });
 
   playerQueue = createPlayerQueue({

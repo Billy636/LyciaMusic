@@ -11,8 +11,8 @@ describe('background resource wakeups', () => {
   });
 
   it('persists playback less often and flushes on user-visible lifecycle boundaries', () => {
-    expect(lifecycleSource).toContain('setInterval(persistCurrentPlaybackTime, 5000)');
-    expect(lifecycleSource).toContain("watch(currentSongPath, () => {");
+    expect(lifecycleSource).toContain('setInterval(persistPlaybackPosition, 5000)');
+    expect(lifecycleSource).toContain('watch(currentSongPath, persistPlaybackPosition,');
     expect(lifecycleSource).toContain("document.visibilityState === 'hidden'");
     expect(lifecycleSource).toContain("watch(isPlaying, playing => {");
     expect(lifecycleSource).toContain("window.addEventListener('beforeunload', beforeUnloadHandler)");
