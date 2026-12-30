@@ -15,6 +15,9 @@ export default defineConfig(async () => ({
         // AMLL/Pixi chunks so lightweight auxiliary windows do not load them.
         manualChunks(id) {
           const normalizedId = id.replace(/\\/g, '/');
+          // The main window needs the styles before its first lyrics frame.
+          // Grouping this CSS with the renderer also pulls Pixi into startup.
+          if (normalizedId.endsWith('.css')) return;
           if (
             normalizedId.includes('/node_modules/vue/')
             || normalizedId.includes('/node_modules/@vue/')

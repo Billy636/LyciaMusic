@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import LyricsView from '../../src/components/player/LyricsView.vue';
 import LyricsAppearancePanel from '../../src/components/player/LyricsAppearancePanel.vue';
 import { readLyricsAppearanceDraft } from '../../src/components/player/useLyricsAppearanceDraft';
+import { usePlayerBackgroundImage } from '../../src/components/player/usePlayerBackgroundImage';
 import { usePlaybackStore } from '../../src/features/playback/store';
 import { useSettingsStore } from '../../src/features/settings/store';
 import { useUiStore } from '../../src/shared/stores/ui';
@@ -12,6 +13,7 @@ import { selectFixture, type FixtureName } from './fixtures';
 
 const playback = usePlaybackStore();
 const settings = useSettingsStore();
+const backgroundImage = usePlayerBackgroundImage();
 const appearancePreview = ref(readLyricsAppearanceDraft(settings.settings.lyrics));
 const ui = useUiStore();
 const fixture = ref<FixtureName>('ttml');
@@ -74,7 +76,7 @@ onUnmounted(() => {
       <button @click="mounted = !mounted">{{ mounted ? '卸载歌词' : '挂载歌词' }}</button>
       <label>进度 <input type="range" aria-label="播放进度" min="0" max="20" step="0.05" :value="playback.currentTime" @input="seek" /> {{ position }}s</label>
     </header>
-    <LyricsAppearancePanel @preview="appearancePreview = $event" />
+    <LyricsAppearancePanel :background-image="backgroundImage" @preview="appearancePreview = $event" />
     <section class="lyric-surface"><LyricsView v-if="mounted" :appearance-preview="appearancePreview" /></section>
     <footer>仅使用本地合成样本，不读取音乐库、不播放音频。状态：{{ lyricsStatus }} · {{ nativeAmlLyrics.length }} 行 · {{ lyricsIssues.join('；') }}<span v-if="fixture === 'multilingual'"> · 此样例三行源顺序：罗马音 → 原文 → 翻译</span></footer>
     <pre id="error" />

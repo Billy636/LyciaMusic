@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
-import { usePlayer } from '../../composables/player';
+import { usePlaybackController } from '../../features/playback/usePlaybackController';
 import { useLibraryStore } from '../../features/library/store';
 import { useSettings } from '../../features/settings/useSettings';
 import { isRemoteSong } from '../../utils/remoteSong';
@@ -20,7 +20,7 @@ const {
   formatDuration,
   clearQueue,
   removeSongFromQueue,
-} = usePlayer();
+} = usePlaybackController();
 const { settings } = useSettings();
 const { libraryDataVersion } = storeToRefs(useLibraryStore());
 const { ensureWindow, getSongAt, clearSongWindowCache } = useLibrarySongWindowCache();

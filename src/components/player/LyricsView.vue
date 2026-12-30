@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, defineAsyncComponent, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import type { LyricLineMouseEvent } from '@applemusic-like-lyrics/core';
 import {
@@ -8,20 +8,20 @@ import {
   type LyricLine,
   useLyrics,
 } from '../../composables/lyrics';
-import { usePlayer } from '../../composables/player';
+import { usePlaybackController } from '../../features/playback/usePlaybackController';
 import { useRenderingPower } from '../../composables/renderingPower';
 import { usePlaybackStore } from '../../features/playback/store';
 import { useSettingsStore } from '../../features/settings/store';
-import AmlLyricPlayer from './AmlLyricPlayer.vue';
 import LightLyricPlayer from './LightLyricPlayer.vue';
 import { getPlaybackSeekSecondsForAmlLine } from './amllSeekLayout';
 import { getAmlLineSourceStartTime } from './lyricPlaybackTiming';
 import { useAmlDisplayLines } from './useAmlDisplayLines';
 import { readLyricsAppearanceDraft, type LyricsAppearanceDraft } from './useLyricsAppearanceDraft';
 
+const AmlLyricPlayer = defineAsyncComponent(() => import('./AmlLyricPlayer.vue'));
 const props = defineProps<{ appearancePreview?: LyricsAppearanceDraft }>();
 const { parsedLyrics, nativeAmlLyrics, lyricsSettings, lyricsStatus } = useLyrics();
-const { playAt, currentTime, isPlaying, currentSong, showPlayerDetail } = usePlayer();
+const { playAt, currentTime, isPlaying, currentSong, showPlayerDetail } = usePlaybackController();
 const { isMainWindowLowPower } = useRenderingPower();
 const { audioDelay } = storeToRefs(useSettingsStore());
 const { clockRevision, seekRevision } = storeToRefs(usePlaybackStore());

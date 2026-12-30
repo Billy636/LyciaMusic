@@ -40,7 +40,8 @@ import {
   useLyrics,
 } from '../../composables/lyrics';
 import { LYRICS_READING_ORDER_OPTIONS, resolveLyricsReadingOrder } from '../../composables/lyrics/readingOrder';
-import { usePlayer } from '../../composables/player';
+import { storeToRefs } from 'pinia';
+import { useUiStore } from '../../shared/stores/ui';
 import { useThemeSettings } from '../../composables/useThemeSettings';
 import { usePlaybackStore } from '../../features/playback/store';
 import { normalizePlayerBackgroundSettings, PLAYER_BACKGROUND_MODE_LABELS } from '../../features/settings/playerBackground';
@@ -56,7 +57,7 @@ import './playerSidePanel.css';
 defineProps<{ backgroundImage: ReturnType<typeof usePlayerBackgroundImage> }>();
 const emit = defineEmits<{ preview: [draft: Required<LyricsAppearanceDraft>] }>();
 const { lyricsSettings, showLyricsPlayerSettingsPanel } = useLyrics();
-const { showPlayerDetail } = usePlayer();
+const { showPlayerDetail } = storeToRefs(useUiStore());
 const settingsStore = useSettingsStore();
 const playbackStore = usePlaybackStore();
 const { theme } = useThemeSettings();
