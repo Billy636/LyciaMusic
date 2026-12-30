@@ -19,6 +19,7 @@ import { fileApi } from '../../services/tauri/fileApi';
 import { folderPathKey } from '../../utils/folderMove';
 
 const store = useDuplicateSongsStore();
+store.watchMatchOptions();
 const { playingPath, switching, audition, stopAudition, auditioning, position, duration, seekTo, currentPath } = useDuplicateAudition();
 const seekPreview = ref<number | null>(null);
 const currentVersion = computed(() => {

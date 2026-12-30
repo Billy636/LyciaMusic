@@ -109,26 +109,48 @@ function reviewReason(songs: DuplicateSong[]): string {
   return '';
 }
 
-function createGroup(songs: DuplicateSong[], options: DuplicateMatchOptions, exact = false): DuplicateGroup {
+function recommendation(rankedSongs: DuplicateSong[], options: DuplicateMatchOptions) {
   const { mode, preference } = options;
-  const rankedSongs = [...songs].sort(compareDuplicateQuality);
-  const concern = exact ? '' : reviewReason(rankedSongs);
   // 更改保留偏好时不改变试听用的 A / B 编号，偏好相同时仍按音质排序。
   const recommended = preference
     ? rankedSongs.reduce((best, song) => preference(song) > preference(best) ? song : best)
     : rankedSongs[0];
-  const artists = new Set(songs.map((song) => normalizeDuplicateText(song.artist)).filter(Boolean));
+  const artists = new Set(rankedSongs.map((song) => normalizeDuplicateText(song.artist)).filter(Boolean));
 
+  return {
+    title: mode === 'tags' && recommended.title.trim() ? recommended.title.trim() : filenameStem(recommended),
+    artist: artists.size > 1 ? '不同歌手' : recommended.artist.trim() || '未知歌手',
+    recommendedPath: recommended.path,
+  };
+}
+
+function createGroup(songs: DuplicateSong[], options: DuplicateMatchOptions, exact = false): DuplicateGroup {
+  const rankedSongs = [...songs].sort(compareDuplicateQuality);
+  const concern = exact ? '' : reviewReason(rankedSongs);
   return {
     // 完整路径列表避免哈希碰撞，排序确保扫描遍历顺序变化不会改变组 ID。
     id: JSON.stringify(songs.map((song) => song.path).sort()),
-    title: mode === 'tags' && recommended.title.trim() ? recommended.title.trim() : filenameStem(recommended),
-    artist: artists.size > 1 ? '不同歌手' : recommended.artist.trim() || '未知歌手',
+    ...recommendation(rankedSongs, options),
     songs: rankedSongs,
-    recommendedPath: recommended.path,
     kind: exact ? 'exact' : concern ? 'review' : 'likely',
-    reason: exact ? '已核对文件内容' : concern || (mode === 'tags' ? '同名、同歌手，时长接近' : '文件名相同，时长接近'),
+    reason: exact ? '已核对文件内容' : concern || (options.mode === 'tags' ? '同名、同歌手，时长接近' : '文件名相同，时长接近'),
   };
+}
+
+function compareGroups(left: DuplicateGroup, right: DuplicateGroup) {
+  return left.title.localeCompare(right.title, 'zh-CN') || left.id.localeCompare(right.id);
+}
+
+/** 保留偏好只影响组内推荐和展示信息，不影响哪些文件属于同一组。 */
+export function refreshDuplicateRecommendations(groups: DuplicateGroup[], options: DuplicateMatchOptions) {
+  let changed = false;
+  const next = groups.map(group => {
+    const updated = recommendation(group.songs, options);
+    if (updated.recommendedPath === group.recommendedPath) return group;
+    changed = true;
+    return { ...group, ...updated };
+  });
+  return changed ? next.sort(compareGroups) : groups;
 }
 
 export function findDuplicateGroups(
@@ -186,9 +208,7 @@ export function findDuplicateGroups(
     if (cluster.length > 1) groups.push(createGroup(cluster, options));
   }
 
-  return groups.sort(
-    (left, right) => left.title.localeCompare(right.title, 'zh-CN') || left.id.localeCompare(right.id),
-  );
+  return groups.sort(compareGroups);
 }
 
 export function duplicateSongBytes(song: DuplicateSong): number {

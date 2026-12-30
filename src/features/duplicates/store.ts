@@ -9,8 +9,10 @@ import { useCollectionsStore } from '../collections/store';
 import {
   duplicateSongBytes,
   findDuplicateGroups,
+  refreshDuplicateRecommendations,
   type DuplicateGroup,
   type DuplicateMatchMode,
+  type DuplicateMatchOptions,
 } from './matching';
 import type { DuplicateDeleteResult, DuplicateScanProgress, DuplicateSong } from './types';
 
@@ -37,14 +39,21 @@ export const useDuplicateSongsStore = defineStore('duplicate-songs', () => {
     ...collections.favoritePaths, ...collections.playlists.flatMap(item => item.songPaths),
   ].map(folderPathKey)));
 
-  function preference(song: DuplicateSong) {
-    switch (keepPreference.value) {
-      case 'saved': return Number(savedPaths.value.has(folderPathKey(song.path)));
-      case 'folder': return Number(isWithinFolder(song.path, preferredFolder.value));
-      case 'metadata': return [song.title, song.artist, song.album].filter(value => value.trim()).length;
-      default: return 0;
-    }
-  }
+  const matchOptions = computed<DuplicateMatchOptions>(() => {
+    const keep = keepPreference.value;
+    const saved = keep === 'saved' ? savedPaths.value : null;
+    const folder = keep === 'folder' ? preferredFolder.value : '';
+    return {
+      mode: matchMode.value,
+      matchDuration: matchDuration.value,
+      preference(song) {
+        if (saved) return Number(saved.has(folderPathKey(song.path)));
+        if (keep === 'folder') return Number(isWithinFolder(song.path, folder));
+        if (keep === 'metadata') return [song.title, song.artist, song.album].filter(value => value.trim()).length;
+        return 0;
+      },
+    };
+  });
 
   const isScanning = ref(false);
   const isApplying = ref(false);
@@ -64,6 +73,7 @@ export const useDuplicateSongsStore = defineStore('duplicate-songs', () => {
 
   // 保留全部扫描候选，移走或删除文件后可重新计算分组，不必重新读取标签。
   let scannedSongs: DuplicateSong[] = [];
+  let appliedOptions: DuplicateMatchOptions | undefined;
   let generation = 0;
   let activeScanId: string | undefined;
   let restoringSettings = false;
@@ -109,6 +119,7 @@ export const useDuplicateSongsStore = defineStore('duplicate-songs', () => {
 
   function clearResults() {
     scannedSongs = [];
+    appliedOptions = undefined;
     groups.value = [];
     selectedPaths.value = new Set();
     manualGroupIds.value.clear();
@@ -146,26 +157,38 @@ export const useDuplicateSongsStore = defineStore('duplicate-songs', () => {
     invalidateResults();
   }, { flush: 'sync' });
 
-  function regroup() {
-    groups.value = findDuplicateGroups(scannedSongs, {
-      mode: matchMode.value, matchDuration: matchDuration.value, preference,
-    });
+  function regroup(options = matchOptions.value) {
+    groups.value = findDuplicateGroups(scannedSongs, options);
+    appliedOptions = options;
     // Keep choices only for groups whose exact membership did not change.
     const ids = new Set(groups.value.map(group => group.id));
     ignoredGroupIds.value = new Set([...ignoredGroupIds.value].filter(id => ids.has(id)));
     manualGroupIds.value = new Set([...manualGroupIds.value].filter(id => ids.has(id)));
   }
 
-  watch([matchMode, matchDuration, keepPreference, preferredFolder, savedPaths], () => {
-    if (!hasScanned.value || isApplying.value) return;
-    const prior = new Map(activeGroups.value.map(group => [group.id, group.recommendedPath]));
-    regroup();
+  function syncOptions(options: DuplicateMatchOptions | undefined) {
+    if (!options || options === appliedOptions) return;
+    const previous = groups.value;
+    if (!appliedOptions || options.mode !== appliedOptions.mode || options.matchDuration !== appliedOptions.matchDuration) {
+      regroup(options);
+    } else {
+      groups.value = refreshDuplicateRecommendations(previous, options);
+      appliedOptions = options;
+    }
+    if (groups.value === previous || !selectedPaths.value.size) return;
     // 偏好改变时不能把新推荐保留的文件留在旧的自动勾选中。
+    const prior = new Map(previous.map(group => [group.id, group.recommendedPath]));
     const unchanged = activeGroups.value.filter(group => manualGroupIds.value.has(group.id)
       || prior.get(group.id) === group.recommendedPath);
     selectedPaths.value = new Set(unchanged.flatMap(group => group.songs
       .filter(song => selectedPaths.value.has(song.path)).map(song => song.path)));
-  });
+  }
+
+  // 在查重页的 setup 中订阅，卸载后停止监听。返回时只补上离页期间的变化。
+  function watchMatchOptions() {
+    watch(() => hasScanned.value && !isApplying.value ? matchOptions.value : undefined,
+      syncOptions, { immediate: true });
+  }
 
   async function scan(): Promise<void> {
     if (isApplying.value || isScanning.value) return;
@@ -314,7 +337,8 @@ export const useDuplicateSongsStore = defineStore('duplicate-songs', () => {
       .filter(group => manualGroupIds.value.has(group.id))
       .flatMap(group => group.songs.map(song => song.path)));
     scannedSongs = scannedSongs.filter((song) => !removed.has(song.path));
-    regroup();
+    // 先按操作前的偏好移除文件，解锁后再核对期间发生的收藏变更和自动勾选。
+    regroup(appliedOptions);
     const next = new Set(activeGroups.value.flatMap((group) =>
       group.songs.filter((song) => selectedPaths.value.has(song.path)).map((song) => song.path),
     ));
@@ -358,6 +382,7 @@ export const useDuplicateSongsStore = defineStore('duplicate-songs', () => {
     selectedSongs,
     selectedBytes,
     invalidateResults,
+    watchMatchOptions,
     scan,
     cancelScan,
     retain,
