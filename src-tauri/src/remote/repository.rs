@@ -279,25 +279,50 @@ pub(crate) fn remove_source(
     tx.commit().map_err(|error| error.to_string())
 }
 
-pub(crate) fn replace_remote_files(
-    conn: &mut rusqlite::Connection,
+pub(crate) fn apply_remote_file_changes(
+    conn: &rusqlite::Transaction<'_>,
     source_id: &str,
-    files: &[RemoteFileEntry],
+    changed: &[&RemoteFileEntry],
+    removed: &[String],
 ) -> Result<(), String> {
     let now = now_seconds();
-    let tx = conn.transaction().map_err(|error| error.to_string())?;
-    tx.execute("DELETE FROM remote_files WHERE source_id = ?1", [source_id])
-        .map_err(|error| error.to_string())?;
-    {
-        let mut stmt = tx
+    if !removed.is_empty() {
+        let mut stmt = conn
+            .prepare(
+                "DELETE FROM remote_files
+                 WHERE source_id = ?1 AND remote_path = ?2 AND remote_uri = ?3",
+            )
+            .map_err(|error| error.to_string())?;
+        for uri in removed {
+            let (owner, path) = remote_path_from_uri(uri).ok_or("无效的远程音乐路径")?;
+            if owner != source_id
+                || stmt
+                    .execute(params![source_id, path, uri])
+                    .map_err(|error| error.to_string())?
+                    != 1
+            {
+                return Err("远程文件索引已变更，请重新同步".to_string());
+            }
+        }
+    }
+    if !changed.is_empty() {
+        let mut stmt = conn
             .prepare(
                 "INSERT INTO remote_files (
                     source_id, remote_path, remote_uri, name, size, etag, modified_at, is_audio, indexed_at
                  )
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 ON CONFLICT(source_id, remote_path) DO UPDATE SET
+                    remote_uri = excluded.remote_uri,
+                    name = excluded.name,
+                    size = excluded.size,
+                    etag = excluded.etag,
+                    modified_at = excluded.modified_at,
+                    is_audio = excluded.is_audio,
+                    indexed_at = excluded.indexed_at",
             )
             .map_err(|error| error.to_string())?;
-        for file in files {
+        for file in changed {
             stmt.execute(params![
                 source_id,
                 &file.remote_path,
@@ -312,7 +337,7 @@ pub(crate) fn replace_remote_files(
             .map_err(|error| error.to_string())?;
         }
     }
-    tx.commit().map_err(|error| error.to_string())
+    Ok(())
 }
 
 pub(crate) fn update_sync_status(

@@ -47,6 +47,7 @@ interface CreatePlayerLifecycleDeps {
   prevSong: () => void;
   peekNextPath?: () => string | undefined;
   isNavigating?: () => boolean;
+  refreshRemoteSongs?: (changedUris: string[]) => Promise<void>;
   flushShuffle?: () => void;
   seekTo: (time: number) => Promise<void>;
   handleAutoNext: () => void;
@@ -185,6 +186,7 @@ export const createPlayerLifecycle = ({
   prevSong,
   peekNextPath,
   isNavigating,
+  refreshRemoteSongs,
   flushShuffle,
   seekTo,
   applyLibraryScanBatch,
@@ -533,7 +535,8 @@ export const createPlayerLifecycle = ({
           const key = `${remoteAutoSyncKey}:${source.id}`;
           const lastSyncAt = Number(localStorage.getItem(key) || '0');
           if (Date.now() - lastSyncAt < remoteAutoSyncIntervalMs) continue;
-          await remoteLibraryApi.syncRemoteSource(source.id);
+          const result = await remoteLibraryApi.syncRemoteSource(source.id);
+          if (result?.changedUris?.length) await refreshRemoteSongs?.(result.changedUris);
           localStorage.setItem(key, String(Date.now()));
         }
       } catch (error) {

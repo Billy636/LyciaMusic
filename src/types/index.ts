@@ -253,6 +253,8 @@ export interface RemoteConnectionResult {
 
 export interface RemoteSyncResult {
   sourceId: string;
+  changedUris: string[];
+  warning: string | null;
   indexedFiles: number;
   audioFiles: number;
   parsedSongs: number;

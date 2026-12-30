@@ -248,10 +248,16 @@ fn decode_text_bytes(bytes: &[u8]) -> String {
 }
 
 fn href_to_remote_path(href: &str, source: &RemoteSourceCredentials) -> Option<String> {
+    let absolute = reqwest::Url::parse(href).ok();
+    let href = absolute.as_ref().map_or(href, |url| url.path());
     let decoded = urlencoding::decode(href).ok()?.replace('\\', "/");
     let base_path = reqwest::Url::parse(&source.base_url)
         .ok()
-        .map(|url| url.path().trim_end_matches('/').to_string())
+        .and_then(|url| {
+            urlencoding::decode(url.path().trim_end_matches('/'))
+                .ok()
+                .map(|s| s.into_owned())
+        })
         .unwrap_or_default();
     let root = normalize_remote_path(&source.root_path);
     let mut path = decoded.as_str();
@@ -284,7 +290,11 @@ fn parse_propfind_response(
 
     let mut entries = Vec::new();
     let mut in_response = false;
-    let mut current_tag = String::new();
+    let mut complete = false;
+    let mut in_propstat = false;
+    let mut prop_ok = false;
+    let mut prop_has_type = false;
+    let mut type_ok = false;
     let mut href = String::new();
     let mut size = 0u64;
     let mut etag: Option<String> = None;
@@ -296,50 +306,80 @@ fn parse_propfind_response(
             Ok(Event::Start(event)) => {
                 let name = local_name(event.name().as_ref());
                 if name == "response" {
+                    if in_response || complete {
+                        return Err("WebDAV 目录响应格式异常".to_string());
+                    }
                     in_response = true;
+                    type_ok = false;
                     href.clear();
                     size = 0;
                     etag = None;
                     modified_at = None;
                     is_dir = false;
                 } else if in_response {
-                    if name == "collection" {
-                        is_dir = true;
+                    let mut read_value = || -> Result<String, String> {
+                        let raw = reader.read_text(event.name()).map_err(|e| e.to_string())?;
+                        quick_xml::escape::unescape(raw.trim())
+                            .map(|text| text.into_owned())
+                            .map_err(|e| e.to_string())
+                    };
+                    match name.as_str() {
+                        "propstat" => {
+                            in_propstat = true;
+                            prop_has_type = false;
+                            prop_ok = false;
+                        }
+                        "resourcetype" => prop_has_type = true,
+                        "collection" => is_dir = true,
+                        "href" => href = read_value()?,
+                        "getcontentlength" => size = read_value()?.parse().unwrap_or(0),
+                        "getetag" => etag = Some(read_value()?.trim_matches('"').to_string()),
+                        "getlastmodified" => modified_at = Some(read_value()?),
+                        "status" => {
+                            let status = read_value()?;
+                            prop_ok = status.split_whitespace().nth(1) == Some("200");
+                            if !in_propstat && !prop_ok {
+                                return Err(format!("WebDAV 无法读取目录条目：{status}"));
+                            }
+                        }
+                        _ => {}
                     }
-                    current_tag = name;
                 }
             }
-            Ok(Event::Empty(event)) if in_response => {
-                if local_name(event.name().as_ref()) == "collection" {
-                    is_dir = true;
-                }
-            }
-            Ok(Event::Text(event)) if in_response => {
-                let text = String::from_utf8_lossy(event.as_ref()).trim().to_string();
-                match current_tag.as_str() {
-                    "href" => href = text,
-                    "getcontentlength" => size = text.parse::<u64>().unwrap_or(0),
-                    "getetag" => etag = Some(text.trim_matches('"').to_string()),
-                    "getlastmodified" => modified_at = Some(text),
-                    _ => {}
-                }
-            }
+            Ok(Event::Empty(event)) => match local_name(event.name().as_ref()).as_str() {
+                "response" => return Err("WebDAV 目录条目不完整".to_string()),
+                "resourcetype" if in_response => prop_has_type = true,
+                "collection" if in_response => is_dir = true,
+                _ => {}
+            },
             Ok(Event::End(event)) => {
                 let name = local_name(event.name().as_ref());
-                if name == "response" && in_response {
-                    if let Some(remote_path) = href_to_remote_path(&href, source) {
-                        entries.push(RemoteFileEntry {
-                            name: file_name(&remote_path),
-                            remote_path,
-                            size,
-                            etag: etag.clone(),
-                            modified_at: modified_at.clone(),
-                            is_dir,
-                        });
+                if name == "multistatus" {
+                    complete = true;
+                } else if name == "propstat" {
+                    // A separate 404 for optional properties is common. Only
+                    // trust a resource type from a successful property group.
+                    type_ok |= prop_ok && prop_has_type;
+                    in_propstat = false;
+                } else if name == "response" && in_response {
+                    if !type_ok || href.is_empty() {
+                        return Err("WebDAV 目录条目不完整".to_string());
                     }
+                    let remote_path =
+                        href_to_remote_path(&href, source).ok_or("WebDAV 目录路径无效")?;
+                    entries.push(RemoteFileEntry {
+                        name: file_name(&remote_path),
+                        remote_path,
+                        size,
+                        etag: etag.take(),
+                        modified_at: modified_at.take(),
+                        is_dir,
+                    });
                     in_response = false;
                 }
-                current_tag.clear();
+            }
+            Ok(Event::Eof) if !complete || in_response => {
+                return Err("WebDAV 目录响应不完整".to_string());
             }
             Ok(Event::Eof) => break,
             Err(error) => return Err(error.to_string()),
@@ -375,7 +415,14 @@ pub(crate) async fn list_directory(
 
     let text = response.text().await.map_err(|error| error.to_string())?;
     let root = normalize_remote_path(path);
-    Ok(parse_propfind_response(&text, source)?
+    let entries = parse_propfind_response(&text, source)?;
+    if !entries
+        .iter()
+        .any(|entry| entry.is_dir && entry.remote_path == root)
+    {
+        return Err(format!("WebDAV 未返回所请求的目录：{root}"));
+    }
+    Ok(entries
         .into_iter()
         .filter(|entry| entry.remote_path != root)
         .collect())
@@ -390,7 +437,15 @@ pub(crate) async fn collect_audio_files(
     let mut files = Vec::new();
 
     while let Some(path) = queue.pop_front() {
-        for entry in list_directory(&client, source, &path).await? {
+        let entries = list_directory(client, source, &path).await?;
+        let mut seen = std::collections::HashSet::new();
+        for entry in &entries {
+            let parent = entry.remote_path.rsplit_once('/').map(|(parent, _)| parent);
+            if parent != Some(path.trim_end_matches('/')) || !seen.insert(&entry.remote_path) {
+                return Err(format!("WebDAV 目录包含重复或越界条目：{path}"));
+            }
+        }
+        for entry in entries {
             if settings.excludes_relative_directory(&entry.remote_path, true) {
                 continue;
             }

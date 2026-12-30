@@ -11,7 +11,7 @@ import LibraryScanOptions from './LibraryScanOptions.vue';
 import { copyLibraryScanSettings, defaultLibraryScanSettings, hasLibraryScanFormats, normalizeScanDirectory, scanSettingsEqual } from './libraryScanOptions';
 
 const { showToast } = useToast();
-const { loadLibrarySongsFromCache } = useLibraryRuntimeActions();
+const { refreshRemoteSongs } = useLibraryRuntimeActions();
 const remoteSources = ref<RemoteSource[]>([]);
 const isLoading = ref(false);
 const isSaving = ref(false);
@@ -261,9 +261,10 @@ const syncSource = async (source: RemoteSource) => {
   };
   try {
     const result = await remoteLibraryApi.syncRemoteSource(source.id);
-    await loadLibrarySongsFromCache();
+    await refreshRemoteSongs(result.changedUris);
     await loadSources();
-    showToast(`已同步 ${result.audioFiles} 首远程歌曲`, 'success');
+    if (result.warning) showToast(result.warning, 'info');
+    else showToast(`已同步 ${result.audioFiles} 首远程歌曲`, 'success');
     return true;
   } catch (error) {
     console.error('Failed to sync remote source:', error);

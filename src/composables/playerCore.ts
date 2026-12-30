@@ -551,6 +551,16 @@ function createPlayerCore() {
     },
   });
 
+  const refreshRemoteSongs = async (changedUris: string[]) => {
+    if (!changedUris.length) return;
+    libraryRuntime.clearLibraryPathCaches();
+    refreshScannedMetadata(changedUris);
+    await Promise.all([
+      libraryRuntime.loadLibrarySongsFromCache(),
+      libraryRuntime.loadLibraryCatalogsFromCache(),
+    ]);
+  };
+
   const {
     restoreRecentHistory,
     restorePathBackedState,
@@ -592,6 +602,7 @@ function createPlayerCore() {
     prevSong: () => prevSong('keyboard'),
     peekNextPath: () => playerQueue.peekSwitchPath('next'),
     isNavigating: () => playerQueue.isNavigating(),
+    refreshRemoteSongs,
     flushShuffle: () => playerQueue.flushShuffle(),
     seekTo: time => playerPlayback.seekTo(time),
     handleAutoNext: () => playbackActions.handleAutoNext(),
@@ -910,6 +921,7 @@ function createPlayerCore() {
   };
 
   const libraryDomain = {
+    refreshRemoteSongs,
     ...librarySync,
     ...fileImportActions,
     removeFolder,

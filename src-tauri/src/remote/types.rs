@@ -76,6 +76,8 @@ pub(crate) struct RemoteSyncResult {
     pub indexed_files: usize,
     pub audio_files: usize,
     pub parsed_songs: usize,
+    pub warning: Option<String>,
+    pub changed_uris: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]

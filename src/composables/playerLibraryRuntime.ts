@@ -391,6 +391,7 @@ export const createPlayerLibraryRuntime = ({
 
   return {
     bootstrapLibrary,
+    clearLibraryPathCaches,
     loadLibraryCatalogsFromCache,
     loadLibrarySongsFromCache,
     scanLibrary,

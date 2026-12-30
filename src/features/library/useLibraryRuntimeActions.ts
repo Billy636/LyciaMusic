@@ -15,6 +15,7 @@ export function useLibraryRuntimeActions() {
     refreshAllFolders: libraryDomain.refreshAllFolders,
     fetchFolderTree: libraryDomain.fetchFolderTree,
     loadLibrarySongsFromCache: libraryDomain.loadLibrarySongsFromCache,
+    refreshRemoteSongs: libraryDomain.refreshRemoteSongs,
     ensureFolderChildrenLoaded: libraryDomain.ensureFolderChildrenLoaded,
     createFolder: libraryDomain.createFolder,
     deleteFolder: libraryDomain.deleteFolder,

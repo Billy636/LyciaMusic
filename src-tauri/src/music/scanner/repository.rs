@@ -61,7 +61,7 @@ pub(super) fn scan_change_chunk_size(existing_song_count: i64, to_add_count: usi
 }
 
 fn ensure_artist_id(
-    conn: &rusqlite::Transaction<'_>,
+    conn: &rusqlite::Connection,
     artist_cache: &mut HashMap<String, i64>,
     artist_name: &str,
 ) -> Result<i64, String> {
@@ -90,7 +90,7 @@ fn ensure_artist_id(
 }
 
 fn load_song_ids_by_paths(
-    conn: &rusqlite::Transaction<'_>,
+    conn: &rusqlite::Connection,
     paths: &[String],
 ) -> Result<HashMap<String, i64>, String> {
     if paths.is_empty() {
@@ -107,15 +107,16 @@ fn load_song_ids_by_paths(
         .map_err(|error| error.to_string())?;
 
     let mut song_ids = HashMap::with_capacity(paths.len());
-    for row in rows.flatten() {
-        song_ids.insert(row.0, row.1);
+    for row in rows {
+        let (path, id) = row.map_err(|error| error.to_string())?;
+        song_ids.insert(path, id);
     }
 
     Ok(song_ids)
 }
 
 fn sync_song_artists_batch(
-    conn: &rusqlite::Transaction<'_>,
+    conn: &rusqlite::Connection,
     songs: &[Song],
     song_ids: &HashMap<String, i64>,
     artist_cache: &mut HashMap<String, i64>,
@@ -183,8 +184,24 @@ fn sync_song_artists_batch(
     Ok(())
 }
 
+// Local scans commit each chunk before reporting progress. WebDAV owns a
+// transaction covering every chunk and the corresponding remote index.
+fn write_chunk(
+    conn: &rusqlite::Connection,
+    write: impl FnOnce(&rusqlite::Connection) -> Result<(), String>,
+) -> Result<(), String> {
+    if !conn.is_autocommit() {
+        return write(conn);
+    }
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|error| error.to_string())?;
+    write(&tx)?;
+    tx.commit().map_err(|error| error.to_string())
+}
+
 fn apply_insert_batch(
-    conn: &mut rusqlite::Connection,
+    conn: &rusqlite::Connection,
     songs: &[Song],
     artist_cache: &mut HashMap<String, i64>,
     skip_delete: bool,
@@ -196,8 +213,7 @@ fn apply_insert_batch(
     #[cfg(debug_assertions)]
     let start_time = std::time::Instant::now();
 
-    let tx = conn.transaction().map_err(|error| error.to_string())?;
-    {
+    write_chunk(conn, |tx| {
         let mut insert_stmt = tx
             .prepare(
                 "INSERT INTO songs (
@@ -318,11 +334,9 @@ fn apply_insert_batch(
         }
 
         let song_paths: Vec<String> = songs.iter().map(|song| song.path.clone()).collect();
-        let song_ids = load_song_ids_by_paths(&tx, &song_paths)?;
-        sync_song_artists_batch(&tx, songs, &song_ids, artist_cache, skip_delete)?;
-    }
-
-    tx.commit().map_err(|error| error.to_string())?;
+        let song_ids = load_song_ids_by_paths(tx, &song_paths)?;
+        sync_song_artists_batch(tx, songs, &song_ids, artist_cache, skip_delete)
+    })?;
 
     #[cfg(debug_assertions)]
     {
@@ -338,7 +352,7 @@ fn apply_insert_batch(
 }
 
 fn apply_update_batch(
-    conn: &mut rusqlite::Connection,
+    conn: &rusqlite::Connection,
     songs: &[Song],
     artist_cache: &mut HashMap<String, i64>,
 ) -> Result<(), String> {
@@ -346,8 +360,7 @@ fn apply_update_batch(
         return Ok(());
     }
 
-    let tx = conn.transaction().map_err(|error| error.to_string())?;
-    {
+    write_chunk(conn, |tx| {
         let mut update_stmt = tx
             .prepare(
                 "UPDATE songs
@@ -435,20 +448,17 @@ fn apply_update_batch(
         }
 
         let song_paths: Vec<String> = songs.iter().map(|song| song.path.clone()).collect();
-        let song_ids = load_song_ids_by_paths(&tx, &song_paths)?;
-        sync_song_artists_batch(&tx, songs, &song_ids, artist_cache, false)?;
-    }
-
-    tx.commit().map_err(|error| error.to_string())
+        let song_ids = load_song_ids_by_paths(tx, &song_paths)?;
+        sync_song_artists_batch(tx, songs, &song_ids, artist_cache, false)
+    })
 }
 
-fn apply_delete_batch(conn: &mut rusqlite::Connection, paths: &[String]) -> Result<(), String> {
+fn apply_delete_batch(conn: &rusqlite::Connection, paths: &[String]) -> Result<(), String> {
     if paths.is_empty() {
         return Ok(());
     }
 
-    let tx = conn.transaction().map_err(|error| error.to_string())?;
-    {
+    write_chunk(conn, |tx| {
         let mut delete_stmt = tx
             .prepare("DELETE FROM songs WHERE path = ?1")
             .map_err(|error| error.to_string())?;
@@ -458,18 +468,18 @@ fn apply_delete_batch(conn: &mut rusqlite::Connection, paths: &[String]) -> Resu
                 .execute(params![path])
                 .map_err(|error| format!("delete failed for '{}': {}", path, error))?;
         }
-    }
-
-    tx.commit().map_err(|error| error.to_string())
+        Ok(())
+    })
 }
 
-fn cleanup_unused_artists(conn: &mut rusqlite::Connection) {
+fn cleanup_unused_artists(conn: &rusqlite::Connection) -> Result<(), String> {
     conn.execute(
         "DELETE FROM artists
          WHERE id NOT IN (SELECT DISTINCT artist_id FROM song_artists)",
         [],
     )
-    .ok();
+    .map_err(|error| error.to_string())?;
+    Ok(())
 }
 
 pub(super) fn apply_artist_credit_edit(
@@ -477,12 +487,11 @@ pub(super) fn apply_artist_credit_edit(
     songs: &[Song],
 ) -> Result<(), String> {
     apply_update_batch(conn, songs, &mut HashMap::new())?;
-    cleanup_unused_artists(conn);
-    Ok(())
+    cleanup_unused_artists(conn)
 }
 
 pub(crate) fn apply_scan_changes(
-    conn: &mut rusqlite::Connection,
+    conn: &rusqlite::Connection,
     to_add: &[Song],
     to_update: &[Song],
     to_delete: &[String],
@@ -501,7 +510,7 @@ pub(crate) fn apply_scan_changes(
     // 智能判定首次导入高载环境（数据为空且本批次新增歌曲量 >= 500）
     let existing_song_count: i64 = conn
         .query_row("SELECT COUNT(*) FROM songs", [], |row| row.get(0))
-        .unwrap_or(0);
+        .map_err(|error| error.to_string())?;
     let is_first_large_import = existing_song_count == 0 && to_add.len() >= 500;
 
     let chunk_size = scan_change_chunk_size(existing_song_count, to_add.len());
@@ -542,7 +551,7 @@ pub(crate) fn apply_scan_changes(
         }
     }
 
-    cleanup_unused_artists(conn);
+    cleanup_unused_artists(conn)?;
 
     #[cfg(debug_assertions)]
     {
