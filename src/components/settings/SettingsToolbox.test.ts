@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import settingsToolboxSource from './SettingsToolbox.vue?raw';
+import toolboxStoreSource from '../../features/toolbox/store.ts?raw';
 import fileTableSource from './ToolboxFileTable.vue?raw';
 import actionBarSource from './ToolboxActionBar.vue?raw';
 import rulesPanelSource from './ToolboxRulesPanel.vue?raw';
@@ -46,8 +47,8 @@ describe('SettingsToolbox workbench structure', () => {
   });
 
   it('restores the previous session when the tab is revisited', () => {
-    expect(settingsToolboxSource).toContain('if (store.hasTarget)');
-    expect(settingsToolboxSource).toContain('store.refreshPreview()');
+    expect(settingsToolboxSource).toContain('onMounted(store.openWorkbench)');
+    expect(toolboxStoreSource).toContain('if (hasTarget.value) void refreshPreview()');
   });
 
   it('passes the library minimum duration setting into the apply flow', () => {

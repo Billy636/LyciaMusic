@@ -1,14 +1,13 @@
 use crate::music::tags::{extract_text_metadata, read_tagged_file_from_path_for_scan};
-use crate::music::utils::is_supported_library_extension;
 use lofty::prelude::*;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use walkdir::WalkDir;
 
 pub mod commands;
+mod preview;
 mod rename;
 use rename::apply_rename;
 
@@ -179,8 +178,39 @@ impl CleanupRules {
     }
 }
 
+#[derive(Default)]
+struct NamingTags {
+    title: String,
+    artist: String,
+    album: String,
+    year: String,
+    track: String,
+}
+
+fn read_naming_tags(path: &Path) -> NamingTags {
+    let Ok(file) = read_tagged_file_from_path_for_scan(path) else {
+        return NamingTags::default();
+    };
+    let metadata = extract_text_metadata(&file);
+    let tag = file.primary_tag().or_else(|| file.first_tag());
+    NamingTags {
+        title: metadata.title.unwrap_or_default(),
+        artist: metadata.artist.unwrap_or_default(),
+        album: metadata.album.unwrap_or_default(),
+        year: tag
+            .and_then(|tag| tag.year())
+            .map(|y| y.to_string())
+            .unwrap_or_default(),
+        track: tag
+            .and_then(|tag| tag.track())
+            .map(|t| format!("{t:02}"))
+            .unwrap_or_default(),
+    }
+}
+
 fn build_preview_item(
     path: &Path,
+    tags: &NamingTags,
     config: &ToolboxPreviewConfig,
     rules: &CleanupRules,
 ) -> ToolboxPreviewItem {
@@ -210,29 +240,12 @@ fn build_preview_item(
 
     // 只检查模板用到的字段，避免缺少轨道号时生成 ". 歌名" 一类文件名。
     let mut missing_fields: Vec<String> = Vec::new();
-    let (title, artist, album, year, track) = read_tagged_file_from_path_for_scan(path)
-        .map(|file| {
-            let metadata = extract_text_metadata(&file);
-            let tag = file.primary_tag().or_else(|| file.first_tag());
-            (
-                metadata.title.unwrap_or_default(),
-                metadata.artist.unwrap_or_default(),
-                metadata.album.unwrap_or_default(),
-                tag.and_then(|tag| tag.year())
-                    .map(|y| y.to_string())
-                    .unwrap_or_default(),
-                tag.and_then(|tag| tag.track())
-                    .map(|t| format!("{t:02}"))
-                    .unwrap_or_default(),
-            )
-        })
-        .unwrap_or_default();
     for (field, value) in [
-        ("title", &title),
-        ("artist", &artist),
-        ("album", &album),
-        ("year", &year),
-        ("track", &track),
+        ("title", &tags.title),
+        ("artist", &tags.artist),
+        ("album", &tags.album),
+        ("year", &tags.year),
+        ("track", &tags.track),
     ] {
         if value.trim().is_empty() && config.template.contains(&format!("{{{field}}}")) {
             missing_fields.push(field.to_string());
@@ -241,11 +254,11 @@ fn build_preview_item(
     let tag_name = if missing_fields.is_empty() && !config.template.trim().is_empty() {
         let base = sanitize_filename(&render_template(
             &config.template,
-            &title,
-            &artist,
-            &album,
-            &year,
-            &track,
+            &tags.title,
+            &tags.artist,
+            &tags.album,
+            &tags.year,
+            &tags.track,
         ));
         (!base.is_empty()).then(|| format!("{base}.{ext}"))
     } else {
@@ -360,49 +373,33 @@ fn assign_final_names(
     }
 }
 
+#[cfg(test)]
 fn preview_toolbox(
     root_path: String,
     request: impl Into<PreviewRequest>,
 ) -> Result<Vec<ToolboxPreviewItem>, String> {
+    let request = request.into();
+    let snapshot = preview::scan(&root_path, request.recursive, &Default::default())?;
+    render_preview(&snapshot, request)
+}
+
+fn render_preview(
+    snapshot: &preview::Snapshot,
+    request: PreviewRequest,
+) -> Result<Vec<ToolboxPreviewItem>, String> {
     let PreviewRequest {
         config,
-        recursive,
         manual_names,
-    } = request.into();
-    let root = PathBuf::from(&root_path);
-    if !root.is_dir() {
-        return Err(format!("文件夹不存在: {root_path}"));
-    }
-
-    // 冲突以目录为界，子文件夹允许有相同曲名。同名目录也会占用目标名。
-    let mut folders = BTreeMap::<PathBuf, (HashSet<String>, Vec<PathBuf>)>::new();
-    let mut walk = WalkDir::new(root).min_depth(1);
-    if !recursive {
-        walk = walk.max_depth(1);
-    }
-    for entry in walk {
-        let entry = entry.map_err(|e| format!("读取文件夹失败：{e}"))?;
-        let path = entry.path();
-        let Some(parent) = path.parent() else {
-            continue;
-        };
-        let (names, files) = folders.entry(parent.to_owned()).or_default();
-        names.insert(entry.file_name().to_string_lossy().to_lowercase());
-        if entry.file_type().is_file()
-            && path.extension().is_some_and(|ext| {
-                is_supported_library_extension(&ext.to_string_lossy().to_ascii_lowercase())
-            })
-        {
-            files.push(entry.into_path());
-        }
-    }
+        ..
+    } = request;
 
     let rules = CleanupRules::new(&config);
     let mut items = Vec::new();
-    for (names, files) in folders.into_values() {
-        let mut rows: Vec<_> = files
+    for folder in &snapshot.folders {
+        let mut rows: Vec<_> = folder
+            .files
             .iter()
-            .map(|path| build_preview_item(path, &config, &rules))
+            .map(|(path, tags)| build_preview_item(path, tags, &config, &rules))
             .collect();
         // 手动指定的名字先占位，自动生成的名字再分配序号。
         for row in &mut rows {
@@ -418,7 +415,12 @@ fn preview_toolbox(
                 row.original_name.to_lowercase(),
             )
         });
-        assign_final_names(&mut rows, &names, config.resolve_conflicts, &manual_names);
+        assign_final_names(
+            &mut rows,
+            &folder.names,
+            config.resolve_conflicts,
+            &manual_names,
+        );
         if !manual_names.is_empty() {
             rows.sort_by_cached_key(|row| row.original_name.to_lowercase());
         }

@@ -156,6 +156,8 @@ export const useToolboxStore = defineStore('toolbox', () => {
   const actionError = ref('');
 
   let scanToken = 0;
+  let hasPreviewSession = false;
+  let workbenchClosed = false;
   let previewTimer: ReturnType<typeof setTimeout> | null = null;
 
   const hasTarget = computed(() => targetPath.value.trim().length > 0);
@@ -226,10 +228,17 @@ export const useToolboxStore = defineStore('toolbox', () => {
     isScanning.value = false;
   }
 
-  async function readPreview() {
+  function releasePreview() {
+    if (!hasPreviewSession) return;
+    hasPreviewSession = false;
+    void toolboxApi.releasePreview().catch(error => console.warn('Failed to release toolbox preview', error));
+  }
+
+  async function readPreview(reuse = false) {
     cancelPreview();
     scanError.value = '';
-    if (!hasTarget.value || templateError.value) {
+    if (workbenchClosed || !hasTarget.value || templateError.value) {
+      if (!reuse || workbenchClosed) releasePreview();
       previewItems.value = [];
       selectedPaths.value = new Set();
       return;
@@ -238,7 +247,9 @@ export const useToolboxStore = defineStore('toolbox', () => {
     const token = scanToken;
     isScanning.value = true;
     try {
-      const items = await toolboxApi.preview(targetPath.value, {
+      const preview = reuse && hasPreviewSession ? toolboxApi.recalculate : toolboxApi.preview;
+      hasPreviewSession = true;
+      const items = await preview(targetPath.value, {
         template: template.value,
         resolve_conflicts: resolveConflicts.value,
         ...(recursive.value ? { recursive: true } : {}),
@@ -251,6 +262,7 @@ export const useToolboxStore = defineStore('toolbox', () => {
       if (filter.value === 'failed' && !countByFilter.value.failed) filter.value = 'all';
     } catch (error) {
       if (token !== scanToken) return;
+      releasePreview();
       previewItems.value = [];
       selectedPaths.value = new Set();
       scanError.value = error instanceof Error ? error.message : String(error);
@@ -263,12 +275,26 @@ export const useToolboxStore = defineStore('toolbox', () => {
     if (!isApplying.value) await readPreview();
   }
 
+  function openWorkbench() {
+    workbenchClosed = false;
+    if (hasTarget.value) void refreshPreview();
+  }
+
+  function closeWorkbench() {
+    workbenchClosed = true;
+    cancelPreview();
+    // An ongoing apply/undo refreshes or releases its snapshot when it finishes.
+    if (!isApplying.value) releasePreview();
+    previewItems.value = [];
+    selectedPaths.value = new Set();
+  }
+
   function schedulePreview(delayMs = 300) {
     // 防抖期间就让旧请求失效，并禁止应用旧预览。
     cancelPreview();
     if (!hasTarget.value || templateError.value) return;
     isScanning.value = true;
-    previewTimer = setTimeout(() => void readPreview(), delayMs);
+    previewTimer = setTimeout(() => void readPreview(true), delayMs);
   }
 
   function clearFilter() {
@@ -312,7 +338,7 @@ export const useToolboxStore = defineStore('toolbox', () => {
     if (filename) manualNames.value[path] = filename;
     else delete manualNames.value[path];
     delete applyFailures.value[path];
-    void refreshPreview();
+    void readPreview(true);
   }
 
   function setRowsSelected(rows: ToolboxPreviewItem[], select: boolean) {
@@ -376,15 +402,14 @@ export const useToolboxStore = defineStore('toolbox', () => {
         }
       }
       await syncPaths(result, sync);
-      await readPreview();
       if (autoRefresh.value) await refreshLibrary(minimumDurationSeconds);
       return result;
     } catch (error) {
       actionError.value = error instanceof Error ? error.message : String(error);
-      await readPreview();
       return null;
     } finally {
       isApplying.value = false;
+      await readPreview();
     }
   }
 
@@ -410,9 +435,9 @@ export const useToolboxStore = defineStore('toolbox', () => {
       actionError.value = error instanceof Error ? error.message : String(error);
       return null;
     } finally {
-      await readPreview();
       isApplying.value = false;
       isUndoing.value = false;
+      await readPreview();
     }
   }
 
@@ -510,6 +535,7 @@ export const useToolboxStore = defineStore('toolbox', () => {
   function resetWorkbench() {
     if (isApplying.value) return;
     cancelPreview();
+    releasePreview();
     clearFilter();
     excludedPaths.clear();
     manualNames.value = {};
@@ -565,6 +591,8 @@ export const useToolboxStore = defineStore('toolbox', () => {
     missingTagCount,
     selectionSummary,
     canApply,
+    openWorkbench,
+    closeWorkbench,
     refreshPreview,
     schedulePreview,
     setTargetPath,

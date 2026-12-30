@@ -17,6 +17,7 @@ pub(super) struct RenameBatch {
     pub operations: Vec<RenameOperation>,
     pub db: Option<Arc<Mutex<Connection>>>,
     pub undo_token: Option<String>,
+    pub expected: Option<Arc<HashMap<PathBuf, Stamp>>>,
 }
 
 impl From<Vec<RenameOperation>> for RenameBatch {
@@ -25,6 +26,7 @@ impl From<Vec<RenameOperation>> for RenameBatch {
             operations,
             db: None,
             undo_token: None,
+            expected: None,
         }
     }
 }
@@ -40,7 +42,7 @@ struct UndoRecord {
 static LAST_RENAME: Mutex<Option<UndoRecord>> = Mutex::new(None);
 
 #[derive(PartialEq, Eq)]
-struct Stamp {
+pub(super) struct Stamp {
     size: u64,
     modified: SystemTime,
     created: Option<SystemTime>,
@@ -48,16 +50,22 @@ struct Stamp {
     inode: u64,
 }
 
+impl Stamp {
+    pub(super) fn from_metadata(info: &fs::Metadata) -> Result<Self, String> {
+        Ok(Self {
+            size: info.len(),
+            modified: info.modified().map_err(|e| e.to_string())?,
+            created: info.created().ok(),
+            #[cfg(unix)]
+            inode: std::os::unix::fs::MetadataExt::ino(info),
+        })
+    }
+}
+
 fn stamp(path: &Path) -> Result<Stamp, String> {
     require_regular_move_file(path)?;
     let info = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
-    Ok(Stamp {
-        size: info.len(),
-        modified: info.modified().map_err(|e| e.to_string())?,
-        created: info.created().ok(),
-        #[cfg(unix)]
-        inode: std::os::unix::fs::MetadataExt::ino(&info),
-    })
+    Stamp::from_metadata(&info)
 }
 
 struct Change {
@@ -120,7 +128,11 @@ pub(super) fn validate_name(source: &Path, name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn plan_songs(operations: Vec<RenameOperation>, failures: &mut Vec<RenameFailure>) -> Vec<Change> {
+fn plan_songs(
+    operations: Vec<RenameOperation>,
+    expected: Option<&HashMap<PathBuf, Stamp>>,
+    failures: &mut Vec<RenameFailure>,
+) -> Vec<Change> {
     let mut songs = Vec::new();
     let mut sources = HashSet::new();
     let mut destinations = HashSet::new();
@@ -128,8 +140,13 @@ fn plan_songs(operations: Vec<RenameOperation>, failures: &mut Vec<RenameFailure
         let prepare = || -> Result<Change, String> {
             let path = Path::new(&op.original_path);
             validate_name(path, &op.new_name)?;
+            // Windows 规范化可能添加长路径前缀，快照以预览时的原始路径为键。
+            let expected_stamp = match expected {
+                Some(stamps) => Some(stamps.get(path).ok_or("缺少源文件预览信息，请重新扫描")?),
+                None => None,
+            };
             if !path.is_file() {
-                return Err("源文件不存在或已被移动".into());
+                return Err("源文件不存在或已被移动，请重新扫描".into());
             }
             require_regular_move_file(path)?;
             let source = fs::canonicalize(path).map_err(|e| e.to_string())?;
@@ -140,7 +157,11 @@ fn plan_songs(operations: Vec<RenameOperation>, failures: &mut Vec<RenameFailure
             if destinations.contains(&key(&destination)) {
                 return Err("批内重名，请更改目标文件名".into());
             }
-            Change::new(source, destination)
+            let change = Change::new(source, destination)?;
+            if expected_stamp.is_some_and(|previous| previous != &change.stamp) {
+                return Err("源文件在预览后已更改，请重新扫描".into());
+            }
+            Ok(change)
         };
         match prepare() {
             Ok(song) => {
@@ -404,6 +425,7 @@ pub(super) fn apply_rename(batch: impl Into<RenameBatch>) -> Result<RenameApplyR
         mut operations,
         db,
         undo_token,
+        expected,
     } = batch.into();
     let _writes = lock_local_metadata()?;
     let mut last = LAST_RENAME.lock().map_err(|e| e.to_string())?;
@@ -429,7 +451,7 @@ pub(super) fn apply_rename(batch: impl Into<RenameBatch>) -> Result<RenameApplyR
     };
 
     let mut result = RenameApplyResult::default();
-    let mut files = plan_songs(operations, &mut result.failures);
+    let mut files = plan_songs(operations, expected.as_deref(), &mut result.failures);
     let song_count = files.len();
     if undo.is_some() && !result.failures.is_empty() {
         return Err(format!(

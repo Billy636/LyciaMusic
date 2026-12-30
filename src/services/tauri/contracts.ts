@@ -621,8 +621,12 @@ export interface TauriCommandMap {
     response: boolean;
   };
   preview_toolbox: {
-    payload: { rootPath: string; config: ToolboxPreviewConfig };
+    payload: { rootPath: string; config: ToolboxPreviewConfig; sessionId: number; reuse: boolean };
     response: ToolboxPreviewItem[];
+  };
+  release_toolbox_preview: {
+    payload: { sessionId: number };
+    response: void;
   };
   scan_duplicate_songs: {
     payload: { rootPaths: string[]; recursive: boolean; verifyContent?: boolean; scanId?: string };
@@ -637,7 +641,7 @@ export interface TauriCommandMap {
     response: DuplicateDeleteResult;
   };
   apply_rename: {
-    payload: { operations: RenameOperation[] };
+    payload: { operations: RenameOperation[]; sessionId: number };
     response: RenameApplyResult;
   };
   undo_toolbox_rename: {

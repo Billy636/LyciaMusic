@@ -18,6 +18,7 @@ import type { ToolboxPreviewItem } from '../../services/tauri/contracts';
 vi.mock('../../services/tauri/toolboxApi', () => ({
   toolboxApi: {
     preview: vi.fn(),
+    releasePreview: async () => undefined,
     applyRename: vi.fn(),
     launchProgram: vi.fn(),
   },

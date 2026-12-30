@@ -11,10 +11,15 @@ use tauri::{AppHandle, State};
 pub async fn preview_toolbox(
     root_path: String,
     config: PreviewRequest,
+    session_id: u64,
+    reuse: bool,
 ) -> Result<Vec<ToolboxPreviewItem>, String> {
-    tauri::async_runtime::spawn_blocking(move || super::preview_toolbox(root_path, config))
-        .await
-        .map_err(|error| error.to_string())?
+    super::preview::preview(session_id, root_path, config, reuse).await
+}
+
+#[tauri::command]
+pub async fn release_toolbox_preview(session_id: u64) -> Result<(), String> {
+    super::preview::release(session_id)
 }
 
 async fn run_batch(app: AppHandle, batch: RenameBatch) -> Result<RenameApplyResult, String> {
@@ -35,6 +40,7 @@ async fn run_batch(app: AppHandle, batch: RenameBatch) -> Result<RenameApplyResu
 #[tauri::command]
 pub async fn apply_rename(
     operations: Vec<RenameOperation>,
+    session_id: u64,
     db_state: State<'_, DbState>,
     app: AppHandle,
 ) -> Result<RenameApplyResult, String> {
@@ -52,6 +58,7 @@ pub async fn apply_rename(
         app,
         RenameBatch {
             operations,
+            expected: Some(super::preview::expected_stamps(session_id)?),
             db: Some(db_state.conn.clone()),
             undo_token: None,
         },
@@ -69,6 +76,7 @@ pub async fn undo_toolbox_rename(
         app,
         RenameBatch {
             operations: Vec::new(),
+            expected: None,
             db: Some(db_state.conn.clone()),
             undo_token: Some(token),
         },

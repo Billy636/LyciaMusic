@@ -88,7 +88,7 @@ use taskbar::{
     uninstall_taskbar_zorder_guard,
 };
 use tauri::Manager;
-use toolbox::commands::{apply_rename, preview_toolbox, undo_toolbox_rename};
+use toolbox::commands::{apply_rename, preview_toolbox, release_toolbox_preview, undo_toolbox_rename};
 use toolbox::{
     check_update_by_rust, download_update_file, file_exists, open_external_program,
     refresh_folder_songs, run_installer, set_gpu_acceleration,
@@ -211,6 +211,7 @@ pub fn run() {
             update_loudness_settings,
             set_equalizer_settings,
             preview_toolbox,
+            release_toolbox_preview,
             scan_duplicate_songs,
             cancel_duplicate_scan,
             delete_duplicate_songs,

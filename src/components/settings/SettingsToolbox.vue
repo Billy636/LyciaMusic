@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useId } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue';
 import { open } from '@tauri-apps/plugin-dialog';
 import { ChevronDown, ExternalLink, FolderOpen, Music2, RefreshCw, Wrench } from 'lucide-vue-next';
 import { useToast } from '../../composables/toast';
@@ -30,9 +30,8 @@ const confirmContent = computed(() => {
   return `${scope}「${store.targetPath}」中的 ${store.selectionSummary.selectedCount} 个音频文件及对应的同名歌词将一并改名。可在本次运行期间撤销最近一次改名。`;
 });
 
-onMounted(() => {
-  if (store.hasTarget) void store.refreshPreview();
-});
+onMounted(store.openWorkbench);
+onBeforeUnmount(store.closeWorkbench);
 
 async function selectTargetFolder() {
   if (locked.value) return;
