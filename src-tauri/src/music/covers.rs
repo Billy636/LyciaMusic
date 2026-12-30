@@ -4,7 +4,9 @@ use super::tags::{find_embedded_picture, read_tagged_file_from_path};
 use super::types::{FullCoverImageConcurrencyLimit, ThumbnailImageConcurrencyLimit};
 use super::utils::normalize_path;
 use crate::database::DbState;
-use crate::remote::cache::{ensure_cached_path, is_remote_uri};
+use crate::remote::cache::{
+    cached_cover_sources, ensure_cached_path, is_current_cached_audio, is_remote_uri,
+};
 use image::{codecs::jpeg::JpegEncoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use lofty::picture::MimeType;
 use sha2::{Digest, Sha256};
@@ -707,36 +709,92 @@ fn local_cover_audio_path(path: &str, db_state: &DbState) -> String {
     path.to_string()
 }
 
+enum CoverSource {
+    Audio(PathBuf),
+    Cached(Option<String>),
+}
+
+// The thumbnail and full-size variants share a content hash. Other image
+// sizes may still be cached after the remote audio itself was evicted.
+fn cached_remote_variant(thumbnail: &Path, edge: Option<u32>) -> Option<String> {
+    let suffix = format!("{}.jpg", thumbnail_cache_stem("", THUMBNAIL_EDGE_PX));
+    let hash = thumbnail
+        .file_name()?
+        .to_str()?
+        .strip_suffix(suffix.as_str())?;
+    let target = if let Some(edge) = edge {
+        thumbnail.with_file_name(format!("{}.jpg", thumbnail_cache_stem(hash, edge)))
+    } else {
+        let stem = full_cover_cache_stem(hash);
+        FULL_COVER_CACHE_EXTENSIONS
+            .iter()
+            .map(|ext| thumbnail.with_file_name(format!("{stem}.{ext}")))
+            .find(|file| is_cached_cover_valid(file))?
+    };
+    is_cached_cover_valid(&target).then(|| target.to_string_lossy().into_owned())
+}
+
+async fn cover_source(
+    app: &AppHandle,
+    db_state: &DbState,
+    path: &str,
+    edge: Option<u32>,
+    allow_remote_download: Option<bool>,
+) -> Result<CoverSource, String> {
+    if !is_remote_uri(path) {
+        return Ok(CoverSource::Audio(
+            local_cover_audio_path(path, db_state).into(),
+        ));
+    }
+    let (audio, thumbnail) = cached_cover_sources(app, db_state, path)?;
+    if let Some(file) = thumbnail {
+        if let Some(variant) = cached_remote_variant(&file, edge) {
+            return Ok(CoverSource::Cached(Some(variant)));
+        }
+        if edge.is_some() && audio.is_none() && is_cached_cover_valid(&file) {
+            return Ok(CoverSource::Cached(Some(
+                file.to_string_lossy().into_owned(),
+            )));
+        }
+    }
+    Ok(match audio {
+        Some(audio) => CoverSource::Audio(audio),
+        None if allow_remote_download == Some(true) => {
+            CoverSource::Audio(ensure_cached_path(app, db_state, path).await?.into())
+        }
+        None => CoverSource::Cached(None),
+    })
+}
+
 #[tauri::command]
 pub async fn get_song_cover_thumbnail(
     path: String,
     edge: Option<u32>,
     prefer_folder_cover: Option<bool>,
+    allow_remote_download: Option<bool>,
     app: AppHandle,
     semaphore: State<'_, ThumbnailImageConcurrencyLimit>,
     db_state: State<'_, DbState>,
 ) -> Result<String, String> {
     let edge = normalized_thumbnail_edge(edge);
+    let p_buf =
+        match cover_source(&app, &db_state, &path, Some(edge), allow_remote_download).await? {
+            CoverSource::Audio(audio) => audio,
+            CoverSource::Cached(cover) => return Ok(cover.unwrap_or_default()),
+        };
     let _permit = semaphore.0.acquire().await.map_err(|e| e.to_string())?;
     let allow_folder = !is_remote_uri(&path);
-    let source_path = if !allow_folder {
-        ensure_cached_path(&app, &db_state, &path).await?
-    } else {
-        local_cover_audio_path(&path, &db_state)
-    };
-
-    let p = Path::new(&source_path);
     let app_clone = app.clone();
-    let p_buf = p.to_path_buf();
 
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        get_or_create_thumbnail_for_edge(
+    let (audio, result) = tauri::async_runtime::spawn_blocking(move || {
+        let thumbnail = get_or_create_thumbnail_for_edge(
             &p_buf,
             &app_clone,
             edge,
             prefer_folder_cover.unwrap_or(false),
             allow_folder,
-        )
+        );
+        (p_buf, thumbnail)
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -747,8 +805,12 @@ pub async fn get_song_cover_thumbnail(
             && !cache_path_str.is_empty()
         {
             if let Ok(conn) = db_state.conn.lock() {
+                if !allow_folder && !is_current_cached_audio(&conn, &path, &audio)? {
+                    return Ok(String::new());
+                }
                 let _ = conn.execute(
-                    "UPDATE songs SET cover_thumb_path = ?1 WHERE path = ?2",
+                    "UPDATE songs SET cover_thumb_path = ?1
+                     WHERE path = ?2 AND cover_thumb_path IS NOT ?1",
                     rusqlite::params![&cache_path_str, &path],
                 );
             }
@@ -762,21 +824,18 @@ pub async fn get_song_cover_thumbnail(
 pub async fn get_song_cover(
     path: String,
     prefer_folder_cover: Option<bool>,
+    allow_remote_download: Option<bool>,
     app: AppHandle,
     semaphore: State<'_, FullCoverImageConcurrencyLimit>,
     db_state: State<'_, DbState>,
 ) -> Result<String, String> {
+    let p_buf = match cover_source(&app, &db_state, &path, None, allow_remote_download).await? {
+        CoverSource::Audio(audio) => audio,
+        CoverSource::Cached(cover) => return Ok(cover.unwrap_or_default()),
+    };
     let _permit = semaphore.0.acquire().await.map_err(|e| e.to_string())?;
     let allow_folder = !is_remote_uri(&path);
-    let source_path = if !allow_folder {
-        ensure_cached_path(&app, &db_state, &path).await?
-    } else {
-        local_cover_audio_path(&path, &db_state)
-    };
-
-    let p = Path::new(&source_path);
     let app_clone = app.clone();
-    let p_buf = p.to_path_buf();
 
     let result = tauri::async_runtime::spawn_blocking(move || {
         get_or_create_full_cover(

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
+import { coverCandidates } from '../../features/playback/coverCandidates';
 import { useCoverCache } from '../../composables/useCoverCache';
 import { usePlaybackController } from '../../features/playback/usePlaybackController';
 import { usePlaybackStore } from '../../features/playback/store';
@@ -131,32 +132,7 @@ const currentBigCoverUrl = computed<string>((previous) => {
     ? currentCoverFull.value : '';
 });
 
-const getRetainedFullCoverPaths = (path: string) => {
-  if (!path) {
-    return [];
-  }
-
-  const retainedPaths: string[] = [path];
-  const pushUniquePath = (candidatePath: string | undefined) => {
-    if (!candidatePath || retainedPaths.includes(candidatePath)) {
-      return;
-    }
-
-    retainedPaths.push(candidatePath);
-  };
-
-  // Temp queue items will be played before the regular queue.
-  pushUniquePath(tempQueuePaths.value[0]);
-
-  const queue = playQueuePaths.value;
-  const currentIndex = queue.indexOf(path);
-  if (currentIndex >= 0 && queue.length > 1) {
-    pushUniquePath(queue[(currentIndex - 1 + queue.length) % queue.length]);
-    pushUniquePath(queue[(currentIndex + 1) % queue.length]);
-  }
-
-  return retainedPaths.slice(0, 4);
-};
+const { isMainWindowLowPower, mainWindowRenderingSnapshot } = useRenderingPower();
 
 watch(currentCover, (cover) => {
   localCoverUrl.value = cover || '';
@@ -169,7 +145,9 @@ watch([currentSongPath, () => props.isExpanded], async ([path, isExpanded], _, o
 
   if (!path || !isExpanded) return;
 
-  const retainedPaths = getRetainedFullCoverPaths(path);
+  const retainedPaths = isMainWindowLowPower.value
+    ? [path]
+    : coverCandidates(path, playQueuePaths.value, tempQueuePaths.value[0]);
   retainFullCoverPaths(retainedPaths);
 
   if (cachedFullCoverUrl) {
@@ -234,7 +212,6 @@ const detailCoverRef = ref<HTMLElement | null>(null);
 const tiltSurfaceRef = ref<HTMLElement | null>(null);
 const rotationSurfaceRef = ref<HTMLElement | null>(null);
 const reflectionRotationRef = ref<HTMLElement | null>(null);
-const { isMainWindowLowPower, mainWindowRenderingSnapshot } = useRenderingPower();
 useCoverRotation(rotationSurfaceRef, reflectionRotationRef,
   () => coverShape.value === 'circle' && footer.value.behavior[coverScene.value].coverRotate && !!currentSong.value,
   () => isPlaying.value && !isMainWindowLowPower.value

@@ -33,7 +33,7 @@ const thumbnailCacheExpiry = new Map<string, number>();
 const cardCoverCacheExpiry = new Map<string, number>();
 const fullCoverCacheExpiry = new Map<string, number>();
 const loadingSet = reactive(new Set<string>());
-const inFlightRequests = new Map<string, { epoch: number; promise: Promise<string> }>();
+const inFlightRequests = new Map<string, { epoch: number; allowRemoteDownload: boolean; promise: Promise<string> }>();
 const requestTokens = new Map<string, symbol>();
 const coverCacheResetVersion = shallowRef(0);
 const readonlyCoverCacheResetVersion = readonly(coverCacheResetVersion);
@@ -332,15 +332,15 @@ const registerVisibilityCleanup = () => {
   hasRegisteredVisibilityCleanup = true;
 };
 
-const loadCoverInternal = (path: string, kind: CoverKind): Promise<string> => {
+const loadCoverInternal = (path: string, kind: CoverKind, allowRemoteDownload = false): Promise<string> => {
   const requestKey = buildCacheKey(path, kind);
-  if (hasRecentFailure(path, kind)) {
+  if (!allowRemoteDownload && hasRecentFailure(path, kind)) {
     return Promise.resolve('');
   }
 
   const requestEpoch = getCacheEpoch(kind);
   const existingRequest = inFlightRequests.get(requestKey);
-  if (existingRequest?.epoch === requestEpoch) {
+  if (existingRequest?.epoch === requestEpoch && (!allowRemoteDownload || existingRequest.allowRemoteDownload)) {
     return existingRequest.promise;
   }
   const requestToken = Symbol(requestKey);
@@ -354,6 +354,7 @@ const loadCoverInternal = (path: string, kind: CoverKind): Promise<string> => {
       const command = kind === 'full' ? 'get_song_cover' : 'get_song_cover_thumbnail';
       const options = {
         path,
+        ...(allowRemoteDownload ? { allowRemoteDownload: true } : {}),
         ...(kind === 'card' ? { edge: cardEdge } : {}),
         ...(prefersFolderCover() ? { preferFolderCover: true } : {}),
       };
@@ -386,7 +387,7 @@ const loadCoverInternal = (path: string, kind: CoverKind): Promise<string> => {
 
   // invoke can throw synchronously; do not register an already-finished request.
   if (requestTokens.get(requestKey) === requestToken) {
-    inFlightRequests.set(requestKey, { epoch: requestEpoch, promise: request });
+    inFlightRequests.set(requestKey, { epoch: requestEpoch, allowRemoteDownload, promise: request });
   }
   return request;
 };
@@ -638,7 +639,7 @@ export function useCoverCache() {
     return loadingSet.has(buildCacheKey(path, kind));
   };
 
-  const loadCover = async (path: string | undefined, kind: CoverKind = 'thumbnail'): Promise<string | undefined> => {
+  const loadCover = async (path: string | undefined, kind: CoverKind = 'thumbnail', allowRemoteDownload = false): Promise<string | undefined> => {
     if (!path) {
       return undefined;
     }
@@ -648,7 +649,7 @@ export function useCoverCache() {
       return cachedValue;
     }
 
-    return loadCoverInternal(path, kind);
+    return loadCoverInternal(path, kind, allowRemoteDownload);
   };
 
   const loadFullCover = async (path: string | undefined): Promise<string | undefined> => {
@@ -678,7 +679,7 @@ export function useCoverCache() {
     return getCachedCoverPath(path, 'thumbnail');
   };
 
-  const loadFullCoverPath = async (path: string | undefined): Promise<string | undefined> => {
+  const loadFullCoverPath = async (path: string | undefined, allowRemoteDownload = false): Promise<string | undefined> => {
     if (!path) {
       return undefined;
     }
@@ -688,7 +689,7 @@ export function useCoverCache() {
       return cachedValue;
     }
 
-    await loadCoverInternal(path, 'full');
+    await loadCoverInternal(path, 'full', allowRemoteDownload);
     return getCachedCoverPath(path, 'full');
   };
 

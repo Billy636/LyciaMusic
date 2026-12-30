@@ -221,12 +221,14 @@ async fn cache_and_parse_remote_song(
     file: &RemoteFileEntry,
 ) -> (Song, Option<String>) {
     let remote_uri = file.remote_uri(&source.id);
+    let version =
+        cache::cache_version(file.etag.as_deref(), file.size, file.modified_at.as_deref());
     let cache_path = cache::cache_remote_file(
         app,
         source,
         &file.remote_path,
         &remote_uri,
-        file.etag.as_deref(),
+        version.as_deref(),
     )
     .await;
 

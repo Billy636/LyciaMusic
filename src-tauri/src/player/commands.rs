@@ -1,4 +1,5 @@
 use crate::database::DbState;
+use crate::music::scan_settings::{load_settings, LibraryScanSource};
 use crate::music::scanner::apply_scan_changes;
 use crate::music::types::Song;
 use crate::player::equalizer::EqualizerSettings;
@@ -10,10 +11,10 @@ use crate::player::types::{
     VISUALIZER_BAND_COUNT,
 };
 use crate::remote::cache::{
-    ensure_cached_path, is_remote_uri, remote_playback_source, RemotePlaybackSource,
+    ensure_cached_path, is_current_cached_audio, is_remote_uri, remote_playback_source,
+    RemotePlaybackSource,
 };
 use crate::remote::repository::get_source_for_remote_uri;
-use crate::music::scan_settings::{load_settings, LibraryScanSource};
 use crate::remote::scanner::song_from_cached_remote_file;
 use crate::remote::types::RemoteFileEntry;
 use souvlaki::{MediaMetadata, MediaPlayback, MediaPosition};
@@ -257,14 +258,49 @@ fn update_cached_remote_audio_metadata(
     if song.path != normalized_uri {
         return None;
     }
-    if let Ok(mut conn) = db_state.conn.lock() {
-        let settings = load_settings(
-            &conn,
-            &LibraryScanSource::Remote { source_id: source.id },
-        ).ok()?;
-        settings.artist_rules.compile().ok()?.apply_remote(&mut song);
-        let _ = apply_scan_changes(&mut conn, &[], std::slice::from_ref(&song), &[], None);
+    let mut conn = db_state.conn.lock().ok()?;
+    if !is_current_cached_audio(&conn, &normalized_uri, Path::new(cache_path)).ok()? {
+        return None;
     }
+    // Read the latest user edits and thumbnail after parsing, while the lock
+    // still protects both the version check and the metadata update.
+    let (id, added_at, thumbnail, artist_override) = conn
+        .query_row(
+            "SELECT id, added_at, cover_thumb_path, artist_credit_override
+             FROM songs WHERE path = ?1",
+            [&normalized_uri],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get::<_, Option<i64>>(1)?
+                        .and_then(|time| time.try_into().ok()),
+                    row.get(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                ))
+            },
+        )
+        .ok()?;
+    song.id = Some(id);
+    song.added_at = added_at;
+    song.cover_thumb_path = thumbnail;
+    song.artist_credit_override = artist_override
+        .as_deref()
+        .map(serde_json::from_str)
+        .transpose()
+        .ok()?;
+    let settings = load_settings(
+        &conn,
+        &LibraryScanSource::Remote {
+            source_id: source.id,
+        },
+    )
+    .ok()?;
+    settings
+        .artist_rules
+        .compile()
+        .ok()?
+        .apply_remote(&mut song);
+    apply_scan_changes(&mut conn, &[], std::slice::from_ref(&song), &[], None).ok()?;
     Some(song)
 }
 

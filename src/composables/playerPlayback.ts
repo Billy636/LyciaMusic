@@ -6,6 +6,8 @@ import { playbackApi } from '../services/tauri/playbackApi';
 import { usePlaybackStore } from '../features/playback/store';
 import { useSettingsStore } from '../features/settings/store';
 import { useUiStore } from '../shared/stores/ui';
+import { isRemoteSong } from '../utils/remoteSong';
+import { coverCandidates } from '../features/playback/coverCandidates';
 import { useCoverCache } from './useCoverCache';
 import { useRenderingPower } from './renderingPower';
 
@@ -154,65 +156,25 @@ export const createPlayerPlayback = ({
     ];
   };
 
-  const getLikelyFullCoverPaths = (song: Song) => {
-    const retainedPaths: string[] = [song.path];
-    const pushUniquePath = (path: string | undefined) => {
-      if (!path || retainedPaths.includes(path)) {
-        return;
-      }
-
-      retainedPaths.push(path);
-    };
-
-    pushUniquePath(tempQueuePaths.value[0]);
-
-    const queue = playQueuePaths.value;
-    const currentIndex = queue.indexOf(song.path);
-    if (currentIndex >= 0 && queue.length > 1) {
-      pushUniquePath(queue[(currentIndex - 1 + queue.length) % queue.length]);
-      pushUniquePath(queue[(currentIndex + 1) % queue.length]);
-    }
-
-    return retainedPaths.slice(0, 4);
-  };
-
-  const prepareDetailFullCovers = (song: Song) => {
-    if (!showPlayerDetail.value) {
-      return [];
-    }
-
-    const retainedPaths = getLikelyFullCoverPaths(song);
-    retainFullCoverPaths(retainedPaths);
-    return retainedPaths;
-  };
-
-  const getLikelyThumbnailPaths = (song: Song) => {
-    const paths: string[] = [];
-    const pushUniquePath = (path: string | undefined) => {
-      if (!path || paths.includes(path)) {
-        return;
-      }
-      paths.push(path);
-    };
-
-    pushUniquePath(song.path);
-    pushUniquePath(tempQueuePaths.value[0]);
-
-    const queue = playQueuePaths.value;
-    const currentIndex = queue.indexOf(song.path);
-    if (currentIndex >= 0 && queue.length > 1) {
-      pushUniquePath(queue[(currentIndex - 1 + queue.length) % queue.length]);
-      pushUniquePath(queue[(currentIndex + 1) % queue.length]);
-    }
-
+  const prepareCoverPreloads = (song: Song) => {
+    if (isMainWindowLowPower.value) return [];
+    const candidates = coverCandidates(song.path, playQueuePaths.value, tempQueuePaths.value[0]);
+    const thumbnails = new Set(candidates);
     if (playMode.value === 2) {
-      const randomCandidates = (queue.length ? queue : resolveDisplaySongPaths())
-        .filter(path => path !== song.path)
-        .slice(0, 5);
-      randomCandidates.forEach(pushUniquePath);
+      const queue = playQueuePaths.value.length ? playQueuePaths.value : resolveDisplaySongPaths();
+      let remaining = 5;
+      for (const path of queue) {
+        if (path === song.path) continue;
+        thumbnails.add(path);
+        if (!--remaining) break;
+      }
     }
-
-    return paths;
+    // The current thumbnail has its own foreground request.
+    thumbnails.delete(song.path);
+    preloadPriorityCovers([...thumbnails]);
+    if (!showPlayerDetail.value || settingsStore.settings.lyrics.playerCoverVisible === false) return [];
+    retainFullCoverPaths(candidates);
+    return candidates;
   };
 
   let trackIntervalTimer: ReturnType<typeof setTimeout> | null = null;
@@ -433,7 +395,7 @@ export const createPlayerPlayback = ({
       }
     }
 
-    const retainedFullCoverPaths = prepareDetailFullCovers(song);
+    const remote = isRemoteSong(song);
 
     isPlaying.value = true;
     isSongLoaded.value = false;
@@ -450,8 +412,11 @@ export const createPlayerPlayback = ({
       currentCoverPath.value = coverLookupPath;
     }
     currentCoverFull.value = cachedFullCover || immediateCover || '';
-    preloadPriorityCovers(getLikelyThumbnailPaths(song));
-    const currentThumbnailLoad = Promise.all([loadCover(coverLookupPath), loadCoverPath(coverLookupPath)]);
+    const currentThumbnailLoad = Promise.all([
+      remote ? loadCover(coverLookupPath, 'thumbnail', true) : loadCover(coverLookupPath),
+      loadCoverPath(coverLookupPath),
+    ]);
+    const retainedFullCoverPaths = prepareCoverPreloads(song);
     void currentThumbnailLoad
       .then(([cover]) => {
         if (requestId !== playRequestId || currentSong.value?.path !== song.path) {
@@ -472,7 +437,7 @@ export const createPlayerPlayback = ({
       })
       .catch(() => {});
     if (showPlayerDetail.value && !cachedFullCover) {
-      void loadFullCover(song.path)
+      void (remote ? loadCover(song.path, 'full', true) : loadFullCover(song.path))
         .then((fullCoverUrl) => {
           if (requestId !== playRequestId || currentSong.value?.path !== song.path || !fullCoverUrl) {
             return;
@@ -558,7 +523,7 @@ export const createPlayerPlayback = ({
         handlePlaybackStarted({ playbackId: pId });
       }
 
-      void loadFullCoverPath(coverLookupPath)
+      void loadFullCoverPath(coverLookupPath, remote)
         .then(async (fullCoverPath) => {
           if (requestId !== playRequestId || currentSong.value?.path !== song.path) {
             return;

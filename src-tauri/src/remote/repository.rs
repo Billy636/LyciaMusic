@@ -336,7 +336,7 @@ pub(crate) fn update_song_cache_path(
     cache_path: &str,
 ) -> Result<(), String> {
     conn.execute(
-        "UPDATE songs SET cache_path = ?1 WHERE path = ?2",
+        "UPDATE songs SET cache_path = ?1 WHERE path = ?2 AND cache_path IS NOT ?1",
         params![cache_path, remote_uri],
     )
     .map_err(|error| error.to_string())?;
