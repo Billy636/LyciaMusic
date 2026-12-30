@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchPostEffect } from 'vue';
 
 import type { LyricLine } from '../../composables/lyrics';
 import { createLightPlaybackClock } from './lightPlaybackClock';
@@ -81,9 +81,7 @@ const playbackClock = createLightPlaybackClock(props.currentTime);
 
 const activeLineIndex = computed(() => findLightLyricIndexByTime(props.lyricLines, progressTime.value));
 const activeLine = computed(() => props.lyricLines[activeLineIndex.value]);
-const nextActiveLine = computed(() => props.lyricLines[activeLineIndex.value + 1]);
-const activeWord = computed(() => resolveLightLyricActiveWord(activeLine.value, progressTime.value));
-const activeLineProgress = computed(() => resolveLightLyricLineProgress(activeLine.value, nextActiveLine.value, progressTime.value));
+const renderableWords = computed(() => props.lyricLines.map(getLightLyricRenderableWords));
 const hasProgressLine = computed(() => activeLineIndex.value >= 0 && Boolean(activeLine.value));
 const lineGapStyle = computed(() => ({ '--light-line-gap': props.lineGap.toString() }));
 
@@ -195,39 +193,55 @@ function syncExternalPlaybackTime(force = false) {
   startProgressLoop();
 }
 
-function getWordStyle(visibleIndex: number, wordIndex: number) {
-  if (visibleIndex !== activeLineIndex.value) {
-    return { '--word-progress': '0%' };
-  }
-
-  const progress = resolveLightLyricWordFillProgress(activeLine.value, wordIndex, progressTime.value);
-  return { '--word-progress': `${Math.round(progress * 10000) / 100}%` };
-}
-
-function getLineFillStyle(visibleIndex: number) {
-  if (visibleIndex !== activeLineIndex.value || activeLine.value?.words?.length) {
-    return { '--line-progress': '0%' };
-  }
-
-  return { '--line-progress': `${Math.round(activeLineProgress.value * 10000) / 100}%` };
-}
-
 function getLineText(line: LyricLine) {
-  return line.text || line.words?.map((word) => word.text).join('') || '';
+  return line.text || line.words?.map(word => word.text).join('') || '';
 }
 
-// 空间平面距离渐隐与缩放样式计算
-function getLineDistanceStyle(_lineIndex: number) {
-  return {};
-}
-
-// 融合渐隐景深样式与潜在填充样式
-function getLineStyle(index: number) {
+// Only the active row observes the animation clock. Keep the entire document
+// scrollable without rebuilding every word's VNode on each progress sample.
+const activeRow = computed(() => {
+  const index = activeLineIndex.value;
+  const el = lyricLineRefs.value[index];
+  const line = activeLine.value;
+  if (!el || !line) return null;
+  const elements = el.querySelectorAll<HTMLElement>('.light-lyric-word');
   return {
-    ...getLineDistanceStyle(index),
-    ...getLineFillStyle(index)
+    el, line, next: props.lyricLines[index + 1],
+    words: renderableWords.value[index].map(({ index: wordIndex }, i) => ({
+      el: elements[i], wordIndex,
+    })),
   };
+});
+
+watch(activeRow, (_, previous) => {
+  if (!previous) return;
+  previous.el.style.removeProperty('--line-progress');
+  for (const { el } of previous.words) {
+    el?.style.removeProperty('--word-progress');
+    el?.classList.remove('light-lyric-word--active');
+  }
+}, { flush: 'post' });
+
+function updateFill(el: HTMLElement, key: string, progress: number) {
+  const value = `${Math.round(progress * 10000) / 100}%`;
+  if (el.style.getPropertyValue(key) !== value) el.style.setProperty(key, value);
 }
+
+watchPostEffect(() => {
+  const row = activeRow.value;
+  if (!row) return;
+  const time = progressTime.value;
+  if (!row.words.length) {
+    updateFill(row.el, '--line-progress', resolveLightLyricLineProgress(row.line, row.next, time));
+    return;
+  }
+  const activeIndex = resolveLightLyricActiveWord(row.line, time)?.index;
+  for (const { el, wordIndex } of row.words) {
+    if (!el) continue;
+    el.classList.toggle('light-lyric-word--active', wordIndex === activeIndex);
+    updateFill(el, '--word-progress', resolveLightLyricWordFillProgress(row.line, wordIndex, time));
+  }
+});
 
 // 统一且可复用的 DOM 精确几何中心定位函数
 function scrollToActiveLine(instant = false) {
@@ -391,86 +405,45 @@ onBeforeUnmount(() => {
     @scroll.passive="isUserInteracting && !touching && markUserInteraction()"
   >
     <div
+      v-memo="[lyricLines, renderableWords, activeLineIndex, firstRealLyricIndex, showRomaji, showTranslation, stackStyle]"
       class="light-lyrics-stack"
       :style="stackStyle"
     >
-      <template v-for="(line, index) in lyricLines" :key="`${index}:${line.time}:${line.text}`">
-        <!-- 制作团队团队信息行：支持高亮和点击切歌 -->
-        <button
-          v-if="index < firstRealLyricIndex"
-          :ref="el => setLyricLineRef(el, index)"
-          type="button"
-          class="light-lyric-line light-lyric-line--credit"
-          :class="{ 'light-lyric-line--active': index === activeLineIndex }"
-          :style="getLineStyle(index)"
-          @click="handleLineClick(line)"
-        >
-          <span class="light-lyric-main">
-            <template v-if="line.words && line.words.length > 0">
-              <span
-                v-for="{ word, index: wordIndex } in getLightLyricRenderableWords(line)"
-                :key="`${wordIndex}:${word.start}:${word.text}`"
-                class="light-lyric-word"
-                :class="{ 'light-lyric-word--active': index === activeLineIndex && activeWord?.index === wordIndex }"
-                :style="getWordStyle(index, wordIndex)"
-              >
-                <span class="light-lyric-word-base">{{ word.text }}</span>
-                <span class="light-lyric-word-fill">{{ word.text }}</span>
-              </span>
-            </template>
-            <template v-else>
-              <span class="light-lyric-line-text">
-                <span class="light-lyric-line-base">{{ getLineText(line) }}</span>
-                <span class="light-lyric-line-fill">{{ getLineText(line) }}</span>
-              </span>
-            </template>
+      <button
+        v-for="(line, index) in lyricLines"
+        :key="`${index}:${line.time}:${line.text}`"
+        :ref="el => setLyricLineRef(el, index)"
+        type="button"
+        class="light-lyric-line"
+        :class="{
+          'light-lyric-line--credit': index < firstRealLyricIndex,
+          'light-lyric-line--active': index === activeLineIndex,
+        }"
+        @click="handleLineClick(line)"
+      >
+        <span class="light-lyric-main">
+          <template v-if="renderableWords[index].length">
+            <span
+              v-for="{ word, index: wordIndex } in renderableWords[index]"
+              :key="`${wordIndex}:${word.start}:${word.text}`"
+              class="light-lyric-word"
+            >
+              <span class="light-lyric-word-base">{{ word.text }}</span>
+              <span class="light-lyric-word-fill">{{ word.text }}</span>
+            </span>
+          </template>
+          <span v-else class="light-lyric-line-text">
+            <span class="light-lyric-line-base">{{ getLineText(line) }}</span>
+            <span class="light-lyric-line-fill">{{ getLineText(line) }}</span>
           </span>
-          <span v-if="showRomaji && line.romaji" class="light-lyric-subline light-lyric-romaji">
-            {{ line.romaji }}
-          </span>
-          <span v-if="showTranslation && line.translation" class="light-lyric-subline light-lyric-translation">
-            {{ line.translation }}
-          </span>
-        </button>
-
-        <!-- 普通正文歌词句：支持高亮和点击切歌 -->
-        <button
-          v-else
-          :ref="el => setLyricLineRef(el, index)"
-          type="button"
-          class="light-lyric-line"
-          :class="{ 'light-lyric-line--active': index === activeLineIndex }"
-          :style="getLineStyle(index)"
-          @click="handleLineClick(line)"
-        >
-          <span class="light-lyric-main">
-            <template v-if="line.words && line.words.length > 0">
-              <span
-                v-for="{ word, index: wordIndex } in getLightLyricRenderableWords(line)"
-                :key="`${wordIndex}:${word.start}:${word.text}`"
-                class="light-lyric-word"
-                :class="{ 'light-lyric-word--active': index === activeLineIndex && activeWord?.index === wordIndex }"
-                :style="getWordStyle(index, wordIndex)"
-              >
-                <span class="light-lyric-word-base">{{ word.text }}</span>
-                <span class="light-lyric-word-fill">{{ word.text }}</span>
-              </span>
-            </template>
-            <template v-else>
-              <span class="light-lyric-line-text">
-                <span class="light-lyric-line-base">{{ getLineText(line) }}</span>
-                <span class="light-lyric-line-fill">{{ getLineText(line) }}</span>
-              </span>
-            </template>
-          </span>
-          <span v-if="showRomaji && line.romaji" class="light-lyric-subline light-lyric-romaji">
-            {{ line.romaji }}
-          </span>
-          <span v-if="showTranslation && line.translation" class="light-lyric-subline light-lyric-translation">
-            {{ line.translation }}
-          </span>
-        </button>
-      </template>
+        </span>
+        <span v-if="showRomaji && line.romaji" class="light-lyric-subline light-lyric-romaji">
+          {{ line.romaji }}
+        </span>
+        <span v-if="showTranslation && line.translation" class="light-lyric-subline light-lyric-translation">
+          {{ line.translation }}
+        </span>
+      </button>
     </div>
   </div>
 </template>

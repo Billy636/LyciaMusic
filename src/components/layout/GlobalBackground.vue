@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { storeToRefs } from 'pinia';
-import { usePlayer } from '../../composables/player';
+import { useUiStore } from '../../shared/stores/ui';
 import { useThemeSettings } from '../../composables/useThemeSettings';
 import { useCoverCache } from '../../composables/useCoverCache';
 import { usePlaybackStore } from '../../features/playback/store';
@@ -25,14 +25,14 @@ import { useCustomBackgroundPreviewState } from '../../composables/customBackgro
 import FlowBackground from './FlowBackground.vue';
 import MistBackground from './MistBackground.vue';
 
-const { currentSong, currentCover, currentCoverPath, currentCoverFull, showPlayerDetail } = usePlayer();
+const { showPlayerDetail } = storeToRefs(useUiStore());
 const { theme, isDarkTheme, patchTheme } = useThemeSettings();
 const { activeWindowMaterial } = useWindowMaterial();
 const { loadFullCover } = useCoverCache();
 const { isMainWindowLowPower } = useRenderingPower();
 const { isCustomBackgroundPreviewOpen } = useCustomBackgroundPreviewState();
 const playbackStore = usePlaybackStore();
-const { currentSongPath } = storeToRefs(playbackStore);
+const { currentSongPath, currentSong, currentCover, currentCoverPath, currentCoverFull } = storeToRefs(playbackStore);
 
 // --- 大背景物理尺寸动态测量 ---
 const backgroundRoot = ref<HTMLElement | null>(null);
@@ -284,6 +284,15 @@ const customMediaSrc = computed(() => {
 const shouldSuspendCustomVideo = computed(() => (
   isMainWindowLowPower.value || isCustomBackgroundPreviewOpen.value
 ));
+// Keep the last frame and seek position while the detail page covers the
+// background. A quick open/close should not interrupt the entry animation.
+const videoCovered = ref(false);
+watch([showPlayerDetail, customVideoRef], ([open, video], _, onCleanup) => {
+  videoCovered.value = false;
+  if (!open || !video) return;
+  const timer = window.setTimeout(() => { videoCovered.value = true; }, 700);
+  onCleanup(() => window.clearTimeout(timer));
+}, { immediate: true });
 const customVideoPlaybackSrc = computed(() => (
   renderedCustomMedia.value?.mediaType === 'video' && !shouldSuspendCustomVideo.value
     ? customMediaSrc.value
@@ -302,6 +311,10 @@ const syncCustomVideoPlayback = async () => {
     return;
   }
 
+  if (videoCovered.value) {
+    video.pause();
+    return;
+  }
   try {
     await video.play();
   } catch {
@@ -310,7 +323,7 @@ const syncCustomVideoPlayback = async () => {
 };
 
 watch(
-  [customVideoRef, customVideoPlaybackSrc],
+  [customVideoRef, customVideoPlaybackSrc, videoCovered],
   async () => {
     await nextTick();
     void syncCustomVideoPlayback();
@@ -588,7 +601,7 @@ const customBgTransform = computed(() => {
           v-if="customBgGeometry && renderedCustomMedia?.mediaType === 'video'"
           ref="customVideoRef"
           :src="customVideoPlaybackSrc || undefined"
-          autoplay
+          :autoplay="!videoCovered"
           loop
           muted
           playsinline
