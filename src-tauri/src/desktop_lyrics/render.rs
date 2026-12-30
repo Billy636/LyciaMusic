@@ -1918,8 +1918,13 @@ mod tests {
         UI::WindowsAndMessaging::*,
     };
 
+    // GetGuiResources measures the entire process. A concurrent renderer
+    // dropping its DIB/DC between samples would invalidate the leak probe.
+    static RENDER_RESOURCES: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
     #[test]
     fn narrow_window_fits_two_sentences_and_scrolls_cached_words() {
+        let _resources = RENDER_RESOURCES.read().unwrap_or_else(|e| e.into_inner());
         unsafe {
             CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();
             let hwnd = CreateWindowExW(
@@ -2116,6 +2121,7 @@ mod tests {
 
     #[test]
     fn karaoke_recolor_preserves_coverage_without_white_fringe() {
+        let _resources = RENDER_RESOURCES.read().unwrap_or_else(|e| e.into_inner());
         unsafe {
             CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();
             let hwnd = CreateWindowExW(
@@ -2221,6 +2227,7 @@ mod tests {
     // Uses a hidden HWND and real Direct2D/DirectWrite, not a mocked drawing backend.
     #[test]
     fn native_render_smoke() {
+        let _resources = RENDER_RESOURCES.write().unwrap_or_else(|e| e.into_inner());
         unsafe {
             CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();
             let hwnd = CreateWindowExW(
