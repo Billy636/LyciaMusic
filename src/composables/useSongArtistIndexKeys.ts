@@ -58,7 +58,7 @@ export function useSongArtistIndexKeys({ paths, enabled, libraryDataVersion }: S
 
   watch(
     () => ({
-      paths: [...paths.value],
+      paths: enabled.value ? [...paths.value] : [],
       enabled: enabled.value,
       version: libraryDataVersion?.value,
     }),

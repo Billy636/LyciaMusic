@@ -575,10 +575,16 @@ export function useLibraryCurrentViewSongs({
     { immediate: true },
   );
 
-  const materializeSongPaths = (paths: string[]) =>
-    paths
-      .map(path => songLookup.value.get(path))
-      .filter((song): song is Song => !!song);
+  const materializeSongPaths = (paths: string[]) => {
+    const lookup = songLookup.value;
+    const songs: Song[] = [];
+    if (!lookup.size) return songs;
+    for (const path of paths) {
+      const song = lookup.get(path);
+      if (song) songs.push(song);
+    }
+    return songs;
+  };
 
   const sortSongPathsByLocalMode = (paths: string[], mode: LocalSortMode) => {
     const sortedPaths = [...paths];

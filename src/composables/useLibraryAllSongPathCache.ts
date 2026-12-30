@@ -103,7 +103,8 @@ export function useLibraryAllSongPathCache() {
             };
           }
           if (labels.length > 0 || query || artistFilter || albumFilter) {
-            const titleLabels = new Map(labels.map(item => [item.path, item.label]));
+            const titleLabels = new Map<string, string>();
+            for (const { path, label } of labels) titleLabels.set(path, label);
             return {
               paths: sortItemsByAlphabetIndex(labels, item => item.label).map(item => item.path),
               titleLabels,

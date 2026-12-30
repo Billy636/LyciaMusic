@@ -20,12 +20,10 @@ export interface LibraryScanBatchPayload {
 interface CreatePlayerLibraryBatchDeps {
   refreshScannedMetadata?: (paths: string[]) => void;
   stopPlayback?: () => Promise<void>;
-  createSongLookup: (fallbackSongs?: Song[]) => Map<string, Song>;
 }
 
 export const createPlayerLibraryBatch = ({
   stopPlayback,
-  createSongLookup,
   refreshScannedMetadata,
 }: CreatePlayerLibraryBatchDeps) => {
   const libraryStore = useLibraryStore();
@@ -51,11 +49,9 @@ export const createPlayerLibraryBatch = ({
   };
 
   const refreshStateSongReferences = (fallbackSongs: Song[] = []) => {
-    const lookup = createSongLookup(fallbackSongs);
-
-    if (currentSong.value?.path) {
-      currentSong.value = lookup.get(currentSong.value.path) ?? currentSong.value;
-    }
+    const song = currentSong.value;
+    if (!song?.path) return;
+    currentSong.value = playbackStore.resolveStateSong(song.path, fallbackSongs) ?? song;
   };
 
   const flushBufferedLibraryScanBatch = () => {

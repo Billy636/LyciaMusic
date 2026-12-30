@@ -19,7 +19,6 @@ interface PlayerRestoreKeys {
 
 interface CreatePlayerRestoreDeps {
   keys: PlayerRestoreKeys;
-  createSongLookup: (fallbackSongs?: Song[]) => Map<string, Song>;
   readStoredHistory: (key: string) => HistoryItem[];
   readStoredSongArray: (key: string) => Song[];
   readStoredSong: (key: string) => Song | null;
@@ -29,7 +28,6 @@ interface CreatePlayerRestoreDeps {
 
 export const createPlayerRestore = ({
   keys,
-  createSongLookup,
   readStoredHistory,
   readStoredSongArray,
   readStoredSong,
@@ -128,7 +126,7 @@ export const createPlayerRestore = ({
 
     if (storedLastSongPath) {
       playbackStore.currentSong = await loadSong(storedLastSongPath)
-        ?? createSongLookup(fallbackSongs).get(storedLastSongPath)
+        ?? playbackStore.resolveStateSong(storedLastSongPath, fallbackSongs)
         ?? legacyLastSong;
     }
 

@@ -40,25 +40,19 @@ export const usePlaybackStore = defineStore('playback', () => {
   const currentCoverFull = ref('');
 
   const pruneFallbackSongs = () => {
-    const queuedPaths = new Set<string>([
-      ...playQueuePaths.value,
-      ...tempQueuePaths.value,
-    ]);
-
-    for (const [path] of queueFallbackSongs) {
-      if (!queuedPaths.has(path) || libraryStore.getSongByPath(path)) {
-        queueFallbackSongs.delete(path);
-      }
-    }
-
-    for (const [path] of tempQueueFallbackSongs) {
-      if (!queuedPaths.has(path) || libraryStore.getSongByPath(path)) {
-        tempQueueFallbackSongs.delete(path);
-      }
-    }
-
     if (currentSongPath.value !== currentSongFallback.value?.path) {
       currentSongFallback.value = null;
+    }
+    if (!queueFallbackSongs.size && !tempQueueFallbackSongs.size) return;
+
+    const queuedPaths = new Set(playQueuePaths.value);
+    for (const path of tempQueuePaths.value) queuedPaths.add(path);
+    for (const fallback of [queueFallbackSongs, tempQueueFallbackSongs]) {
+      for (const path of fallback.keys()) {
+        if (!queuedPaths.has(path) || libraryStore.getSongByPath(path)) {
+          fallback.delete(path);
+        }
+      }
     }
   };
 
@@ -151,6 +145,18 @@ export const usePlaybackStore = defineStore('playback', () => {
     ?? queueFallbackSongs.get(path)
     ?? tempQueueFallbackSongs.get(path)
     ?? (currentSongFallback.value?.path === path ? currentSongFallback.value : null);
+
+  // Preserve exact-path restore precedence without materializing both queues.
+  // A path-only queue edit can leave a fallback behind until the next prune.
+  const resolveStateSong = (path: string, fallbackSongs: Song[]) => {
+    const song = libraryStore.songLookup.get(path) ?? fallbackSongs.find(item => item?.path === path);
+    if (song) return song;
+    const queued = queueFallbackSongs.get(path);
+    if (queued && playQueuePaths.value.includes(path)) return queued;
+    const temporary = tempQueueFallbackSongs.get(path);
+    if (temporary && tempQueuePaths.value.includes(path)) return temporary;
+    return currentSong.value?.path === path ? currentSong.value : null;
+  };
 
   const getRetainedFallbackSongPaths = () =>
     Array.from(new Set([...queueFallbackSongs.keys(), ...tempQueueFallbackSongs.keys()]));
@@ -250,6 +256,7 @@ export const usePlaybackStore = defineStore('playback', () => {
     currentSong,
     currentSongPath,
     getKnownSongByPath,
+    resolveStateSong,
     getRetainedFallbackSongPaths,
     remapQueueSongPaths,
     refreshRetainedFallbackSongs,

@@ -265,10 +265,12 @@ export const useLibraryStore = defineStore('library', () => {
   };
 
   const pruneSongPool = () => {
-    const referencedPaths = new Set<string>([
-      ...canonicalSongPaths.value,
-      ...sourceSongPaths.value,
-    ]);
+    if (songPool.size === 0) return;
+
+    const referencedPaths = new Set(canonicalSongPaths.value);
+    if (sourceSongPaths.value !== canonicalSongPaths.value) {
+      for (const path of sourceSongPaths.value) referencedPaths.add(path);
+    }
 
     let removed = false;
     for (const path of songPool.keys()) {
@@ -332,6 +334,11 @@ export const useLibraryStore = defineStore('library', () => {
   };
 
   const setSourceSongOrder = (paths: string[]) => {
+    // The canonical order has already been filtered and deduplicated.
+    if (areSamePaths(paths, canonicalSongPaths.value)) {
+      updateSourceSongPaths(canonicalSongPaths.value);
+      return;
+    }
     const seenPaths = new Set<string>();
     updateSourceSongPaths(paths.filter((path) => {
       if (!path || seenPaths.has(path)) {
@@ -378,7 +385,7 @@ export const useLibraryStore = defineStore('library', () => {
   };
 
   const getSongByPath = (path: string | null | undefined, fallback?: Song | null) => {
-    if (!path) {
+    if (!path || songPool.size === 0) {
       return fallback ?? null;
     }
 
