@@ -1,5 +1,6 @@
 import {
   TASKBAR_PLAYER_MIN_LEFT_OFFSET,
+  TASKBAR_PLAYER_PANEL_HEIGHT,
   type RectPhysical,
   type TaskbarTrayGeometry,
 } from './shared';
@@ -78,30 +79,23 @@ export function clampTaskbarLeftOffset(
   return clamp(safeOffset, TASKBAR_PLAYER_MIN_LEFT_OFFSET, screenLimit);
 }
 
-/** 主屏工作区的逻辑纵向边界（不含任务栏）。 */
+/** 当前屏幕工作区的逻辑纵向边界（不含任务栏）。 */
 export interface TaskbarWorkAreaBounds {
   top: number;
   bottom: number;
 }
 
-/**
- * 边界感知的展开定位：以播控条锚点为顶边先展开面板，若窗口底部越过工作区
- * 下界则整体上移使底边贴合；再保证顶边不越过工作区上界。
- *
- * 效果即「先展开、后平移」，整窗始终完整呈现，不会因为固定在锚点上方一个
- * 面板高度而在屏幕上界时隐出桌面之外。收起态调用方可直接传原始锚点。
- */
-export function resolveExpandedWindowTop(
+// 播控条是固定锚点。下方放不下时选空间较大的一侧，必要时只压缩面板。
+export function resolveTaskbarPanelLayout(
   anchorY: number,
-  windowHeight: number,
+  barHeight: number,
   workArea: TaskbarWorkAreaBounds | null,
-): number {
-  if (!Number.isFinite(anchorY) || !Number.isFinite(windowHeight) || windowHeight <= 0) return anchorY;
-  if (!workArea || !Number.isFinite(workArea.top) || !Number.isFinite(workArea.bottom)) return anchorY;
-  // 1) 以锚点为顶边向下展开；底边超出工作区时整体上移，使底边贴合下界。
-  const maxTop = workArea.bottom - windowHeight;
-  let top = Math.min(anchorY, maxTop);
-  // 2) 若上移后顶边越过工作区上界，则贴回上界（不让播控条隐出屏幕顶部）。
-  if (top < workArea.top) top = workArea.top;
-  return Math.round(top);
+  scale: number,
+) {
+  if (!workArea) return { above: anchorY >= TASKBAR_PLAYER_PANEL_HEIGHT, height: TASKBAR_PLAYER_PANEL_HEIGHT };
+  const up = Math.round((anchorY - workArea.top) * scale);
+  const down = Math.round((workArea.bottom - anchorY - barHeight) * scale);
+  const full = Math.round(TASKBAR_PLAYER_PANEL_HEIGHT * scale);
+  const above = down < full && up > down;
+  return { above, height: clamp(above ? up : down, 0, full) / scale };
 }

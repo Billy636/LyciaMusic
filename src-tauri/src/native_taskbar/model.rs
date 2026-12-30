@@ -113,9 +113,9 @@ pub enum Hit {
     Row(usize),
 }
 pub const BAR: i32 = 44;
-pub const OPEN: i32 = 364;
+pub const PANEL_HEIGHT: i32 = 320;
 pub const ROW: i32 = 44;
-pub const ROW_TOP: i32 = 88;
+pub const ROW_TOP: i32 = 44;
 
 pub struct Ui {
     pub state: Box<State>,
@@ -134,6 +134,8 @@ pub struct Ui {
     pub next_change: f64,
     pub scale: f32,
     pub dock_height_px: Option<i32>,
+    pub panel_above: bool,
+    pub panel_height: i32,
     pub rotation: f32,
     pub updated: Instant,
 }
@@ -156,6 +158,8 @@ impl Ui {
             next_change: f64::INFINITY,
             scale: 1.,
             dock_height_px: None,
+            panel_above: false,
+            panel_height: PANEL_HEIGHT,
             rotation: 0.,
             updated: Instant::now(),
         }
@@ -163,27 +167,52 @@ impl Ui {
     pub fn width(&self) -> i32 {
         self.state.place.width.clamp(220, 600)
     }
-    pub fn height(&self) -> i32 {
-        if self.panel.is_some() {
-            OPEN
+    // The bar keeps its physical rectangle when the panel opens. Only the
+    // bar's controls shrink on small taskbars, never the queue or lyrics.
+    pub fn bar_height_px(&self) -> i32 {
+        self.dock_height_px
+            .unwrap_or_else(|| (BAR as f32 * self.scale).round() as i32)
+    }
+    pub fn panel_height_px(&self) -> i32 {
+        if self.panel.is_none() {
+            return 0;
+        }
+        (self.panel_height as f32 * self.scale).round() as i32
+    }
+    pub fn bar_top_px(&self) -> i32 {
+        if self.panel_above {
+            self.panel_height_px()
         } else {
-            BAR
+            0
         }
     }
-    // Keep the desktop layout at 44 DIP. Docked backgrounds use the exact
-    // taskbar bounds. Center the same controls, scaling only for small taskbars.
-    pub fn height_px(&self) -> i32 {
-        self.dock_height_px
-            .unwrap_or_else(|| (self.height() as f32 * self.scale).round() as i32)
+    pub fn panel_top_px(&self) -> i32 {
+        if self.panel_above {
+            0
+        } else {
+            self.bar_height_px()
+        }
+    }
+    pub fn fit_panel(&mut self, above: i32, below: i32) {
+        let desired = (PANEL_HEIGHT as f32 * self.scale).round() as i32;
+        self.panel_above = below < desired && above > below;
+        let space = if self.panel_above { above } else { below };
+        self.panel_height = if space >= desired {
+            PANEL_HEIGHT
+        } else {
+            ((space as f32 / self.scale).floor() as i32).max(1)
+        };
+        self.scroll = self.scroll.min(self.max_scroll());
     }
     pub fn content_scale(&self) -> f32 {
-        self.scale.min(self.height_px() as f32 / 40.)
+        self.scale.min(self.bar_height_px() as f32 / 40.)
     }
     pub fn content_width(&self) -> f32 {
         (self.width() as f32 * self.scale).round() / self.content_scale()
     }
     pub fn content_top_px(&self) -> f32 {
-        ((self.height_px() as f32 - self.height() as f32 * self.content_scale()) * 0.5).round()
+        self.bar_top_px() as f32
+            + ((self.bar_height_px() as f32 - BAR as f32 * self.content_scale()) * 0.5).round()
     }
     pub fn set_lines(&mut self) {
         let lines = &mut self.state.parsed_lyrics;
@@ -262,7 +291,7 @@ impl Ui {
             self.scroll = self
                 .active_row()
                 .unwrap_or(0)
-                .saturating_sub(2)
+                .saturating_sub((self.visible_rows() - 1) / 2)
                 .min(self.max_scroll());
         }
     }
@@ -278,8 +307,11 @@ impl Ui {
             self.queue.len()
         }
     }
+    pub fn visible_rows(&self) -> usize {
+        ((self.panel_height - ROW_TOP) / ROW).max(1) as usize
+    }
     pub fn max_scroll(&self) -> usize {
-        self.row_count().saturating_sub(6)
+        self.row_count().saturating_sub(self.visible_rows())
     }
     pub fn buttons(&self) -> impl Iterator<Item = (Hit, i32)> {
         let right = self.content_width().round() as i32 - 33;
@@ -298,20 +330,35 @@ impl Ui {
             }
     }
     pub fn controls(&self) -> bool {
-        matches!(
-            self.hover,
-            Some(Hit::Prev | Hit::Play | Hit::Next | Hit::Volume | Hit::Panel | Hit::Close)
-        )
+        self.panel.is_some()
+            || matches!(
+                self.hover,
+                Some(Hit::Prev | Hit::Play | Hit::Next | Hit::Volume | Hit::Panel | Hit::Close)
+            )
     }
-    pub fn hit(&self, x: i32, y: i32) -> Hit {
-        let w = self.content_width().round() as i32;
+    pub fn in_panel(&self, y_px: i32) -> bool {
+        (0..self.panel_height_px()).contains(&(y_px - self.panel_top_px()))
+    }
+    pub fn hit(&self, x_px: i32, y_px: i32) -> Hit {
+        let panel = self.in_panel(y_px);
+        let (scale, top, w) = if panel {
+            (self.scale, self.panel_top_px() as f32, self.width())
+        } else {
+            (
+                self.content_scale(),
+                self.content_top_px(),
+                self.content_width().round() as i32,
+            )
+        };
+        let x = (x_px as f32 / scale).floor() as i32;
+        let y = ((y_px as f32 - top) / scale).floor() as i32;
         if x < 5 {
             return Hit::Left;
         }
         if x >= w - 5 {
             return Hit::Right;
         }
-        if y >= BAR && self.panel.is_some() {
+        if panel {
             if y < ROW_TOP {
                 return if x > w - 42 {
                     Hit::Collapse
@@ -323,8 +370,9 @@ impl Ui {
                     Hit::Body
                 };
             }
-            let i = self.scroll + ((y - ROW_TOP) / ROW) as usize;
-            return if i < self.row_count() {
+            let row = ((y - ROW_TOP) / ROW) as usize;
+            let i = self.scroll + row;
+            return if row < self.visible_rows() && i < self.row_count() {
                 Hit::Row(i)
             } else {
                 Hit::Body

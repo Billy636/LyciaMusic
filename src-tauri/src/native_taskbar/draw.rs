@@ -50,6 +50,27 @@ impl Art {
     }
 }
 
+#[derive(Default)]
+struct SurfaceCache(Option<(u32, i32, u32, IDCompositionSurface)>);
+impl SurfaceCache {
+    unsafe fn get(
+        &mut self,
+        g: &Graphics,
+        width: f32,
+        height: i32,
+    ) -> Result<&IDCompositionSurface> {
+        let key = (width.to_bits(), height, g.scale.to_bits());
+        if self
+            .0
+            .as_ref()
+            .is_none_or(|(w, h, z, _)| (*w, *h, *z) != key)
+        {
+            self.0 = Some((key.0, key.1, key.2, g.surface(width, height as f32)?));
+        }
+        Ok(&self.0.as_ref().unwrap().3)
+    }
+}
+
 pub struct Renderer {
     pub previous: Option<(usize, f64)>,
     cover: Option<(u32, IDCompositionSurface)>,
@@ -60,7 +81,8 @@ pub struct Renderer {
     background_fade: IDCompositionEffectGroup,
     hide_delay: u32,
     content: Visual,
-    base: Option<(u32, i32, u32, IDCompositionSurface)>,
+    base: SurfaceCache,
+    panel: SurfaceCache,
     pub songs: HashMap<String, crate::music::LibrarySong>,
     gfx: Graphics,
 }
@@ -92,7 +114,8 @@ impl Renderer {
             cover: None,
             art: Art::load(""),
             background: None,
-            base: None,
+            base: SurfaceCache::default(),
+            panel: SurfaceCache::default(),
             songs: HashMap::new(),
         })
     }
@@ -152,8 +175,8 @@ impl Renderer {
         let s = &ui.state;
         self.gfx.scale = ui.content_scale();
         let width = ui.content_width();
-        let height = ui.height_px() as f32 / self.gfx.scale;
-        let g = &self.gfx;
+        let height = (ui.bar_height_px() + ui.panel_height_px()) as f32 / self.gfx.scale;
+        let g = &mut self.gfx;
         self.content.RemoveAllVisuals()?;
         let radius = match s.frame_shape.as_str() {
             "square" => 0.,
@@ -192,7 +215,7 @@ impl Renderer {
         }
         // Only the fill and the frame follow taskbar height. Keep the artwork,
         // controls and both lyric rows aligned on the same vertical center.
-        let root = &self.content;
+        let root = &g.group(&self.content, 0., 0.)?;
         root.SetOffsetY2(ui.content_top_px())?;
         let text = color(&s.text_color, 1.);
         let mut dim = text;
@@ -221,15 +244,7 @@ impl Renderer {
         if circle && s.cover_rotate {
             g.rotate(&cover, ui.rotation, s.clock.is_playing)?;
         }
-        let key = (width.to_bits(), ui.height(), g.scale.to_bits());
-        if self
-            .base
-            .as_ref()
-            .is_none_or(|(w, h, z, _)| (*w, *h, *z) != key)
-        {
-            self.base = Some((key.0, key.1, key.2, g.surface(width, ui.height() as f32)?));
-        }
-        let surface = &self.base.as_ref().unwrap().3;
+        let surface = self.base.get(g, width, BAR)?;
         let title = s
             .current_song
             .as_ref()
@@ -290,8 +305,6 @@ impl Renderer {
                 if width > 355. {
                     c.label(title, 46., 0., width - 234., 44., 12., text, false)?
                 }
-            } else if ui.panel.is_some() {
-                c.label(title, 46., 0., area, 44., 13., text, false)?;
             } else {
                 if show_title {
                     c.label(title, 46., 2., area, 17., 11., dim, false)?
@@ -325,19 +338,31 @@ impl Renderer {
             if controls || ui.volume {
                 c.label("×", width - 20., 1., 15., 17., 13., dim, true)?
             }
-            if let Some(panel) = ui.panel {
-                c.fill(0., 44., width, 1., 0., soft);
+            Ok(())
+        })?;
+        g.group(root, 0., 0.)?.SetContent(surface)?;
+        if let Some(panel) = ui.panel {
+            g.scale = ui.scale;
+            let width = ui.width() as f32;
+            let height = ui.panel_height as f32;
+            let root = &g.group(&self.content, 0., 0.)?;
+            root.SetOffsetY2(ui.panel_top_px() as f32)?;
+            g.clip(root, width, height, 0.)?;
+            let surface = self.panel.get(g, width, ui.panel_height)?;
+            g.paint(surface, |c| {
+                let separator = if ui.panel_above { height - 1. } else { 0. };
+                c.fill(0., separator, width, 1., 0., soft);
                 for (tab, x, w, label) in [
                     (Panel::Lyrics, 8., 52., "歌词".to_string()),
                     (Panel::Queue, 64., 86., format!("队列  {}", ui.queue.len())),
                 ] {
                     if panel == tab {
-                        c.fill(x, 53., w, 25., 12., soft)
+                        c.fill(x, 9., w, 25., 12., soft)
                     }
                     c.label(
                         &label,
                         x,
-                        53.,
+                        9.,
                         w,
                         25.,
                         12.,
@@ -345,7 +370,7 @@ impl Renderer {
                         true,
                     )?;
                 }
-                icon(c, Hit::Collapse, width - 23., 65., ui, dim)?;
+                icon(c, Hit::Collapse, width - 23., 21., ui, dim)?;
                 if ui.row_count() == 0 {
                     c.label(
                         if panel == Panel::Queue {
@@ -354,15 +379,15 @@ impl Renderer {
                             "暂无歌词"
                         },
                         0.,
-                        135.,
+                        ROW_TOP as f32,
                         width,
-                        100.,
+                        (height - ROW_TOP as f32).max(1.),
                         13.,
                         dim,
                         true,
                     )?
                 }
-                for index in ui.scroll..(ui.scroll + 6).min(ui.row_count()) {
+                for index in ui.scroll..(ui.scroll + ui.visible_rows()).min(ui.row_count()) {
                     let y = (ROW_TOP + (index - ui.scroll) as i32 * ROW) as f32;
                     if ui.hover == Some(Hit::Row(index)) {
                         c.fill(7., y, width - 14., 42., 8., soft)
@@ -460,22 +485,23 @@ impl Renderer {
                     }
                 }
                 if ui.max_scroll() > 0 {
-                    let h = 264. * 6. / ui.row_count() as f32;
+                    let track = ROW as f32 * ui.visible_rows() as f32;
+                    let h = (track * ui.visible_rows() as f32 / ui.row_count() as f32).max(8.);
                     c.fill(
                         width - 6.,
-                        88. + (264. - h) * ui.scroll as f32 / ui.max_scroll() as f32,
+                        ROW_TOP as f32 + (track - h) * ui.scroll as f32 / ui.max_scroll() as f32,
                         3.,
                         h,
                         1.5,
                         dim,
                     );
                 }
-            }
-            Ok(())
-        })?;
-        g.group(root, 0., 0.)?.SetContent(surface)?;
-        if ui.panel == Some(Panel::Lyrics) {
-            if let Some(i) = active.filter(|&i| i >= ui.scroll && i < ui.scroll + 6) {
+                Ok(())
+            })?;
+            g.group(root, 0., 0.)?.SetContent(surface)?;
+            if let Some(i) = active.filter(|&i| {
+                panel == Panel::Lyrics && i >= ui.scroll && i < ui.scroll + ui.visible_rows()
+            }) {
                 let line = &s.parsed_lyrics[ui.visible_lines[i]];
                 lyric(
                     g,
@@ -494,7 +520,7 @@ impl Renderer {
                     14.,
                 )?;
             }
-        } else if ui.panel.is_none() && !controls && !ui.volume {
+        } else if !controls && !ui.volume {
             if let Some((start, end)) = ui.gap {
                 for n in 0..3 {
                     let x = 47. + n as f32 * 11.;
@@ -631,8 +657,9 @@ unsafe fn icon(c: &Canvas, hit: Hit, x: f32, y: f32, ui: &Ui, t: Color) -> Resul
             line(6., 0., 4., 3.)
         }
         Hit::Collapse => {
-            line(-5., 2., 0., -3.);
-            line(0., -3., 5., 2.)
+            let d = if ui.panel_above { -1. } else { 1. };
+            line(-5., 2. * d, 0., -3. * d);
+            line(0., -3. * d, 5., 2. * d)
         }
         _ => {}
     }

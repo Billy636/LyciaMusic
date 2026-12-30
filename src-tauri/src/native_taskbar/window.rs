@@ -215,7 +215,7 @@ struct Drag {
     hit: Hit,
     start: POINT,
     last: POINT,
-    rect: RECT,
+    bar_origin: POINT,
     original: Placement,
     scale: f64,
     snap: Option<Snap>,
@@ -474,9 +474,7 @@ impl View<'_> {
             )
         } else {
             let bar = if let Some(bar) = Bar::current() {
-                if ui.panel.is_none() {
-                    ui.dock_height_px = Some(bar.height_px());
-                }
+                ui.dock_height_px = Some(bar.height_px());
                 bar
             } else {
                 let bottom = GetSystemMetrics(SM_CYSCREEN);
@@ -502,36 +500,47 @@ impl View<'_> {
             primary
         };
         let px = |v: i32| (v as f32 * ui.scale).round() as i32;
-        let (width, height) = (px(ui.width()), ui.height_px());
+        let width = px(ui.width());
+        let bar_height = ui.bar_height_px();
         if free.is_some() || ui.panel.is_some() {
-            let monitor = MonitorFromPoint(
+            // Measure from the collapsed bar, even when the panel is already
+            // open. A docked bar belongs to the primary taskbar even if its
+            // horizontal offset deliberately hides part of it off screen.
+            let anchor = if free.is_some() {
                 POINT {
                     x: x + width / 2,
-                    y: y + px(22),
-                },
-                MONITOR_DEFAULTTOPRIMARY,
-            );
+                    y: y + bar_height / 2,
+                }
+            } else {
+                POINT::default()
+            };
+            let monitor = MonitorFromPoint(anchor, MONITOR_DEFAULTTOPRIMARY);
             let mut info = MONITORINFO {
                 cbSize: std::mem::size_of::<MONITORINFO>() as _,
                 ..Default::default()
             };
-            if GetMonitorInfoW(monitor, &mut info).as_bool() {
-                let r = if ui.panel.is_some() {
-                    info.rcWork
-                } else {
-                    info.rcMonitor
-                };
+            let found = GetMonitorInfoW(monitor, &mut info).as_bool();
+            if free.is_some() && found {
+                let r = info.rcMonitor;
                 x = x.clamp(r.left - width + px(24), r.right - px(24));
-                y = y.clamp(r.top, (r.bottom - height).max(r.top));
+                y = y.clamp(r.top, (r.bottom - bar_height).max(r.top));
+            }
+            if ui.panel.is_some() {
+                let (top, bottom) = if found {
+                    (info.rcWork.top, info.rcWork.bottom)
+                } else {
+                    (0, GetSystemMetrics(SM_CYSCREEN))
+                };
+                ui.fit_panel(y - top, bottom - y - bar_height);
             }
         }
         SetWindowPos(
             self.hwnd,
             Some(if top { HWND_TOPMOST } else { HWND_NOTOPMOST }),
             x,
-            y,
+            y - ui.bar_top_px(),
             width,
-            height,
+            bar_height + ui.panel_height_px(),
             SWP_NOACTIVATE
                 | SWP_SHOWWINDOW
                 | if self.drag.as_ref().is_some_and(|d| d.moved) {
@@ -613,6 +622,10 @@ impl View<'_> {
                 } else {
                     None
                 });
+                // The toggle remains under the pointer on both transitions.
+                if hit == Hit::Panel {
+                    self.set_hover(Some(hit));
+                }
                 self.layout()?;
             }
             Hit::Tab(tab) => self.panel(Some(tab)),
@@ -697,16 +710,16 @@ impl View<'_> {
                 0
             };
             if let Some(pos) = &mut p.position {
-                pos.x = d.rect.left as f64 / d.scale + shift as f64;
-                pos.y = d.rect.top as f64 / d.scale;
+                pos.x = d.bar_origin.x as f64 / d.scale + shift as f64;
+                pos.y = d.bar_origin.y as f64 / d.scale;
                 pos.scale_factor = Some(d.scale);
             } else {
                 p.offset = d.original.offset + shift;
             }
         } else {
             // Keep the grab point stable when crossing between different DPIs.
-            let grab_x = (d.start.x - d.rect.left) as f64 / d.scale;
-            let grab_y = ((d.start.y - d.rect.top) as f64 / d.scale).clamp(0., BAR as f64);
+            let grab_x = (d.start.x - d.bar_origin.x) as f64 / d.scale;
+            let grab_y = ((d.start.y - d.bar_origin.y) as f64 / d.scale).clamp(0., BAR as f64);
             let left = pt.x - (grab_x * scale).round() as i32;
             p.position = Some(Position {
                 x: left as f64 / scale,
@@ -752,12 +765,10 @@ impl View<'_> {
         let mut rect = RECT::default();
         GetWindowRect(self.hwnd, &mut rect)?;
         let scale = self.ui.scale as f64;
-        let content_scale = self.ui.content_scale();
-        let x = ((pt.x - rect.left) as f32 / content_scale).floor() as i32;
-        let y =
-            (((pt.y - rect.top) as f32 - self.ui.content_top_px()) / content_scale).floor() as i32;
+        let (x, y) = (pt.x - rect.left, pt.y - rect.top);
         let hit = self.ui.hit(x, y);
-        let slider = ((x - 78) as f32 * 100. / (self.ui.content_width() - 135.)).round() as i32;
+        let bar_x = x as f32 / self.ui.content_scale();
+        let slider = ((bar_x - 78.) * 100. / (self.ui.content_width() - 135.)).round() as i32;
         match msg {
             WM_LBUTTONDOWN => {
                 let entered = self.track_pointer();
@@ -772,7 +783,10 @@ impl View<'_> {
                     hit,
                     start: pt,
                     last: pt,
-                    rect,
+                    bar_origin: POINT {
+                        x: rect.left,
+                        y: rect.top + self.ui.bar_top_px(),
+                    },
                     original: self.ui.state.place.clone(),
                     scale,
                     snap: None,
@@ -817,10 +831,10 @@ impl View<'_> {
             }
             WM_MOUSEWHEEL => {
                 let dir = ((wp.0 >> 16) as i16).signum() as i32;
-                if self.ui.volume && y < BAR {
+                if self.ui.volume && !self.ui.in_panel(y) {
                     return Ok(self.volume(self.ui.state.clock.volume + dir));
                 }
-                if self.ui.panel.is_some() && y >= BAR {
+                if self.ui.in_panel(y) {
                     self.ui.scroll = (self.ui.scroll as i32 - dir * 2)
                         .clamp(0, self.ui.max_scroll() as _)
                         as usize;
@@ -844,7 +858,7 @@ impl View<'_> {
             }
             return self.drag_to(pt);
         }
-        if y >= BAR {
+        if self.ui.in_panel(y) {
             self.ui.volume = false;
         }
         let entered = self.track_pointer();

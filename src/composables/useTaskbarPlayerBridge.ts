@@ -19,7 +19,7 @@ import {
   clampTaskbarLeftOffset,
   resolveTaskbarHorizontalPosition,
   resolveTaskbarPositionScaleFactor,
-  resolveExpandedWindowTop,
+  resolveTaskbarPanelLayout,
   type TaskbarHorizontalPosition,
   type TaskbarWorkAreaBounds,
 } from '../features/taskbarPlayer/position';
@@ -38,7 +38,6 @@ import {
   normalizeTaskbarLeftOffset,
   normalizeTaskbarFreePosition,
   TASKBAR_PLAYER_WINDOW_HEIGHT,
-  TASKBAR_PLAYER_PANEL_HEIGHT,
   TASKBAR_PLAYER_PANEL_EVENT,
   TASKBAR_PLAYER_PANEL_REQUEST_EVENT,
   TASKBAR_PLAYER_QUEUE_EVENT,
@@ -86,9 +85,7 @@ let configuredLeftOffset: number | null = null;
 let configuredFreePosition: TaskbarFreePosition | null = null;
 let isTaskbarDocked = true;
 let isQueuePanelOpen = false;
-// 展开态下用户亲手拖拽放下的位置：原样保留，即使已越出工作区。
-// 只在「开合面板」这个动作上清空，因此展开瞬间的自适应边界定位完全不受影响。
-let freePlacementFromUserDrag = false;
+let barOffsetY = 0;
 let isAlwaysOnTopSetting = true;
 let currentPositionBounds: TaskbarHorizontalPosition | null = null;
 let persistTaskbarLeftOffset: ((offset: number) => void) | null = null;
@@ -96,63 +93,59 @@ let persistTaskbarFreePosition: ((position: TaskbarFreePosition | null) => void)
 
 interface TaskbarWindowPosition extends TaskbarHorizontalPosition {
   scaleFactor: number;
+  workArea: TaskbarWorkAreaBounds | null;
 }
 
-const panelOffset = () => (isQueuePanelOpen ? TASKBAR_PLAYER_PANEL_HEIGHT : 0);
-
-// 主屏工作区（不含任务栏）的纵向边界，用于边界感知的展开定位。
-// 换算到逻辑像素以与窗口 setPosition/setSize 的口径一致。
-async function getPrimaryWorkAreaBounds(): Promise<TaskbarWorkAreaBounds | null> {
-  let primary = await primaryMonitor().catch(() => null);
-  if (!primary) {
-    const monitors = await availableMonitors().catch(() => []);
-    primary = monitors.find(monitor => monitor.position.x === 0 && monitor.position.y === 0)
-      ?? monitors[0] ?? null;
-  }
-  if (!primary) return null;
-  const scaleFactor = Number.isFinite(primary.scaleFactor) && primary.scaleFactor > 0
-    ? primary.scaleFactor : 1;
-  const position = primary.workArea.position.toLogical(scaleFactor);
-  const size = primary.workArea.size.toLogical(scaleFactor);
-  return { top: position.y, bottom: position.y + size.height };
-}
-
-// 先定位，随后调整尺寸约束和窗口大小。
 async function applyTaskbarBounds(
   targetWindow: WebviewWindow,
   x: number,
-  y: number,
+  anchorY: number,
   width: number,
-  height: number,
+  barHeight: number,
   scaleFactor: number,
+  workArea: TaskbarWorkAreaBounds | null,
 ) {
   if (!Number.isFinite(scaleFactor) || scaleFactor <= 0) return;
+  // 先将锚点与条高对齐到物理像素，非整数缩放下开合前后也落在同一行。
+  const anchorPx = Math.round(anchorY * scaleFactor);
+  barHeight = Math.round(barHeight * scaleFactor) / scaleFactor;
+  const panel = isQueuePanelOpen
+    ? resolveTaskbarPanelLayout(anchorPx / scaleFactor, barHeight, workArea, scaleFactor)
+    : null;
+  if (panel) {
+    // 先同步布局，窗口变高时 WebView 直接在正确的一侧为面板留出空间。
+    await emitTo<TaskbarPlayerPanelPayload>(TASKBAR_PLAYER_WINDOW_LABEL, TASKBAR_PLAYER_PANEL_EVENT, {
+      open: true, above: panel.above, barHeight,
+    }).catch(error => console.warn('Failed to sync taskbar panel layout:', error));
+  }
+  barOffsetY = panel?.above ? panel.height : 0;
+  const yPx = anchorPx - Math.round(barOffsetY * scaleFactor);
+  const height = barHeight + (panel?.height ?? 0);
   const size = new LogicalSize(width, height);
   try {
-    // 先移动再改尺寸：两者是独立的 IPC，先定位能让播控条始终停留在可视区域。
-    await targetWindow.setPosition(new PhysicalPosition(
-      Math.round(x * scaleFactor),
-      Math.round(y * scaleFactor),
-    ));
-    const scale = await targetWindow.scaleFactor();
-    const current = (await targetWindow.innerSize()).toLogical(scale);
-    if (Math.round(current.width * scale) === Math.round(width * scaleFactor)
-      && Math.round(current.height * scale) === Math.round(height * scaleFactor)) return;
-    if (height >= current.height) {
-      // 展开：先放宽上限，再抬升下限，最后同步尺寸。
-      await targetWindow.setMaxSize(size);
-      await targetWindow.setMinSize(size);
-    } else {
-      await targetWindow.setMinSize(size);
-      await targetWindow.setMaxSize(size);
-    }
-    await targetWindow.setSize(size);
+    const [scale, current] = await Promise.all([targetWindow.scaleFactor(), targetWindow.innerSize()]);
+    const position = new PhysicalPosition(Math.round(x * scaleFactor), yPx);
+    const widthPx = Math.round(width * scaleFactor);
+    const heightPx = Math.round(height * scaleFactor);
+    const resized = current.width !== widthPx || current.height !== heightPx;
+    // 跨屏先切换 DPI。同屏先放开尺寸限制，再同时发出移动与缩放，避免小条先跳到面板顶端。
+    if (scale !== scaleFactor || !resized) await targetWindow.setPosition(position);
+    if (!resized) return;
+    const growing = heightPx > current.height || (heightPx === current.height && widthPx >= current.width);
+    if (growing) await targetWindow.setMaxSize(size);
+    else await targetWindow.setMinSize(size);
+    await Promise.all([
+      scale === scaleFactor ? targetWindow.setPosition(position) : undefined,
+      targetWindow.setSize(size),
+    ]);
+    if (growing) await targetWindow.setMinSize(size);
+    else await targetWindow.setMaxSize(size);
   } catch (err) {
     console.warn('Failed to apply taskbar player bounds:', err);
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem('lycia_taskbar_bounds_error', JSON.stringify({
-          error: String(err), x, y, width, height, scaleFactor, at: Date.now(),
+          error: String(err), x, y: yPx / scaleFactor, width, height, scaleFactor, at: Date.now(),
         }));
       }
     } catch {
@@ -199,8 +192,12 @@ async function getTaskbarPositionBounds(): Promise<TaskbarWindowPosition | null>
   if (!geometry) return null;
 
   const scaleFactor = resolveTaskbarPositionScaleFactor(geometry, primary?.scaleFactor);
+  const workArea = primary ? {
+    top: primary.workArea.position.y / scaleFactor,
+    bottom: (primary.workArea.position.y + primary.workArea.size.height) / scaleFactor,
+  } : null;
   const horizontal = resolveTaskbarHorizontalPosition(geometry, configuredWindowWidth, scaleFactor);
-  if (horizontal) return { ...horizontal, scaleFactor };
+  if (horizontal) return { ...horizontal, scaleFactor, workArea };
 
   // Keep the established work-area fallback for a vertical taskbar. Invalid
   // native geometry is retried later instead of being used to migrate a position.
@@ -208,17 +205,18 @@ async function getTaskbarPositionBounds(): Promise<TaskbarWindowPosition | null>
   if (![rect.left, rect.top, rect.right, rect.bottom].every(Number.isFinite)
     || rect.right <= rect.left || rect.bottom <= rect.top || !primary) return null;
 
-  const workArea = primary.workArea.position.toLogical(scaleFactor);
+  const workOrigin = primary.workArea.position.toLogical(scaleFactor);
   const workAreaSize = primary.workArea.size.toLogical(scaleFactor);
-  const minX = Math.ceil(workArea.x);
-  const maxX = Math.max(minX, Math.floor(workArea.x + workAreaSize.width - configuredWindowWidth));
+  const minX = Math.ceil(workOrigin.x);
+  const maxX = Math.max(minX, Math.floor(workOrigin.x + workAreaSize.width - configuredWindowWidth));
   return {
     minX,
     maxX,
     baseX: minX,
-    y: Math.round(workArea.y + workAreaSize.height - TASKBAR_PLAYER_WINDOW_HEIGHT - 8),
+    y: Math.round(workOrigin.y + workAreaSize.height - TASKBAR_PLAYER_WINDOW_HEIGHT - 8),
     height: TASKBAR_PLAYER_WINDOW_HEIGHT,
     scaleFactor,
+    workArea,
   };
 }
 
@@ -235,20 +233,22 @@ async function applyFreePosition(targetWindow: WebviewWindow, position: TaskbarF
   const monitor = active ?? monitors.find(m => m.position.x === 0 && m.position.y === 0) ?? monitors[0];
   const scale = monitor?.scaleFactor ?? savedScale;
   const area = monitor?.workArea;
-  const height = TASKBAR_PLAYER_WINDOW_HEIGHT + panelOffset();
   let x = position.x * savedScale / scale;
   let y = position.y * savedScale / scale;
-  if (area) {
-    const left = area.position.x / scale;
-    const top = area.position.y / scale;
-    const right = left + area.size.width / scale;
-    const bottom = top + area.size.height / scale;
-    if (!active || (isQueuePanelOpen && !freePlacementFromUserDrag)) {
-      x = Math.max(left, Math.min(x, right - configuredWindowWidth));
-      y = resolveExpandedWindowTop(y, height, { top, bottom });
+  let workArea: TaskbarWorkAreaBounds | null = null;
+  if (monitor && area) {
+    workArea = { top: area.position.y / scale, bottom: (area.position.y + area.size.height) / scale };
+    // 自由拖动允许放在任务栏上，只有播控条本身需要留在屏幕内。
+    if (active) {
+      const top = monitor.position.y / scale;
+      y = Math.max(top, Math.min(y, top + monitor.size.height / scale - TASKBAR_PLAYER_WINDOW_HEIGHT));
+    } else {
+      const left = area.position.x / scale;
+      x = Math.max(left, Math.min(x, left + area.size.width / scale - configuredWindowWidth));
+      y = Math.max(workArea.top, Math.min(y, workArea.bottom - TASKBAR_PLAYER_WINDOW_HEIGHT));
     }
   }
-  await applyTaskbarBounds(targetWindow, x, y, configuredWindowWidth, height, scale);
+  await applyTaskbarBounds(targetWindow, x, y, configuredWindowWidth, TASKBAR_PLAYER_WINDOW_HEIGHT, scale, workArea);
 }
 
 async function seedFreePositionFromCurrentWindow(targetWindow: WebviewWindow): Promise<TaskbarFreePosition | null> {
@@ -258,12 +258,11 @@ async function seedFreePositionFromCurrentWindow(targetWindow: WebviewWindow): P
       targetWindow.scaleFactor(),
     ]);
     if (!Number.isFinite(scaleFactor) || scaleFactor <= 0) return null;
-    // 播控条位于窗口顶部，窗口左上角即播控条锚点；面板在其下方展开。
-    // 统一以播控条位置作为自由坐标锚点，展开/收起切换时播控条才不会漂移。
+    // 始终保存播控条的左上角，向上展开时要加回面板占用的高度。
     const position = {
       scaleFactor,
       x: Math.round(physical.x / scaleFactor),
-      y: Math.round(physical.y / scaleFactor),
+      y: Math.round(physical.y / scaleFactor + barOffsetY),
     };
     configuredFreePosition = position;
     persistTaskbarFreePosition?.(position);
@@ -340,19 +339,14 @@ async function updatePosition(existing?: WebviewWindow) {
       );
       // The geometry was converted with the taskbar monitor's scale. Passing a
       // physical position prevents Tao from applying the window's previous DPI.
-      const height = isQueuePanelOpen ? TASKBAR_PLAYER_WINDOW_HEIGHT + TASKBAR_PLAYER_PANEL_HEIGHT : position.height;
-      // 边界感知：底栏停靠位置作为播控条锚点，向下展开面板；仅在底部越过
-      // 工作区下界时整体上移，保证铃动窗在底栏区域展开也完整呈现。
-      const workArea = panelOffset() > 0
-        ? await getPrimaryWorkAreaBounds() : null;
-      const top = resolveExpandedWindowTop(position.y, height, workArea);
       await applyTaskbarBounds(
         targetWindow,
         position.minX + offset,
-        top,
+        position.y,
         configuredWindowWidth,
-        height,
+        position.height,
         position.scaleFactor,
+        position.workArea,
       );
 
     } while (pendingPositionUpdate);
@@ -683,6 +677,7 @@ export function useTaskbarPlayerBridge() {
       return;
     }
     isQueuePanelOpen = false;
+    barOffsetY = 0;
     cancelPlaybackSync();
     updateSequence++;
     dragEventSequence++;
@@ -821,19 +816,19 @@ export function useTaskbarPlayerBridge() {
   const setQueuePanelOpen = async (open: boolean) => {
     const changed = isQueuePanelOpen !== open;
     isQueuePanelOpen = open;
-    // 开合面板是「自适应边界定位」的入口：清掉手动拖拽标记，让展开重新贴合工作区。
-    if (changed) freePlacementFromUserDrag = false;
     const targetWindow = await getTaskbarPlayerWindow();
     if (changed && targetWindow) {
-      // 高度与位移一次下发，播控条位置保持不变。
-      await stabilizeTaskbarWindowGeometry(targetWindow);
+      await updatePosition(targetWindow);
+      if (isAlwaysOnTopSetting) await refreshTaskbarWindowTopmost();
     }
-    await emitTo<TaskbarPlayerPanelPayload>(
-      TASKBAR_PLAYER_WINDOW_LABEL,
-      TASKBAR_PLAYER_PANEL_EVENT,
-      { open },
-    ).catch(error => console.warn('Failed to sync taskbar panel state:', error));
-    if (open) await emitQueueToTaskbarPlayer();
+    if (open !== isQueuePanelOpen) return;
+    if (open) {
+      await emitQueueToTaskbarPlayer();
+    } else {
+      await emitTo<TaskbarPlayerPanelPayload>(
+        TASKBAR_PLAYER_WINDOW_LABEL, TASKBAR_PLAYER_PANEL_EVENT, { open: false },
+      ).catch(error => console.warn('Failed to sync taskbar panel state:', error));
+    }
   };
 
   const handleAction = async (action: TaskbarPlayerAction) => {
@@ -961,8 +956,6 @@ export function useTaskbarPlayerBridge() {
           if (sequence !== dragEventSequence) return;
           if (freePosition) {
             configuredFreePosition = freePosition;
-            // 用户亲手放下的位置不再被工作区边界拉回，收起/展开才重新做自适应。
-            freePlacementFromUserDrag = true;
             patchSettings({ taskbarFreePosition: freePosition, taskbarPositionLocked: false });
           }
         } else if (event.payload.leftOffset !== undefined) {

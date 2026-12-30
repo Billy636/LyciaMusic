@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { emitTo, listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
-  ChevronUp, Expand, ListMusic, Music, Volume2, VolumeX, X,
+  ChevronDown, ChevronUp, Expand, ListMusic, Music, Volume2, VolumeX, X,
 } from 'lucide-vue-next';
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch, watchEffect } from 'vue';
 
@@ -88,7 +88,10 @@ const frameShape = ref<TaskbarFrameShape>('rounded');
 // 物理尺寸 ÷ 缩放系数换算回 CSS 尺寸，可保证渲染宽度与窗口物理宽度一致。
 const viewportSize = ref({ width: window.innerWidth, height: window.innerHeight });
 const queueOpen = ref(false);
-const barHeight = computed(() => queueOpen.value ? TASKBAR_PLAYER_WINDOW_HEIGHT : viewportSize.value.height);
+const panelAbove = ref(false);
+const expandedBarHeight = ref(TASKBAR_PLAYER_WINDOW_HEIGHT);
+const barHeight = computed(() => queueOpen.value ? expandedBarHeight.value : viewportSize.value.height);
+const panelHeight = computed(() => Math.max(0, viewportSize.value.height - expandedBarHeight.value));
 const frameRadiusPx = computed(() => resolveFrameRadius(frameShape.value as FrameShape, barHeight.value));
 const frameRadius = computed(() => `${frameRadiusPx.value}px`);
 const syncViewportSize = async () => {
@@ -152,6 +155,7 @@ const shellStyle = computed(() => ({
   '--card-rgb': hexToRgbTriplet(backgroundColor.value),
   '--card-alpha': String(backgroundOpacity.value / 100),
   '--card-radius': frameRadius.value,
+  '--bar-height': `${expandedBarHeight.value}px`,
   '--shell-mask': shellMask.value ? `url("${shellMask.value}")` : 'none',
 }));
 const backgroundStyle = computed(() => ({
@@ -187,7 +191,6 @@ const backgroundColor = ref('#1b1b20');
 const panelTab = ref<'lyrics' | 'queue'>('lyrics');
 const queuePaths = shallowRef<string[]>([]);
 const queueScrollTop = ref(0);
-const queueViewportRef = ref<HTMLElement | null>(null);
 const lyricScrollRef = ref<HTMLElement | null>(null);
 const lyricAutoFollow = ref(true);
 const QUEUE_ROW_HEIGHT = 44;
@@ -293,12 +296,12 @@ const finishDrag = async (finalPhysicalPosition?: DragResult) => {
       } else {
         const scaleFactor = await appWindow.scaleFactor();
         if (Number.isFinite(scaleFactor) && scaleFactor > 0) {
-          // 播控条位于窗口顶部，窗口左上角即播控条锚点；面板在其下方展开。
-          // 展开态下窗口顶边虽经过边界感知平移，但拖到哪就记哪，收起时回到该锚点。
+          // 拖动传回整窗左上角，持久化的是播控条左上角。
+          const offset = queueOpen.value && panelAbove.value ? panelHeight.value : 0;
           position = {
             scaleFactor,
             x: Math.round(finalPhysicalPosition.x / scaleFactor),
-            y: Math.round(finalPhysicalPosition.y / scaleFactor),
+            y: Math.round(finalPhysicalPosition.y / scaleFactor + offset),
           };
         }
       }
@@ -322,7 +325,7 @@ const finishDrag = async (finalPhysicalPosition?: DragResult) => {
 
 const startDrag = async (event: PointerEvent) => {
   if (event.button !== 0 || !event.isPrimary || isDragging.value || isFinishingDrag) return;
-  // 面板在播控条下方，指针相对条内的坐标就是窗口内的纵向偏移。
+  // 原生拖动始终需要指针相对整窗的偏移。
   const grabOffsetX = event.clientX;
   const grabOffsetY = event.clientY;
   const session = ++dragSession;
@@ -479,6 +482,7 @@ const closeQueuePanel = () => {
 const openQueuePanel = (tab: 'lyrics' | 'queue') => {
   panelTab.value = tab;
   if (queueOpen.value) return;
+  expandedBarHeight.value = viewportSize.value.height;
   queueOpen.value = true;
   void emitTo<TaskbarPlayerAction>('main', TASKBAR_PLAYER_ACTION_EVENT, {
     type: 'set-queue-panel', open: true,
@@ -491,9 +495,9 @@ const toggleQueuePanel = () => {
   closeQueuePanel();
 };
 
+const queueViewportHeight = computed(() => Math.max(0, (panelHeight.value || TASKBAR_PLAYER_PANEL_HEIGHT) - 40));
 const displayQueue = computed(() => {
-  const viewportHeight = queueViewportRef.value?.clientHeight
-    || (TASKBAR_PLAYER_PANEL_HEIGHT - 40);
+  const viewportHeight = queueViewportHeight.value;
   const start = Math.floor(queueScrollTop.value / QUEUE_ROW_HEIGHT);
   const visibleCount = Math.ceil(viewportHeight / QUEUE_ROW_HEIGHT);
   const renderStart = Math.max(0, start - QUEUE_OVERSCAN);
@@ -517,8 +521,7 @@ const displayQueue = computed(() => {
 });
 
 const refreshQueueWindow = () => {
-  const viewportHeight = queueViewportRef.value?.clientHeight
-    || (TASKBAR_PLAYER_PANEL_HEIGHT - 40);
+  const viewportHeight = queueViewportHeight.value;
   const start = Math.floor(queueScrollTop.value / QUEUE_ROW_HEIGHT);
   const visibleCount = Math.ceil(viewportHeight / QUEUE_ROW_HEIGHT);
   void ensureQueueWindow({
@@ -662,7 +665,7 @@ const seekToLyric = (time: number) => {
 };
 
 
-watch([queueOpen, panelTab], () => {
+watch([queueOpen, panelTab, panelHeight], () => {
   if (!queueOpen.value) return;
   if (panelTab.value === 'lyrics') {
     lyricAutoFollow.value = true;
@@ -783,9 +786,13 @@ onMounted(async () => {
   });
 
 
-  // 3.1 面板开合确认（主窗口会同步窗口高度）与队列数据
-  unlistenPanel = await listen<TaskbarPlayerPanelPayload>(TASKBAR_PLAYER_PANEL_EVENT, (event) => {
-    if (!event.payload.open) queueOpen.value = false;
+  // 收起过渡期间保留原方向，避免仍在退出的面板与播控条交换位置。
+  unlistenPanel = await listen<TaskbarPlayerPanelPayload>(TASKBAR_PLAYER_PANEL_EVENT, ({ payload }) => {
+    if (!payload.open) queueOpen.value = false;
+    else if (queueOpen.value) {
+      panelAbove.value = payload.above === true;
+      expandedBarHeight.value = payload.barHeight ?? expandedBarHeight.value;
+    }
   });
   unlistenQueue = await listen<TaskbarPlayerQueuePayload>(TASKBAR_PLAYER_QUEUE_EVENT, (event) => {
     queuePaths.value = event.payload.paths;
@@ -828,6 +835,7 @@ onUnmounted(() => {
     class="taskbar-shell"
     :class="{
       'is-expanded': queueOpen,
+      'panel-above': panelAbove,
       'is-color': backgroundMode === 'color',
       'is-live': backgroundMode === 'live',
     }"
@@ -841,7 +849,7 @@ onUnmounted(() => {
       class="taskbar-player group"
       :class="{
         'is-dragging': isDragging,
-        'controls-hovered': controlsHovered,
+        'controls-hovered': controlsHovered || queueOpen,
         'has-translation': hasTranslation,
         'has-volume': showVolume,
         'is-live-bg': backgroundMode === 'live',
@@ -1068,7 +1076,6 @@ onUnmounted(() => {
       <section
         v-if="queueOpen"
         class="taskbar-panel"
-        :style="{ height: `${TASKBAR_PLAYER_PANEL_HEIGHT}px` }"
         @pointerdown="onBarExpandDrag"
       >
         <header class="taskbar-panel-head">
@@ -1092,7 +1099,7 @@ onUnmounted(() => {
           </div>
           <div class="taskbar-panel-actions">
             <button type="button" class="taskbar-panel-action" title="收起面板" @click.stop="closeQueuePanel">
-              <ChevronUp :size="15" :stroke-width="2.4" />
+              <component :is="panelAbove ? ChevronDown : ChevronUp" :size="15" :stroke-width="2.4" />
             </button>
           </div>
         </header>
@@ -1137,7 +1144,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div v-else ref="queueViewportRef" class="taskbar-panel-queue" @scroll="handleQueueScroll">
+          <div v-else class="taskbar-panel-queue" @scroll="handleQueueScroll">
             <div v-if="!queuePaths.length" class="taskbar-panel-empty">队列为空</div>
             <div :style="{ height: `${displayQueue.paddingTop}px` }"></div>
             <button
@@ -1228,9 +1235,11 @@ onUnmounted(() => {
 }
 .taskbar-shell.is-color > .taskbar-background { background: rgb(var(--card-rgb, 27 27 32)); }
 .taskbar-shell > * { position: relative; z-index: 1; }
+.taskbar-shell.panel-above { flex-direction: column-reverse; }
 .taskbar-panel {
   position: relative;
   z-index: 1;
+  height: max(0px, 100% - var(--bar-height));
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -1239,7 +1248,10 @@ onUnmounted(() => {
   color: rgb(var(--taskbar-text-rgb, 255 255 255) / 88%);
 }
 .taskbar-shell.is-expanded .taskbar-player {
-  border-bottom: 1px solid rgb(255 255 255 / 7%);
+  box-shadow: inset 0 -1px rgb(255 255 255 / 7%);
+}
+.taskbar-shell.is-expanded.panel-above .taskbar-player {
+  box-shadow: inset 0 1px rgb(255 255 255 / 7%);
 }
 .taskbar-panel-head {
   display: flex;
@@ -1419,6 +1431,8 @@ onUnmounted(() => {
 .taskbar-panel-leave-active { transition: opacity 200ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
 .taskbar-panel-enter-from,
 .taskbar-panel-leave-to { opacity: 0; transform: translateY(-10px); }
+.panel-above .taskbar-panel-enter-from,
+.panel-above .taskbar-panel-leave-to { transform: translateY(10px); }
 .taskbar-player {
   width: 100%;
   flex: 1;
@@ -1721,7 +1735,8 @@ onUnmounted(() => {
 }
 @media (min-width: 360px) {
   .taskbar-player.controls-hovered .taskbar-content { padding-right: 190px; }
-  .taskbar-player.controls-hovered .taskbar-song-info { opacity: 1; }
+  .taskbar-player.controls-hovered .taskbar-song-info,
+  .taskbar-player.controls-hovered .taskbar-expanded-title { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .taskbar-player, .taskbar-drag-grip, .taskbar-cover-overlay,

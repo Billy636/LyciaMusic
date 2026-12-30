@@ -134,7 +134,7 @@ export function normalizeTaskbarWidth(value: unknown, maxWidth = TASKBAR_PLAYER_
     : TASKBAR_PLAYER_WINDOW_WIDTH;
 }
 export const TASKBAR_PLAYER_WINDOW_HEIGHT = 44;
-/** 展开式播放队列面板的高度（逻辑像素），窗口向上生长以保持播控条位置不变。 */
+/** 歌词及队列面板的最大高度（逻辑像素）。 */
 export const TASKBAR_PLAYER_PANEL_HEIGHT = 320;
 export const TASKBAR_PLAYER_WINDOW_MAX_HEIGHT = TASKBAR_PLAYER_WINDOW_HEIGHT + TASKBAR_PLAYER_PANEL_HEIGHT;
 
@@ -209,6 +209,8 @@ export interface TaskbarPlayerQueuePayload {
 
 export interface TaskbarPlayerPanelPayload {
   open: boolean;
+  above?: boolean;
+  barHeight?: number;
 }
 
 export interface TaskbarPlayerDragPayload {
