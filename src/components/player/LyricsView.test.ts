@@ -60,7 +60,7 @@ describe('LyricsView official AMLL integration', () => {
     expect(source).toContain(':layout-version="lyricsLayoutVersion"');
   });
 
-  it('targets actual AMLL 0.6 classes and preserves native duet alignment', () => {
+  it('targets installed AMLL classes and preserves native duet alignment', () => {
     expect(officialStyles).toMatch(/\.[\w-]+_lyricLineWrapper\s*\{/);
     expect(officialStyles).toMatch(/\.[\w-]+_lyricDuetLine\s*\{/);
     expect(source).toContain('[class*="_lyricLineWrapper"]');

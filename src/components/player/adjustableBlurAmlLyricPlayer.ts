@@ -4,7 +4,7 @@ import { clampLyricsBlurStrength, DEFAULT_LYRICS_BLUR_STRENGTH } from '../../com
 
 const BLUR_CLASS = 'amll-adjustable-blur';
 const BLUR_FILTER_PROPERTY = '--amll-adjusted-blur-filter';
-// Core 0.6.0 caps each group/footer's rendered radius at 5 px. Scale that
+// AMLL caps each group/footer's rendered radius at 5 px. Scale that
 // rendered value so strength 1 retains the original distance-based effect.
 const CORE_MAX_BLUR_PX = 5;
 

@@ -219,13 +219,12 @@ async function handleLightLineClick(line: LyricLine) {
   font-family: var(--lyrics-font-family, system-ui, sans-serif);
 }
 
-/* AMLL 0.6 keeps translation as the second child and romanization as the third;
-   the two share a class, so target the translation slot independently. */
-.amll-host :deep(.amll-lyric-player [class*="_lyricSubLine"]:nth-child(2)) {
+/* Scale the translation independently of the romanization. */
+.amll-host :deep(.amll-lyric-player [data-amll-role="translation"]) {
   font-size: calc(max(0.5em, 10px) * var(--lyrics-translation-font-scale, 1));
 }
 
-/* AMLL 0.6 skin: retain its layout/duet structure and only change appearance. */
+/* Preserve AMLL's native layout and duet alignment. */
 .amll-host :deep(.amll-lyric-player [class*="_lyricLineWrapper"]) {
   padding-top: calc(0.4em * var(--lyrics-line-gap, 1));
   padding-bottom: calc(0.4em * var(--lyrics-line-gap, 1));

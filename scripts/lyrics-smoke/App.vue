@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { dependencies } from '../../package.json';
 import LyricsView from '../../src/components/player/LyricsView.vue';
 import LyricsAppearancePanel from '../../src/components/player/LyricsAppearancePanel.vue';
 import { readLyricsAppearanceDraft } from '../../src/components/player/useLyricsAppearanceDraft';
@@ -68,7 +69,7 @@ onUnmounted(() => {
 <template>
   <main class="smoke-page">
     <header>
-      <strong>AMLL 0.6 · 歌词回归预览</strong>
+      <strong>AMLL {{ dependencies['@applemusic-like-lyrics/core'] }} · 歌词回归预览</strong>
       <select v-model="fixture" aria-label="歌词格式" @change="reload"><option value="ttml">TTML 对唱</option><option value="lrc">LRC 翻译</option><option value="eslrc">逐字 ESLRC</option><option value="multilingual">三行/两行混合 LRC</option></select>
       <button @click="playback.isPlaying = !playback.isPlaying">{{ playback.isPlaying ? '暂停' : '播放' }}</button>
       <button @mousedown.stop @click.stop="showLyricsPlayerSettingsPanel = !showLyricsPlayerSettingsPanel">歌词设置</button>
