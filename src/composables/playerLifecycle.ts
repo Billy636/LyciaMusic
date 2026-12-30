@@ -8,6 +8,7 @@ import type { LibraryScanProgress, Song } from '../types';
 import {
   playerStorage,
   playerStorageKeys,
+  type PlayerStateField,
   type AlbumSortMode,
   type AlbumDetailSortMode,
   type ArtistSortMode,
@@ -60,7 +61,7 @@ interface CreatePlayerLifecycleDeps {
   handlePlaybackError: (payload: PlaybackErrorPayload) => void;
   handlePlaybackFinished: (payload: PlaybackFinishedPayload) => void;
   handlePlaybackStarted?: (payload: PlaybackStartedPayload) => void;
-  schedulePersistedState: () => void;
+  schedulePersistedState: (field: PlayerStateField) => void;
   flushPersistedState: () => void;
   restorePathBackedState: () => Promise<void>;
   restoreRecentHistory: () => Promise<void>;
@@ -239,9 +240,7 @@ export const createPlayerLifecycle = ({
     volume,
   } = storeToRefs(playbackStore);
   const { dominantColors } = storeToRefs(uiStore);
-  const scheduleStatePersistence = () => {
-    schedulePersistedState();
-  };
+  const scheduleStatePersistence = (field: PlayerStateField) => () => schedulePersistedState(field);
   const syncLoudnessSettings = async () => {
     const volumeBalance = settings.value.audio.volumeBalance;
     const song = currentSong.value;
@@ -381,28 +380,25 @@ export const createPlayerLifecycle = ({
       playerStorage.writeNumber(playerStorageKeys.playMode, value);
     });
 
-    watch(sourceSongPaths, scheduleStatePersistence);
-    watch(playQueuePaths, scheduleStatePersistence);
-    watch(watchedFolders, scheduleStatePersistence);
-    watch(favoritePaths, scheduleStatePersistence, { deep: true });
-    watch(playlists, scheduleStatePersistence, { deep: true });
-    watch(settings, scheduleStatePersistence, { deep: true });
-    watch(
-      () => settings.value.audio.volumeBalance,
-      () => {
-        void syncLoudnessSettings();
-      },
-      { deep: true }
-    );
-    watch(
-      () => settings.value.audio.equalizer,
-      () => {
-        void syncEqualizerSettings();
-      },
-      { deep: true }
-    );
-    watch(folderCustomOrder, scheduleStatePersistence, { deep: true });
-    watch(localCustomOrder, scheduleStatePersistence, { deep: true });
+    watch(sourceSongPaths, scheduleStatePersistence('sourceSongPaths'));
+    watch(playQueuePaths, scheduleStatePersistence('playQueuePaths'));
+    watch(watchedFolders, scheduleStatePersistence('watchedFolders'));
+    watch(favoritePaths, scheduleStatePersistence('favoritePaths'), { deep: true });
+    watch(playlists, scheduleStatePersistence('playlists'), { deep: true });
+    watch(settings, scheduleStatePersistence('settings'), { deep: true });
+    // Compare actual DSP parameters, not the parent settings object's identity.
+    watch([
+      () => settings.value.audio.volumeBalance.enabled,
+      () => settings.value.audio.volumeBalance.gainOffsetDb,
+      () => settings.value.audio.volumeBalance.preventClipping,
+    ], () => { void syncLoudnessSettings(); });
+    watch([
+      () => settings.value.audio.equalizer.enabled,
+      () => settings.value.audio.equalizer.preamp,
+      () => settings.value.audio.equalizer.gains.join(','),
+    ], () => { void syncEqualizerSettings(); });
+    watch(folderCustomOrder, scheduleStatePersistence('folderCustomOrder'), { deep: true });
+    watch(localCustomOrder, scheduleStatePersistence('localCustomOrder'), { deep: true });
 
     watch(artistSortMode, value => {
       playerStorage.setString(playerStorageKeys.artistSortMode, value);

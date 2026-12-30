@@ -369,7 +369,10 @@ export const mergeAudioSettings = (
 export const mergeAppSettings = (
   base: AppSettings,
   patch: DeprecatedAppSettingsPatch,
+  mode: 'restore' | 'patch' = 'restore',
 ): AppSettings => {
+  // Imported settings need full normalization. Live patches can share untouched branches.
+  const unchanged = (key: keyof AppSettingsPatch) => mode === 'patch' && patch[key] === undefined;
   const {
     minimizeToTray: _deprecated,
     showMiniPlayerIcon: _removedIcon,
@@ -389,10 +392,10 @@ export const mergeAppSettings = (
     ...rest,
     doubleClickCurrentSongToPause: typeof patch.doubleClickCurrentSongToPause === 'boolean'
       ? patch.doubleClickCurrentSongToPause : base.doubleClickCurrentSongToPause,
-    songCard: normalizeSongCard(patch.songCard ?? base.songCard),
+    songCard: unchanged('songCard') ? base.songCard : normalizeSongCard(patch.songCard ?? base.songCard),
     showSongNotification: typeof (patch.showSongNotification ?? base.showSongNotification) === 'boolean'
       ? (patch.showSongNotification ?? base.showSongNotification) : false,
-    ...(patch.footer || base.footer ? { footer: normalizeFooterSettings(patch.footer ?? base.footer) } : {}),
+    ...(!unchanged('footer') && (patch.footer || base.footer) ? { footer: normalizeFooterSettings(patch.footer ?? base.footer) } : {}),
     libraryMinDurationSeconds: normalizeLibraryMinDurationSeconds(
       libraryMinDurationSeconds ?? base.libraryMinDurationSeconds,
     ),
@@ -402,9 +405,9 @@ export const mergeAppSettings = (
       ? patch.preferFolderCover : base.preferFolderCover ?? false,
     artistImageFolder: typeof (patch.artistImageFolder ?? base.artistImageFolder) === 'string'
       ? (patch.artistImageFolder ?? base.artistImageFolder ?? '').trim() : '',
-    lyrics: mergeLyricsSettings(base.lyrics, patch.lyrics ?? {}),
-    desktopLyrics: mergeDesktopLyricsSettings(base.desktopLyrics, patch.desktopLyrics ?? {}),
-    audio: mergeAudioSettings(base.audio ?? createDefaultAudioSettings(), patch.audio ?? {}),
+    lyrics: unchanged('lyrics') ? base.lyrics : mergeLyricsSettings(base.lyrics, patch.lyrics ?? {}),
+    desktopLyrics: unchanged('desktopLyrics') ? base.desktopLyrics : mergeDesktopLyricsSettings(base.desktopLyrics, patch.desktopLyrics ?? {}),
+    audio: unchanged('audio') ? base.audio : mergeAudioSettings(base.audio ?? createDefaultAudioSettings(), patch.audio ?? {}),
     taskbarBackgroundOpacity: typeof (patch.taskbarBackgroundOpacity ?? base.taskbarBackgroundOpacity) === 'number'
       && Number.isFinite(patch.taskbarBackgroundOpacity ?? base.taskbarBackgroundOpacity)
       ? Math.min(100, Math.max(0, Math.round(patch.taskbarBackgroundOpacity ?? base.taskbarBackgroundOpacity))) : TASKBAR_PLAYER_DEFAULT_BACKGROUND_OPACITY,
@@ -428,7 +431,7 @@ export const mergeAppSettings = (
     // Keep the historical key to restore the last drop mode across upgrades.
     taskbarPositionLocked: typeof (patch.taskbarPositionLocked ?? base.taskbarPositionLocked) === 'boolean'
       ? (patch.taskbarPositionLocked ?? base.taskbarPositionLocked) : true,
-    taskbarFreePosition: normalizeTaskbarFreePosition(
+    taskbarFreePosition: unchanged('taskbarFreePosition') ? base.taskbarFreePosition : normalizeTaskbarFreePosition(
       patch.taskbarFreePosition === undefined ? base.taskbarFreePosition : patch.taskbarFreePosition,
     ),
     taskbarContentMode: normalizeTaskbarContentMode(patch.taskbarContentMode ?? base.taskbarContentMode),
@@ -443,10 +446,10 @@ export const mergeAppSettings = (
       ? (patch.taskbarCoverRotate ?? base.taskbarCoverRotate) : false,
     taskbarLeftOffset: (patch.taskbarLeftOffset ?? base.taskbarLeftOffset) == null
       ? null : normalizeTaskbarLeftOffset(patch.taskbarLeftOffset ?? base.taskbarLeftOffset),
-    customLyricsFonts: normalizeImportedLyricsFonts(patch.customLyricsFonts ?? base.customLyricsFonts),
-    theme: mergeThemeSettings(base.theme, patch.theme ?? {}),
-    sidebar: mergeSidebarSettings(base.sidebar, patch.sidebar ?? {}),
-    shortcuts: mergeShortcutSettings(base.shortcuts, patch.shortcuts ?? {}),
+    customLyricsFonts: unchanged('customLyricsFonts') ? base.customLyricsFonts : normalizeImportedLyricsFonts(patch.customLyricsFonts ?? base.customLyricsFonts),
+    theme: unchanged('theme') ? base.theme : mergeThemeSettings(base.theme, patch.theme ?? {}),
+    sidebar: unchanged('sidebar') ? base.sidebar : mergeSidebarSettings(base.sidebar, patch.sidebar ?? {}),
+    shortcuts: unchanged('shortcuts') ? base.shortcuts : mergeShortcutSettings(base.shortcuts, patch.shortcuts ?? {}),
   };
 };
 
@@ -477,7 +480,7 @@ export const useSettingsStore = defineStore('settings', () => {
   };
 
   const patchSettings = (partialSettings: AppSettingsPatch) => {
-    settings.value = mergeAppSettings(settings.value, partialSettings);
+    settings.value = mergeAppSettings(settings.value, partialSettings, 'patch');
   };
 
   const resetSettings = () => {

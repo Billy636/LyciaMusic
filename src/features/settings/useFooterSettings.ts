@@ -18,7 +18,6 @@ export function useFooterSettings() {
     // Visual edits must not recreate audio.equalizer/volumeBalance objects:
     // their identity watchers would otherwise reapply the DSP settings.
     settings.value.footer = normalizeFooterSettings(draft);
-    playerStorage.writeSettings(settings.value);
   };
   const setBehavior = (scene: FooterScene, patch: Partial<FooterBehavior>) => update(draft => {
     Object.assign(draft.behavior[scene], patch);

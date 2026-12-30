@@ -64,6 +64,19 @@ const normalizeHistoryItem = (value: unknown): HistoryItem | null => {
   return null;
 };
 
+export interface PersistedPlayerState {
+  sourceSongPaths: string[];
+  watchedFolders: string[];
+  favoritePaths: string[];
+  playlists: Playlist[];
+  settings: AppSettings;
+  playQueuePaths: string[];
+  folderCustomOrder: Record<string, string[]>;
+  localCustomOrder: string[];
+}
+
+export type PlayerStateField = keyof PersistedPlayerState;
+
 export const playerStorage = {
   getString: localStore.getString,
   setString: localStore.setString,
@@ -200,29 +213,35 @@ export const playerStorage = {
     localStore.setJson(playerStorageKeys.equalizerPresets, presets);
   },
 
-  writePlayerState(options: {
+  writePlayerState(options: PersistedPlayerState & {
     playlistPathKey: string;
     queuePathKey: string;
     legacyPlaylistKey: string;
     legacyQueueKey: string;
-    sourceSongPaths: string[];
-    watchedFolders: string[];
-    favoritePaths: string[];
-    playlists: Playlist[];
-    settings: AppSettings;
-    playQueuePaths: string[];
-    folderCustomOrder: Record<string, string[]>;
-    localCustomOrder: string[];
-  }) {
-    localStore.setJson(options.playlistPathKey, options.sourceSongPaths);
-    localStore.setJson(playerStorageKeys.watchedFolders, options.watchedFolders);
-    localStore.setJson(playerStorageKeys.favorites, options.favoritePaths);
-    localStore.setJson(playerStorageKeys.playlists, options.playlists);
-    localStore.setJson(playerStorageKeys.settings, options.settings);
-    localStore.setJson(options.queuePathKey, options.playQueuePaths);
-    localStore.setJson(playerStorageKeys.folderCustomOrder, options.folderCustomOrder);
-    localStore.setJson(playerStorageKeys.localCustomOrder, options.localCustomOrder);
-    localStore.remove(options.legacyPlaylistKey);
-    localStore.remove(options.legacyQueueKey);
+  }, changed?: ReadonlySet<PlayerStateField>) {
+    const keys: Record<PlayerStateField, string> = {
+      settings: playerStorageKeys.settings,
+      sourceSongPaths: options.playlistPathKey,
+      playQueuePaths: options.queuePathKey,
+      watchedFolders: playerStorageKeys.watchedFolders,
+      favoritePaths: playerStorageKeys.favorites,
+      playlists: playerStorageKeys.playlists,
+      folderCustomOrder: playerStorageKeys.folderCustomOrder,
+      localCustomOrder: playerStorageKeys.localCustomOrder,
+    };
+    const failed = new Set<PlayerStateField>();
+    for (const field of changed ?? Object.keys(keys) as PlayerStateField[]) {
+      try {
+        localStore.setJson(keys[field], options[field]);
+        const legacyKey = field === 'sourceSongPaths' ? options.legacyPlaylistKey
+          : field === 'playQueuePaths' ? options.legacyQueueKey : undefined;
+        if (legacyKey && localStore.getString(legacyKey) !== null) localStore.remove(legacyKey);
+      } catch (error) {
+        // A queue exceeding the storage quota must not block smaller updates.
+        failed.add(field);
+        console.warn('Failed to persist player state field:', field, error);
+      }
+    }
+    return failed;
   },
 };
