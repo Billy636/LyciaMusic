@@ -1,90 +1,68 @@
 <script setup lang="ts">
+import { computed } from 'vue';
+import { LoaderCircle, Undo2 } from 'lucide-vue-next';
 import AppCheckbox from '../common/AppCheckbox.vue';
 import { useToolboxStore } from '../../features/toolbox/store';
 
-const emit = defineEmits<{
-  (e: 'apply'): void;
-  (e: 'reset'): void;
-}>();
-
+const emit = defineEmits<{ apply: []; undo: []; reset: [] }>();
 const store = useToolboxStore();
+const filtered = computed(() => store.filter !== 'all' || !!store.query.trim());
+const actionName = computed(() => {
+  if (store.isRefreshingLibrary) return '正在同步…';
+  if (store.isUndoing) return '正在撤销…';
+  if (store.isApplying) return '正在改名…';
+  return `${filtered.value ? '应用筛选内所选' : '应用所选'} (${store.selectionSummary.selectedCount})`;
+});
 </script>
 
 <template>
-  <div class="space-y-4">
-    <!-- 应用结果横幅 -->
-    <div
-      v-if="store.lastApplyResult"
-      class="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm"
-      :class="
-        store.lastApplyResult.failures.length > 0
-          ? 'border-amber-200 bg-amber-50/80 text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200'
-          : 'border-emerald-200 bg-emerald-50/80 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300'
-      "
-    >
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span class="font-semibold">
-          {{
-            store.lastApplyResult.failures.length > 0
-              ? `成功 ${store.lastApplyResult.success_count} 项，失败 ${store.lastApplyResult.failures.length} 项`
-              : `成功重命名 ${store.lastApplyResult.success_count} 个文件`
-          }}
-        </span>
-        <span v-if="store.isRefreshingLibrary" class="flex items-center gap-1.5 text-xs opacity-80">
-          <svg class="h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none">
-            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-          </svg>
-          正在刷新音乐库...
-        </span>
-        <span v-else-if="store.libraryRefreshed" class="text-xs opacity-80">音乐库已同步</span>
-      </div>
-      <button
-        type="button"
-        class="rounded-lg border border-black/10 px-3 py-1.5 text-xs font-medium transition hover:bg-white/50 dark:border-white/20 dark:hover:bg-white/10"
-        @click="emit('reset')"
-      >
-        处理另一个文件夹
+  <section v-if="store.hasTarget || store.undoBatch" class="mt-5">
+    <div v-if="store.actionError" role="alert" class="mb-3 rounded-lg bg-red-500/5 px-3 py-2 text-[var(--accent-ink)] break-all">
+      {{ store.actionError }}
+    </div>
+    <div v-else-if="store.lastApplyResult && !store.isApplying" role="status" class="mb-3 flex flex-wrap items-center justify-between gap-2 app-text-secondary">
+      <span>
+        已重命名 {{ store.lastApplyResult.success_count }} 项
+        <span v-if="store.lastApplyResult.sidecar_count"> · 同步歌词 {{ store.lastApplyResult.sidecar_count }} 个</span>
+        <span v-if="store.lastApplyResult.failures.length" class="text-[var(--accent-ink)]"> · 失败 {{ store.lastApplyResult.failures.length }} 项</span>
+        <span v-if="store.libraryRefreshed"> · 音乐库已同步</span>
+      </span>
+      <button type="button" class="hover:text-brand" :disabled="store.busy || !!store.editingPath" @click="emit('reset')">处理另一个文件夹</button>
+    </div>
+  </section>
+  <footer v-if="store.hasTarget || store.undoBatch" class="action-bar ui-glass-surface">
+    <div v-if="store.hasTarget" aria-live="polite">
+      {{ filtered ? '筛选内已选' : '已选' }}
+      <strong class="text-[var(--accent-ink)]">{{ store.selectionSummary.selectedCount }}</strong>
+      / {{ store.selectionSummary.selectableCount }} 个可改名文件
+    </div>
+    <label class="flex items-center gap-2 text-xs app-text-secondary">
+      <AppCheckbox :checked="store.autoRefresh" :disabled="store.isApplying" aria-label="应用后自动刷新音乐库" @change="store.autoRefresh = $event" />
+      应用后自动刷新音乐库
+    </label>
+    <div class="ml-auto flex items-center gap-2">
+      <button type="button" class="tool-button" :disabled="!store.canUndo"
+        :title="store.undoBatch ? '撤销 ' + store.undoBatch.path + ' 中的最近一次改名' : '可撤销本次运行期间最近一次改名'" @click="emit('undo')">
+        <Undo2 :size="15" />撤销上次
+      </button>
+      <button type="button" class="tool-button primary" :disabled="!store.canApply" @click="emit('apply')">
+        <LoaderCircle v-if="store.isApplying" :size="15" class="animate-spin" />{{ actionName }}
       </button>
     </div>
-
-    <!-- 冲突提示 -->
-    <div
-      v-if="store.conflictCount > 0"
-      class="rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs leading-6 text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200"
-    >
-      有 {{ store.conflictCount }} 个文件的目标名与其他文件重名，或已被文件夹里的现有文件占用，这些行已排除。可开启上方的
-      「重名自动加序号」自动区分（追加 (2)、(3) 后缀），或在 MusicTag 中获取标签后重新扫描。
-    </div>
-
-    <!-- 底部操作条 -->
-    <div
-      class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-[var(--settings-divider)] pt-4"
-    >
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <span class="text-sm app-text-secondary">
-          已选
-          <span class="font-semibold text-gray-900 dark:text-white">{{ store.selectionSummary.selectedCount }}</span>
-          / {{ store.selectionSummary.selectableCount }} 个可整理文件
-        </span>
-        <label class="flex cursor-pointer items-center gap-2 text-sm app-text-secondary">
-          <AppCheckbox :checked="store.autoRefresh" @change="store.autoRefresh = $event" />
-          应用后自动刷新音乐库
-        </label>
-      </div>
-
-      <button
-        type="button"
-        class="flex items-center justify-center gap-2 rounded-xl bg-brand px-6 py-2.5 text-sm font-semibold text-white shadow-[0_12px_24px_-12px_rgba(236,65,65,0.6)] transition hover:bg-[#d63a3a] disabled:cursor-not-allowed disabled:opacity-45"
-        :disabled="!store.canApply"
-        @click="emit('apply')"
-      >
-        <svg v-if="store.isApplying" class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
-          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-        </svg>
-        {{ store.isApplying ? '正在应用...' : `应用所选 (${store.selectionSummary.selectedCount})` }}
-      </button>
-    </div>
-  </div>
+  </footer>
 </template>
+
+<style scoped>
+.action-bar {
+  position: sticky;
+  bottom: -16px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  box-shadow: 0 -4px 18px rgb(0 0 0 / 3%);
+}
+</style>

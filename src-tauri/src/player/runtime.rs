@@ -841,6 +841,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
         let mut selected_device_name: Option<String> = None;
         let mut output = SharedOutputBackend::open(&host, None).ok();
         let mut current_sink: Option<Sink> = None;
+        let mut audition = None;
         #[cfg(target_os = "windows")]
         let mut exclusive_playback: Option<WasapiExclusivePlayback> = None;
         let mut current_path = String::new();
@@ -899,6 +900,28 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
             };
             match rx.recv_timeout(poll_interval) {
                 Ok(cmd) => match cmd {
+                    AudioCommand::Audition(request) => {
+                        use super::audition::{Audition, Control};
+                        // Finish an outstanding pause fade before mixing the preview.
+                        if !is_playing_flag && matches!(request.action, Control::Play { .. })
+                            && playback_fade.transition.is_some()
+                        {
+                            playback_fade.reset(0.0);
+                            pause_output(
+                                &current_sink,
+                                #[cfg(target_os = "windows")]
+                                &exclusive_playback,
+                            );
+                        }
+                        let result = Audition::handle(
+                            &mut audition,
+                            request.action,
+                            output.as_ref(),
+                            current_volume,
+                            is_playing_flag,
+                        );
+                        let _ = request.reply.send(result);
+                    }
                     AudioCommand::RelocatePaths(relocation) => {
                         if let Some(path) = relocation.relocated_path(&current_path) {
                             current_path = path;
@@ -924,6 +947,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         cue_start_offset_ms,
                         playback_id,
                     } => {
+                        audition = None;
                         // A prepared handoff must keep the stream open. A normal Play,
                         // seek or device switch replaces the entire chain as before.
                         let transition = crossfade.filter(|(next, _)| {
@@ -1131,6 +1155,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         is_playing_flag = false;
                     }
                     AudioCommand::Stop => {
+                        audition = None;
                         pending_seek = None;
                         playback_fade.reset(1.0);
                         is_playing_flag = false;
@@ -1145,6 +1170,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         stop_exclusive_playback(&mut exclusive_playback);
                     }
                     AudioCommand::Resume { fade_enabled } => {
+                        audition = None;
                         if is_playing_flag {
                             continue;
                         }
@@ -1176,6 +1202,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         #[cfg(target_os = "windows")]
                         reply,
                     } => {
+                        audition = None;
                         let time = time.max(0.0);
                         pending_seek = Some(SeekCompletedPayload { request_id, time });
                         playback_fade.reset(if is_playing { 1.0 } else { 0.0 });
@@ -1237,8 +1264,12 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                     }
                     AudioCommand::SetVolume(vol) => {
                         current_volume = vol;
+                        if let Some(a) = &audition {
+                            a.sink.set_volume(vol);
+                        }
                     }
                     AudioCommand::SetDevice(device_name) => {
+                        audition = None;
                         playback_fade.reset(if is_playing_flag { 1.0 } else { 0.0 });
                         thread_user_volume.store(
                             (current_volume * playback_fade.gain).to_bits(),
@@ -1309,6 +1340,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         );
                     }
                     AudioCommand::SetOutputMode(output_mode) => {
+                        audition = None;
                         playback_fade.reset(if is_playing_flag { 1.0 } else { 0.0 });
                         thread_user_volume.store(
                             (current_volume * playback_fade.gain).to_bits(),
@@ -1532,6 +1564,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                             is_playing_flag || pending_seek.is_some(),
                         )
                     {
+                        audition = None;
                         if selected_device_name.is_none() {
                             last_default_device_name = next_default_name;
                         }

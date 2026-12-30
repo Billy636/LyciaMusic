@@ -268,6 +268,7 @@ mod shared_progress_tests {
 }
 
 pub enum AudioCommand {
+    Audition(super::audition::Request),
     Play {
         crossfade: Option<(PreparedCrossfade, u64)>,
         fade_enabled: bool,

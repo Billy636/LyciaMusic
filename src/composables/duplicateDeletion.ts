@@ -44,7 +44,7 @@ export function createDuplicateDeletion(deps: DuplicateDeletionDependencies) {
   const { clearLibraryDetailSongPathCache } = useLibraryDetailSongPathCache();
   const { clearLibraryFolderSongPathCache } = useLibraryFolderSongPathCache();
 
-  return async (groups: DuplicateDeleteGroup[]): Promise<DuplicateDeleteResult> => {
+  return async (groups: DuplicateDeleteGroup[], permanent = false): Promise<DuplicateDeleteResult> => {
     const requestedKeys = new Set(groups.flatMap(group =>
       group.delete_files.map(file => normalizePathForScope(file.path)),
     ));
@@ -60,7 +60,7 @@ export function createDuplicateDeletion(deps: DuplicateDeletionDependencies) {
     }
 
     // An unknown command failure must propagate so the page can invalidate its snapshot.
-    const result = await duplicateApi.deleteDuplicates(groups);
+    const result = await duplicateApi.deleteDuplicates(groups, permanent);
     if (result.deleted_paths.length === 0 && result.missing_paths.length === 0) return result;
 
     const attempt = async (label: string, action: () => void | Promise<unknown>) => {

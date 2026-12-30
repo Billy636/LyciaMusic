@@ -34,7 +34,11 @@ use uuid::Uuid;
 
 use super::utils::{is_supported_library_extension, normalize_path};
 
-const SIDECAR_LYRIC_EXTENSIONS: &[&str] = &["ttml", "yrc", "qrc", "lys", "lrc", "txt"];
+pub(crate) const SIDECAR_LYRIC_EXTENSIONS: &[&str] = &["ttml", "yrc", "qrc", "lys", "lrc", "txt"];
+
+pub(crate) fn lock_local_metadata() -> Result<std::sync::MutexGuard<'static, ()>, String> {
+    LOCAL_METADATA_WRITE_LOCK.lock().map_err(|error| error.to_string())
+}
 
 #[derive(Serialize)]
 pub struct MovedMusicFilePath {
@@ -310,7 +314,7 @@ fn load_song_id(conn: &rusqlite::Connection, path: &str) -> Result<Option<i64>, 
     .map_err(|e| e.to_string())
 }
 
-fn sync_moved_song_paths(
+pub(crate) fn sync_moved_song_paths(
     conn: &rusqlite::Connection,
     moved_paths: &[(String, String)],
 ) -> Result<(), String> {
@@ -355,7 +359,7 @@ fn move_path_key(path: &Path) -> String {
     }
 }
 
-fn require_regular_move_file(path: &Path) -> Result<(), String> {
+pub(crate) fn require_regular_move_file(path: &Path) -> Result<(), String> {
     let metadata = fs::symlink_metadata(path)
         .map_err(|e| format!("无法读取源文件 {}：{e}", path.display()))?;
     if !metadata.is_file() || metadata.file_type().is_symlink() {
@@ -562,7 +566,7 @@ fn prepare_music_file_moves(
 /// Unlike std::fs::rename, never replace a file that appeared after preflight.
 /// No cross-volume copy/delete fallback is used.
 #[cfg(windows)]
-fn move_file_without_replacing(source: &Path, destination: &Path) -> std::io::Result<()> {
+pub(crate) fn move_file_without_replacing(source: &Path, destination: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
     extern "system" {
@@ -583,7 +587,7 @@ fn move_file_without_replacing(source: &Path, destination: &Path) -> std::io::Re
 }
 
 #[cfg(not(windows))]
-fn move_file_without_replacing(source: &Path, destination: &Path) -> std::io::Result<()> {
+pub(crate) fn move_file_without_replacing(source: &Path, destination: &Path) -> std::io::Result<()> {
     // A same-volume hard link is an exclusive destination claim, without a copy.
     fs::hard_link(source, destination)?;
     if let Err(error) = fs::remove_file(source) {
@@ -865,9 +869,7 @@ pub async fn save_song_info(
 
     let db_conn = db_state.conn.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let _metadata_write = LOCAL_METADATA_WRITE_LOCK
-            .lock()
-            .map_err(|error| error.to_string())?;
+        let _metadata_write = lock_local_metadata()?;
         let normalized_path = normalize_path(&path);
         let path_obj = Path::new(&path);
         if !path_obj.is_file() {
@@ -930,9 +932,7 @@ pub async fn refresh_song_metadata(
 
     let db_conn = db_state.conn.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let _metadata_write = LOCAL_METADATA_WRITE_LOCK
-            .lock()
-            .map_err(|error| error.to_string())?;
+        let _metadata_write = lock_local_metadata()?;
         let normalized_path = normalize_path(&path);
         let existing = {
             let conn = db_conn.lock().map_err(|error| error.to_string())?;

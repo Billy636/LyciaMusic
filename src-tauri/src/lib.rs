@@ -32,7 +32,7 @@ use autostart::{get_launch_on_startup, set_launch_on_startup};
 use custom_background::{cancel_custom_background_image, prepare_custom_background_image};
 use custom_fonts::{import_lyrics_font, read_lyrics_font_data_url};
 use database::clear_all_app_data;
-use duplicates::{delete_duplicate_songs, scan_duplicate_songs};
+use duplicates::{cancel_duplicate_scan, delete_duplicate_songs, scan_duplicate_songs};
 use foreground_window::get_foreground_fullscreen_state;
 use highlights::{
     add_song_highlight_marker, delete_song_highlight_marker, get_song_highlight_markers,
@@ -60,6 +60,7 @@ use music::{
     set_song_artist_credits, show_in_folder, upsert_search_index_batch,
 };
 use player::{
+    duplicate_audition,
     get_audio_visualizer_samples, get_current_output_device, get_output_devices,
     get_playback_progress, get_track_loudness_info, pause_audio, play_audio, prepare_crossfade,
     resume_audio, seek_audio, set_audio_output_mode, set_audio_visualizer_enabled,
@@ -87,9 +88,10 @@ use taskbar::{
     uninstall_taskbar_zorder_guard,
 };
 use tauri::Manager;
+use toolbox::commands::{apply_rename, preview_toolbox, undo_toolbox_rename};
 use toolbox::{
-    apply_rename, check_update_by_rust, download_update_file, file_exists, open_external_program,
-    preview_toolbox, refresh_folder_songs, run_installer, set_gpu_acceleration,
+    check_update_by_rust, download_update_file, file_exists, open_external_program,
+    refresh_folder_songs, run_installer, set_gpu_acceleration,
 };
 
 #[cfg(target_os = "windows")]
@@ -194,6 +196,7 @@ pub fn run() {
             show_in_folder,
             delete_music_file,
             play_audio,
+            duplicate_audition,
             prepare_crossfade,
             update_playback_metadata,
             pause_audio,
@@ -209,8 +212,10 @@ pub fn run() {
             set_equalizer_settings,
             preview_toolbox,
             scan_duplicate_songs,
+            cancel_duplicate_scan,
             delete_duplicate_songs,
             apply_rename,
+            undo_toolbox_rename,
             get_output_devices,
             get_current_output_device,
             set_output_device,

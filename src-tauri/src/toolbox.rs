@@ -3,10 +3,14 @@ use crate::music::utils::is_supported_library_extension;
 use lofty::prelude::*;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
+
+pub mod commands;
+mod rename;
+use rename::apply_rename;
 
 /// 工具箱工作台的预览配置：命名模板 + 文件名清理规则 + 冲突处理策略。
 #[derive(Debug, Serialize, Deserialize)]
@@ -29,6 +33,25 @@ impl Default for ToolboxPreviewConfig {
             replace_underscore: false,
             collapse_spaces: false,
             resolve_conflicts: false,
+        }
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct PreviewRequest {
+    #[serde(flatten)]
+    config: ToolboxPreviewConfig,
+    #[serde(default)]
+    recursive: bool,
+    #[serde(default)]
+    manual_names: HashMap<String, String>,
+}
+
+impl From<ToolboxPreviewConfig> for PreviewRequest {
+    fn from(config: ToolboxPreviewConfig) -> Self {
+        Self {
+            config,
+            ..Self::default()
         }
     }
 }
@@ -63,10 +86,19 @@ pub struct RenameFailure {
     pub error: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub struct RenameApplyResult {
     pub success_count: u32,
     pub failures: Vec<RenameFailure>,
+    pub sidecar_count: usize,
+    pub undo_token: Option<String>,
+    pub moved_paths: Vec<RenamedPath>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RenamedPath {
+    pub old_path: String,
+    pub new_path: String,
 }
 
 fn sanitize_filename(name: &str) -> String {
@@ -176,46 +208,48 @@ fn build_preview_item(
         _ => original_name.clone(),
     };
 
-    // 标签模板要求标题存在；歌手缺失时记录但不阻塞生成
+    // 只检查模板用到的字段，避免缺少轨道号时生成 ". 歌名" 一类文件名。
     let mut missing_fields: Vec<String> = Vec::new();
-    let tag_name = match read_tagged_file_from_path_for_scan(path) {
-        Ok(tagged_file) => {
-            let metadata = extract_text_metadata(&tagged_file);
-            let title = metadata.title.unwrap_or_default();
-            let artist = metadata.artist.unwrap_or_default();
-            let album = metadata.album.unwrap_or_default();
-
-            if title.trim().is_empty() {
-                missing_fields.push("title".to_string());
-                None
-            } else {
-                if artist.trim().is_empty() {
-                    missing_fields.push("artist".to_string());
-                }
-                let year = tagged_file
-                    .primary_tag()
-                    .and_then(|tag| tag.year())
+    let (title, artist, album, year, track) = read_tagged_file_from_path_for_scan(path)
+        .map(|file| {
+            let metadata = extract_text_metadata(&file);
+            let tag = file.primary_tag().or_else(|| file.first_tag());
+            (
+                metadata.title.unwrap_or_default(),
+                metadata.artist.unwrap_or_default(),
+                metadata.album.unwrap_or_default(),
+                tag.and_then(|tag| tag.year())
                     .map(|y| y.to_string())
-                    .unwrap_or_default();
-                let track = tagged_file
-                    .primary_tag()
-                    .and_then(|tag| tag.track())
-                    .map(|t| format!("{:02}", t))
-                    .unwrap_or_default();
-                let base = sanitize_filename(&render_template(
-                    &config.template, &title, &artist, &album, &year, &track,
-                ));
-                if base.is_empty() {
-                    None
-                } else {
-                    Some(format!("{}.{}", base, ext))
-                }
-            }
+                    .unwrap_or_default(),
+                tag.and_then(|tag| tag.track())
+                    .map(|t| format!("{t:02}"))
+                    .unwrap_or_default(),
+            )
+        })
+        .unwrap_or_default();
+    for (field, value) in [
+        ("title", &title),
+        ("artist", &artist),
+        ("album", &album),
+        ("year", &year),
+        ("track", &track),
+    ] {
+        if value.trim().is_empty() && config.template.contains(&format!("{{{field}}}")) {
+            missing_fields.push(field.to_string());
         }
-        Err(_) => {
-            missing_fields.push("title".to_string());
-            None
-        }
+    }
+    let tag_name = if missing_fields.is_empty() && !config.template.trim().is_empty() {
+        let base = sanitize_filename(&render_template(
+            &config.template,
+            &title,
+            &artist,
+            &album,
+            &year,
+            &track,
+        ));
+        (!base.is_empty()).then(|| format!("{base}.{ext}"))
+    } else {
+        None
     };
 
     let final_name = tag_name.clone().unwrap_or_else(|| cleaned_name.clone());
@@ -240,8 +274,9 @@ fn build_preview_item(
 /// 保证后缀分配结果是确定性的。
 fn assign_final_names(
     items: &mut [ToolboxPreviewItem],
-    folder_names: &HashMap<String, usize>,
+    folder_names: &HashSet<String>,
     resolve_conflicts: bool,
+    manual_names: &HashMap<String, String>,
 ) {
     let renaming_away: HashSet<String> = items
         .iter()
@@ -252,7 +287,7 @@ fn assign_final_names(
     let is_taken = |candidate: &str, claimed_finals: &HashSet<String>| -> bool {
         let key = candidate.to_lowercase();
         claimed_finals.contains(&key)
-            || (folder_names.contains_key(&key) && !renaming_away.contains(&key))
+            || (folder_names.contains(&key) && !renaming_away.contains(&key))
     };
 
     let mut claimed_finals: HashSet<String> = HashSet::new();
@@ -271,7 +306,7 @@ fn assign_final_names(
         };
 
         if let Some(reason) = reason {
-            if !resolve_conflicts {
+            if !resolve_conflicts || manual_names.contains_key(&item.original_path) {
                 item.conflict = true;
                 item.conflict_reason = Some(reason.to_string());
                 continue;
@@ -301,155 +336,95 @@ fn assign_final_names(
 
         item.conflict = false;
         item.conflict_reason = None;
+        item.will_change = item.final_name != item.original_name;
         claimed_finals.insert(item.final_name.to_lowercase());
+    }
+
+    // 若 B → C 被拦截，B 仍在原位，依赖它腾出位置的 A → B 也不能执行。
+    let mut blocked = Vec::new();
+    let mut moves = HashMap::new();
+    for (index, item) in items.iter().enumerate() {
+        if item.conflict {
+            blocked.push(item.original_name.to_lowercase());
+        } else if item.will_change {
+            moves.insert(item.final_name.to_lowercase(), index);
+        }
+    }
+    while let Some(name) = blocked.pop() {
+        if let Some(index) = moves.remove(&name) {
+            let item = &mut items[index];
+            item.conflict = true;
+            item.conflict_reason = Some("occupied".into());
+            blocked.push(item.original_name.to_lowercase());
+        }
     }
 }
 
-#[tauri::command]
-pub fn preview_toolbox(
+fn preview_toolbox(
     root_path: String,
-    config: ToolboxPreviewConfig,
+    request: impl Into<PreviewRequest>,
 ) -> Result<Vec<ToolboxPreviewItem>, String> {
+    let PreviewRequest {
+        config,
+        recursive,
+        manual_names,
+    } = request.into();
     let root = PathBuf::from(&root_path);
     if !root.is_dir() {
-        return Err(format!("文件夹不存在: {}", root_path));
+        return Err(format!("文件夹不存在: {root_path}"));
     }
 
-    // 先收集文件夹里的全部文件名，供“目标名已被占用”检测使用
-    let mut folder_names: HashMap<String, usize> = HashMap::new();
-    let mut audio_paths: Vec<PathBuf> = Vec::new();
-    for entry in WalkDir::new(&root)
-        .max_depth(1)
-        .into_iter()
-        .filter_map(|e| e.ok())
-    {
+    // 冲突以目录为界，子文件夹允许有相同曲名。同名目录也会占用目标名。
+    let mut folders = BTreeMap::<PathBuf, (HashSet<String>, Vec<PathBuf>)>::new();
+    let mut walk = WalkDir::new(root).min_depth(1);
+    if !recursive {
+        walk = walk.max_depth(1);
+    }
+    for entry in walk {
+        let entry = entry.map_err(|e| format!("读取文件夹失败：{e}"))?;
         let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        if let Some(name) = path.file_name() {
-            *folder_names
-                .entry(name.to_string_lossy().to_lowercase())
-                .or_default() += 1;
-        }
-        let Some(ext) = path.extension() else {
+        let Some(parent) = path.parent() else {
             continue;
         };
-        let ext = ext.to_string_lossy().to_lowercase();
-        if is_supported_library_extension(&ext) {
-            audio_paths.push(path.to_path_buf());
+        let (names, files) = folders.entry(parent.to_owned()).or_default();
+        names.insert(entry.file_name().to_string_lossy().to_lowercase());
+        if entry.file_type().is_file()
+            && path.extension().is_some_and(|ext| {
+                is_supported_library_extension(&ext.to_string_lossy().to_ascii_lowercase())
+            })
+        {
+            files.push(entry.into_path());
         }
     }
 
     let rules = CleanupRules::new(&config);
-    let mut items: Vec<ToolboxPreviewItem> = audio_paths
-        .iter()
-        .map(|path| build_preview_item(path, &config, &rules))
-        .collect();
-
-    // 先排序再做目标名分配，保证同名结果的后缀（(2)、(3)…）是确定性的
-    items.sort_by(|a, b| {
-        a.original_name
-            .to_lowercase()
-            .cmp(&b.original_name.to_lowercase())
-    });
-
-    assign_final_names(&mut items, &folder_names, config.resolve_conflicts);
-
+    let mut items = Vec::new();
+    for (names, files) in folders.into_values() {
+        let mut rows: Vec<_> = files
+            .iter()
+            .map(|path| build_preview_item(path, &config, &rules))
+            .collect();
+        // 手动指定的名字先占位，自动生成的名字再分配序号。
+        for row in &mut rows {
+            if let Some(name) = manual_names.get(&row.original_path) {
+                rename::validate_name(Path::new(&row.original_path), name)?;
+                row.final_name = name.clone();
+                row.will_change = row.final_name != row.original_name;
+            }
+        }
+        rows.sort_by_cached_key(|row| {
+            (
+                !manual_names.contains_key(&row.original_path),
+                row.original_name.to_lowercase(),
+            )
+        });
+        assign_final_names(&mut rows, &names, config.resolve_conflicts, &manual_names);
+        if !manual_names.is_empty() {
+            rows.sort_by_cached_key(|row| row.original_name.to_lowercase());
+        }
+        items.extend(rows);
+    }
     Ok(items)
-}
-
-#[tauri::command]
-pub fn apply_rename(operations: Vec<RenameOperation>) -> Result<RenameApplyResult, String> {
-    let mut result = RenameApplyResult {
-        success_count: 0,
-        failures: Vec::new(),
-    };
-
-    // 预检：批内目标重名（Windows 文件系统大小写不敏感）
-    let mut seen_targets: HashMap<String, String> = HashMap::new();
-    let mut blocked_paths: HashSet<String> = HashSet::new();
-    for op in &operations {
-        let key = match Path::new(&op.original_path).parent() {
-            Some(parent) => format!(
-                "{}|{}",
-                parent.to_string_lossy().to_lowercase(),
-                op.new_name.to_lowercase()
-            ),
-            None => op.new_name.to_lowercase(),
-        };
-        match seen_targets.get(&key) {
-            Some(first_path) => {
-                blocked_paths.insert(op.original_path.clone());
-                result.failures.push(RenameFailure {
-                    original_path: op.original_path.clone(),
-                    new_name: op.new_name.clone(),
-                    error: format!("批内重名，与 {} 的目标相同", first_path),
-                });
-            }
-            None => {
-                seen_targets.insert(key, op.original_path.clone());
-            }
-        }
-    }
-
-    // 本批将被改走的源文件名：允许把名字让给其他文件（链式改名）
-    let renaming_away: HashSet<String> = operations
-        .iter()
-        .map(|op| {
-            Path::new(&op.original_path)
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_lowercase()
-        })
-        .collect();
-
-    for op in operations {
-        if blocked_paths.contains(&op.original_path) {
-            continue;
-        }
-
-        let src = PathBuf::from(&op.original_path);
-        if !src.is_file() {
-            result.failures.push(RenameFailure {
-                original_path: op.original_path.clone(),
-                new_name: op.new_name.clone(),
-                error: "源文件不存在或已被移动".to_string(),
-            });
-            continue;
-        }
-
-        let Some(parent) = src.parent() else {
-            result.failures.push(RenameFailure {
-                original_path: op.original_path.clone(),
-                new_name: op.new_name.clone(),
-                error: "无法解析所在文件夹".to_string(),
-            });
-            continue;
-        };
-
-        let dest = parent.join(&op.new_name);
-        if dest.exists() && !renaming_away.contains(&op.new_name.to_lowercase()) {
-            result.failures.push(RenameFailure {
-                original_path: op.original_path.clone(),
-                new_name: op.new_name.clone(),
-                error: "目标文件名已被占用".to_string(),
-            });
-            continue;
-        }
-
-        match fs::rename(&src, &dest) {
-            Ok(()) => result.success_count += 1,
-            Err(e) => result.failures.push(RenameFailure {
-                original_path: op.original_path.clone(),
-                new_name: op.new_name.clone(),
-                error: e.to_string(),
-            }),
-        }
-    }
-
-    Ok(result)
 }
 
 #[tauri::command]
@@ -468,20 +443,19 @@ pub fn open_external_program(path: String, args: Vec<String>) -> Result<(), Stri
 }
 
 #[tauri::command]
-pub fn refresh_folder_songs(
+pub async fn refresh_folder_songs(
     folder_path: String,
     minimum_duration_seconds: Option<u32>,
     db_state: tauri::State<'_, crate::database::DbState>,
 ) -> Result<Vec<crate::music::types::Song>, String> {
-    // 复用现有的扫描逻辑
-    crate::music::scanner::scan_single_directory_internal(
-        folder_path,
-        db_state.conn.clone(),
-        None,
-        1,
-        1,
-        crate::music::scanner::ScanOptions::from_minimum_duration_seconds(minimum_duration_seconds),
-    )
+    let conn = db_state.conn.clone();
+    let options =
+        crate::music::scanner::ScanOptions::from_minimum_duration_seconds(minimum_duration_seconds);
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::music::scanner::scan_single_directory_internal(folder_path, conn, None, 1, 1, options)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

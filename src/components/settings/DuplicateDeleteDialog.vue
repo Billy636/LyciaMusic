@@ -9,13 +9,14 @@ const props = defineProps<{
   hiddenCount: number;
 }>();
 const emit = defineEmits<{
-  confirm: [];
+  confirm: [permanent: boolean];
   cancel: [];
 }>();
 
 const dialog = ref<HTMLElement | null>(null);
 const cancelButton = ref<HTMLButtonElement | null>(null);
 const acknowledged = ref(false);
+const permanent = ref(false);
 const finishing = ref(false);
 const titleId = useId();
 const warningId = useId();
@@ -27,7 +28,7 @@ let focusRequest = 0;
 
 const finiteBytes = (bytes: number) => Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
 const totalBytes = computed(() => props.songs.reduce((total, song) => total + finiteBytes(song.file_size), 0));
-const canConfirm = computed(() => acknowledged.value && props.songs.length > 0 && !finishing.value);
+const canConfirm = computed(() => (!permanent.value || acknowledged.value) && props.songs.length > 0 && !finishing.value);
 const formatBytes = (value: number) => {
   const bytes = finiteBytes(value);
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
@@ -51,7 +52,7 @@ function cancel() {
 function confirm() {
   if (!props.visible || !canConfirm.value) return;
   finishing.value = true;
-  emit('confirm');
+  emit('confirm', permanent.value);
 }
 
 const focusableSelector = [
@@ -111,6 +112,7 @@ watch(() => props.visible, async visible => {
   acknowledged.value = false;
   finishing.value = false;
   if (visible) {
+    permanent.value = false;
     const active = document.activeElement;
     if (active instanceof HTMLElement && !dialog.value?.contains(active)) returnFocus = active;
     await nextTick();
@@ -121,8 +123,12 @@ watch(() => props.visible, async visible => {
   }
 }, { immediate: true });
 
-// Any replacement of the parent's frozen selection requires a new acknowledgement.
-watch(() => props.songs, () => { acknowledged.value = false; });
+// Every new selection starts in the recoverable mode.
+watch(() => props.songs, () => {
+  if (props.visible) permanent.value = false;
+  acknowledged.value = false;
+});
+watch(permanent, () => { acknowledged.value = false; });
 
 onMounted(() => {
   window.addEventListener('keydown', handleKeydown, true);
@@ -152,27 +158,27 @@ onBeforeUnmount(() => {
           <header class="dialog-header">
             <span class="dialog-icon"><Trash2 :size="22" :stroke-width="1.8" aria-hidden="true" /></span>
             <div>
-              <h2 :id="titleId">确认永久删除所选音频？</h2>
+              <h2 :id="titleId">{{ permanent ? '确认永久删除所选音频？' : '将所选音频移入回收站？' }}</h2>
               <p class="app-text-secondary">请先核对清单，再决定是否继续。</p>
             </div>
           </header>
 
           <div class="dialog-body">
-            <div class="danger-notice">
-              <AlertTriangle :size="20" aria-hidden="true" />
+            <div class="danger-notice" :class="{ recoverable: !permanent }">
+              <component :is="permanent ? AlertTriangle : Info" :size="20" aria-hidden="true" />
               <div>
-                <p :id="warningId" class="danger-title">永久删除，不会进入回收站，无法撤销。</p>
-                <p :id="responsibilityId">请逐项核对文件与保留版本，并自行备份。因用户选择或误删造成的数据丢失，本软件不承担责任。</p>
+                <p :id="warningId" class="danger-title">{{ permanent ? '永久删除，不会进入回收站，无法撤销。' : '文件将移入系统回收站。' }}</p>
+                <p :id="responsibilityId">{{ permanent ? '请逐项核对文件与保留版本，并自行备份。因用户选择或误删造成的数据丢失，本软件不承担责任。' : '无法移入回收站的文件会保留在原处。从回收站还原后，请重新扫描音乐库。' }}</p>
               </div>
             </div>
 
             <div class="selection-heading">
-              <h3 :id="listHeadingId">待删除文件 <span>{{ songs.length }} 个</span></h3>
+              <h3 :id="listHeadingId">所选文件 <span>{{ songs.length }} 个</span></h3>
               <span class="selection-size app-text-secondary">共 {{ formatBytes(totalBytes) }}</span>
             </div>
             <p v-if="hiddenCount > 0" class="hidden-warning">
               <Info :size="16" aria-hidden="true" />
-              <span>包含 {{ hiddenCount }} 个被当前搜索条件隐藏的已选文件，均已列在下方。</span>
+              <span>另有 {{ hiddenCount }} 个筛选范围外的已选文件，本次不处理。</span>
             </p>
             <ol class="file-list custom-scrollbar" :aria-labelledby="listHeadingId" tabindex="0">
               <li v-for="song in songs" :key="song.path" class="file-item">
@@ -184,17 +190,20 @@ onBeforeUnmount(() => {
               </li>
               <li v-if="!songs.length" class="empty-list app-text-secondary">当前没有待删除文件。</li>
             </ol>
-            <p class="operation-note app-text-secondary">仅删除勾选的音频文件，歌词、CUE 等配套文件不会删除；每个重复组至少保留一个版本。</p>
+            <p class="operation-note app-text-secondary">仅处理勾选的音频文件，保留歌词、CUE 等配套文件。每组至少保留一个版本。</p>
 
-            <div class="risk-acknowledgement" :class="{ acknowledged }">
+            <div v-if="permanent" class="risk-acknowledgement" :class="{ acknowledged }">
               <input :id="acknowledgementId" v-model="acknowledged" type="checkbox" :disabled="finishing || !songs.length" />
               <label :for="acknowledgementId">我已仔细检查所选文件，了解永久删除风险并自行承担后果</label>
             </div>
           </div>
 
           <footer class="dialog-actions">
+            <button type="button" class="change-mode app-text-secondary" :disabled="finishing" @click="permanent = !permanent">
+              {{ permanent ? '返回回收站模式' : '改为永久删除' }}
+            </button>
             <button ref="cancelButton" type="button" class="cancel-button" :disabled="finishing" @click="cancel">取消</button>
-            <button type="button" class="delete-button" :disabled="!canConfirm" @click="confirm"><Trash2 :size="16" aria-hidden="true" />永久删除 {{ songs.length }} 个文件</button>
+            <button type="button" class="delete-button" :disabled="!canConfirm" @click="confirm"><Trash2 :size="16" aria-hidden="true" />{{ permanent ? '永久删除' : '移入回收站' }}（{{ songs.length }}）</button>
           </footer>
         </section>
       </div>
@@ -242,6 +251,8 @@ onBeforeUnmount(() => {
 .delete-button { background: #d93434; color: white; }
 .delete-button:hover:not(:disabled) { background: #bf2929; }
 .dialog-actions button:disabled { cursor: not-allowed; opacity: .42; }
+.dialog-actions .change-mode { margin-right: auto; padding-inline: 0; font-size: 13px; }
+.dialog-actions .change-mode:hover { text-decoration: underline; }
 button:focus-visible, input:focus-visible, .file-list:focus-visible { outline: 2px solid rgb(217 52 52 / .65); outline-offset: 3px; }
 .dark .delete-dialog { background: rgb(29 30 35 / .96); border-color: rgb(255 255 255 / .1); }
 .dark .dialog-icon { background: rgb(236 65 65 / .13); color: #ffaaaa; }
@@ -255,6 +266,7 @@ button:focus-visible, input:focus-visible, .file-list:focus-visible { outline: 2
 .dark .dialog-actions { background: rgb(255 255 255 / .025); border-color: rgb(255 255 255 / .09); }
 .dark .cancel-button { background: rgb(255 255 255 / .055); border-color: rgb(255 255 255 / .18) !important; }
 .dark .cancel-button:hover:not(:disabled) { background: rgb(255 255 255 / .09); }
+.delete-dialog .recoverable { color: inherit; border-color: var(--settings-divider); background: rgb(128 128 128 / .055); }
 .duplicate-delete-modal-enter-active, .duplicate-delete-modal-leave-active { transition: opacity .16s ease; }
 .duplicate-delete-modal-enter-active .delete-dialog, .duplicate-delete-modal-leave-active .delete-dialog { transition: transform .16s ease; }
 .duplicate-delete-modal-enter-from, .duplicate-delete-modal-leave-to { opacity: 0; }

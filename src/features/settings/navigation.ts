@@ -35,7 +35,7 @@ export const PERSONALIZATION_PAGE_LABELS = {
 } satisfies Record<PersonalizationPage, string>;
 
 export const TOOLBOX_PAGE_LABELS = {
-  tags: '歌曲标签管理',
+  tags: '歌曲文件整理',
   duplicates: '重复歌曲管理',
 } satisfies Record<ToolboxPage, string>;
 

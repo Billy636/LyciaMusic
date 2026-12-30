@@ -1,3 +1,4 @@
+mod audition;
 mod commands;
 mod crossfade;
 pub(crate) mod decoder_thread;
@@ -13,6 +14,7 @@ mod types;
 #[cfg(windows)]
 pub(crate) use types::PlayerState;
 
+pub use audition::duplicate_audition;
 pub(crate) use commands::notify_audio_paths_relocated;
 pub use commands::{
     get_audio_visualizer_samples, get_playback_progress, get_track_loudness_info, pause_audio,

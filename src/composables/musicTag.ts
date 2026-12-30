@@ -13,50 +13,35 @@ export function setSavedMusicTagPath(path: string) {
   localStore.setString(MUSICTAG_PATH_KEY, path);
 }
 
-/**
- * 返回可用的 MusicTag 可执行文件路径：校验已保存路径，失效或缺失时弹原生选择框。
- * 用户取消或校验失败返回 null，由调用方决定后续提示。
- */
-export async function ensureMusicTagPath(): Promise<string | null> {
+/** 更换程序时，只有通过校验的新路径才会覆盖已有配置。 */
+export async function selectMusicTagPath(): Promise<string | null> {
   const toast = useToast();
-  let path = getSavedMusicTagPath();
+  const selected = await open({
+    multiple: false,
+    directory: false,
+    title: '选择 MusicTag 可执行文件',
+    filters: [{ name: '可执行文件', extensions: ['exe'] }],
+  });
 
+  if (!selected || typeof selected !== 'string') {
+    toast.showToast('已取消选择 MusicTag', 'info');
+    return null;
+  }
+
+  if (!(await fileApi.fileExists(selected))) {
+    toast.showToast('MusicTag 路径无效', 'error');
+    return null;
+  }
+  setSavedMusicTagPath(selected);
+  return selected;
+}
+
+export async function ensureMusicTagPath(): Promise<string | null> {
+  const path = getSavedMusicTagPath();
   if (path) {
-    const exists = await fileApi.fileExists(path);
-    if (!exists) {
-      localStore.remove(MUSICTAG_PATH_KEY);
-      toast.showToast('MusicTag 路径无效，请重新选择', 'error');
-      path = null;
-    }
+    if (await fileApi.fileExists(path)) return path;
+    localStore.remove(MUSICTAG_PATH_KEY);
+    useToast().showToast('MusicTag 路径无效，请重新选择', 'error');
   }
-
-  if (!path) {
-    const selected = await open({
-      multiple: false,
-      directory: false,
-      title: '选择 MusicTag 可执行文件',
-      filters: [
-        {
-          name: '可执行文件',
-          extensions: ['exe'],
-        },
-      ],
-    });
-
-    if (!selected || typeof selected !== 'string') {
-      toast.showToast('已取消选择 MusicTag', 'info');
-      return null;
-    }
-
-    const exists = await fileApi.fileExists(selected);
-    if (!exists) {
-      toast.showToast('MusicTag 路径无效', 'error');
-      return null;
-    }
-
-    setSavedMusicTagPath(selected);
-    path = selected;
-  }
-
-  return path;
+  return selectMusicTagPath();
 }

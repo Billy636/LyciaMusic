@@ -72,6 +72,8 @@ export interface BatchMoveMusicFilesResult {
 
 export interface ToolboxPreviewConfig {
   template: string;
+  recursive?: boolean;
+  manual_names?: Record<string, string>;
   remove_track_prefix: boolean;
   remove_source_prefix: boolean;
   replace_underscore: boolean;
@@ -108,6 +110,9 @@ export interface RenameFailure {
 export interface RenameApplyResult {
   success_count: number;
   failures: RenameFailure[];
+  undo_token?: string | null;
+  sidecar_count?: number;
+  moved_paths?: MovedMusicFilePath[];
 }
 
 export type LyricsStorageSource = 'embedded' | 'sidecar' | 'empty';
@@ -489,6 +494,10 @@ export interface TauriCommandMap {
     'path' | 'songId' | 'volumeBalanceEnabled' | 'gainOffsetDb' | 'preventClipping'
   > & { fromPlaybackId: number }; response: boolean };
   play_audio: { payload: PlayAudioOptions; response: number };
+  duplicate_audition: {
+    payload: { request: { action: 'play'; path: string; position?: number; paused?: boolean } | { action: 'resume' | 'pause' | 'status' | 'stop' } };
+    response: { position: number; playing: boolean; finished: boolean };
+  };
   update_playback_metadata: { payload: UpdatePlaybackMetadataOptions; response: void };
   pause_audio: { payload: { fadeEnabled: boolean }; response: void };
   stop_audio: { payload: undefined; response: void };
@@ -616,15 +625,23 @@ export interface TauriCommandMap {
     response: ToolboxPreviewItem[];
   };
   scan_duplicate_songs: {
-    payload: { rootPaths: string[]; recursive: boolean };
+    payload: { rootPaths: string[]; recursive: boolean; verifyContent?: boolean; scanId?: string };
     response: DuplicateScanResult;
   };
+  cancel_duplicate_scan: {
+    payload: { scanId: string };
+    response: null;
+  };
   delete_duplicate_songs: {
-    payload: { groups: DuplicateDeleteGroup[] };
+    payload: { groups: DuplicateDeleteGroup[]; permanent?: boolean };
     response: DuplicateDeleteResult;
   };
   apply_rename: {
     payload: { operations: RenameOperation[] };
+    response: RenameApplyResult;
+  };
+  undo_toolbox_rename: {
+    payload: { token: string };
     response: RenameApplyResult;
   };
 }

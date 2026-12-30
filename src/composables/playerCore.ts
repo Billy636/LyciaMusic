@@ -212,10 +212,12 @@ function createPlayerCore() {
   let metadataRefreshVersion = 0;
   let duplicateDeletionPaths: Set<string> | null = null;
   let activeFileOperations = 0;
+  let renamingFiles = false;
   const songMetadataRequests = new Map<string, Promise<SaveSongInfoResponse>>();
 
   const runFileOperation = async <T>(operation: () => Promise<T>): Promise<T> => {
     if (duplicateDeletionPaths) throw new Error('正在处理重复歌曲，请等待当前操作完成');
+    if (renamingFiles) throw new Error('正在批量改名，请等待当前操作完成');
     activeFileOperations += 1;
     try { return await operation(); }
     finally { activeFileOperations -= 1; }
@@ -739,7 +741,23 @@ function createPlayerCore() {
     return runFileOperation(() => playerFileManager.deleteFromDisk(song));
   }
 
-  async function deleteDuplicateSongs(groups: DuplicateDeleteGroup[]): Promise<DuplicateDeleteResult> {
+  async function runToolboxRename<T>(operation: (sync: typeof playerFileManager.applyMovedPaths) => Promise<T>) {
+    const scan = libraryStore.libraryScanProgress;
+    if (scan && !scan.done && !scan.failed) throw new Error('音乐库正在扫描，请稍后再整理文件');
+    if (activeFileOperations) throw new Error('正在执行其他文件操作，请稍后重试');
+    return runFileOperation(async () => {
+      renamingFiles = true;
+      try {
+        libraryRuntime.dispose();
+        flushBufferedLibraryScanBatch();
+        return await operation(playerFileManager.applyMovedPaths);
+      } finally {
+        renamingFiles = false;
+      }
+    });
+  }
+
+  async function deleteDuplicateSongs(groups: DuplicateDeleteGroup[], permanent = false): Promise<DuplicateDeleteResult> {
     const paths = groups.flatMap(group => group.delete_files.map(file => file.path));
     if (paths.length === 0) return { deleted_paths: [], missing_paths: [], failures: [], warnings: [] };
     const scan = libraryStore.libraryScanProgress;
@@ -752,7 +770,7 @@ function createPlayerCore() {
       // This runtime's dispose only clears its scheduled refresh timer/idle callback.
       libraryRuntime.dispose();
       flushBufferedLibraryScanBatch();
-      return await performDuplicateDeletion(groups);
+      return await performDuplicateDeletion(groups, permanent);
     } finally {
       duplicateDeletionPaths = null;
     }
@@ -906,6 +924,7 @@ function createPlayerCore() {
     trackExternalSongEdit: externalSongEdits.trackExternalSongEdit,
     deleteFromDisk,
     deleteDuplicateSongs,
+    runToolboxRename,
     moveFilesToFolder,
     deleteFolder,
     moveFolderToFolder,

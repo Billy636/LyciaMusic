@@ -2,6 +2,7 @@ import { storeToRefs } from 'pinia';
 import type { FolderNode, LibrarySong, Song } from '../types';
 
 import { fileApi } from '../services/tauri/fileApi';
+import type { MovedMusicFilePath } from '../services/tauri/contracts';
 import { useCollectionsStore } from '../features/collections/store';
 import { useLibraryStore } from '../features/library/store';
 import { useFolderAlbumCollections } from '../features/library/useFolderAlbumCollections';
@@ -121,12 +122,17 @@ export const createPlayerFileManager = ({
   };
 
   const applyMovedPathState = (remap: (path: string) => string) => {
-    const remapSong = (song: Song): Song => ({
-      ...song,
-      path: remap(song.path),
-      cue_source_path: song.cue_source_path ? remap(song.cue_source_path) : song.cue_source_path,
-      cover_thumb_path: song.cover_thumb_path ? remap(song.cover_thumb_path) : song.cover_thumb_path,
-    });
+    const remapSong = (song: Song): Song => {
+      const path = remap(song.path);
+      const fileName = path.split(/[\\/]/).pop();
+      return {
+        ...song,
+        path,
+        name: fileName && !song.cue_source_path && fileName !== song.path.split(/[\\/]/).pop() ? fileName : song.name,
+        cue_source_path: song.cue_source_path ? remap(song.cue_source_path) : song.cue_source_path,
+        cover_thumb_path: song.cover_thumb_path ? remap(song.cover_thumb_path) : song.cover_thumb_path,
+      };
+    };
     const hasMovedPath = (song: Song) => remap(song.path) !== song.path
       || !!(song.cue_source_path && remap(song.cue_source_path) !== song.cue_source_path)
       || !!(song.cover_thumb_path && remap(song.cover_thumb_path) !== song.cover_thumb_path);
@@ -218,13 +224,16 @@ export const createPlayerFileManager = ({
     return result.new_path;
   });
 
-  const moveFilesToFolder = (paths: string[], targetFolder: string): Promise<number> => runFileMove(async () => {
-    const result = await fileApi.batchMoveMusicFiles(paths, targetFolder);
-    if (result.moved_paths.length === 0) return 0;
-
-    const movedPaths = new Map(result.moved_paths.map(({ old_path, new_path }) => [normalizePathForMatch(old_path), new_path]));
+  const applyMovedPaths = async (moves: MovedMusicFilePath[]) => {
+    if (!moves.length) return;
+    const movedPaths = new Map(moves.map(({ old_path, new_path }) => [normalizePathForMatch(old_path), new_path]));
     const currentSongChanged = applyMovedPathState(path => movedPaths.get(normalizePathForMatch(path)) ?? path);
     await refreshMovedPaths(currentSongChanged);
+  };
+
+  const moveFilesToFolder = (paths: string[], targetFolder: string): Promise<number> => runFileMove(async () => {
+    const result = await fileApi.batchMoveMusicFiles(paths, targetFolder);
+    await applyMovedPaths(result.moved_paths);
     return result.moved_paths.length;
   });
 
@@ -499,6 +508,7 @@ export const createPlayerFileManager = ({
     deleteFolder,
     moveFolderToFolder,
     moveFilePhysical,
+    applyMovedPaths,
     moveFilesToFolder,
     refreshFolder,
     removeFolder,
