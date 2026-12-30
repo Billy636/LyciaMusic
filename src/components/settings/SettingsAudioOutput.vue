@@ -482,6 +482,17 @@ onScopeDispose(() => {
   border-bottom: 0;
 }
 
+@supports selector(::-webkit-slider-thumb) {
+  input[type="range"]:focus {
+    outline: none;
+  }
+
+  input[type="range"]:focus-visible::-webkit-slider-thumb {
+    border-radius: 50%;
+    outline: 4px solid color-mix(in srgb, var(--app-accent) 28%, transparent);
+  }
+}
+
 .dark .desktop-setting-row {
   border-bottom-color: var(--settings-divider);
 }
