@@ -1786,7 +1786,62 @@ fn load_all_view_song_path_page(
         offset,
         limit,
         false,
+        None,
     )
+}
+
+// One count per app, scoped to its library connection. Subsequent pages use
+// the exact SQL filter and bindings, including index readiness and artist mode.
+#[derive(Default, Clone)]
+pub struct SearchPageCount(std::sync::Arc<std::sync::Mutex<Option<CachedCount>>>);
+
+struct CachedCount {
+    filter: String,
+    params: Vec<String>,
+    changes: u64,
+    data_version: i64,
+    total: u64,
+}
+
+fn count_matching_paths(
+    conn: &rusqlite::Connection,
+    filter: &str,
+    params: &[String],
+    cache: Option<&SearchPageCount>,
+) -> Result<u64, String> {
+    let mut cached = cache.and_then(|state| state.0.lock().ok());
+    // total_changes covers this connection. data_version covers other writers.
+    let changes = conn.total_changes();
+    let version = conn
+        .query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0))
+        .ok();
+    if let (Some(entry), Some(version)) = (cached.as_deref().and_then(Option::as_ref), version) {
+        if entry.changes == changes
+            && entry.data_version == version
+            && entry.filter == filter
+            && entry.params == params
+        {
+            return Ok(entry.total);
+        }
+    }
+    let total = conn
+        .query_row(
+            &format!("SELECT COUNT(*) FROM songs{filter}"),
+            rusqlite::params_from_iter(params.iter()),
+            |row| row.get::<_, i64>(0),
+        )
+        .map_err(|error| error.to_string())?
+        .max(0) as u64;
+    if let (Some(slot), Some(data_version)) = (cached.as_deref_mut(), version) {
+        *slot = Some(CachedCount {
+            filter: filter.to_owned(),
+            params: params.to_vec(),
+            changes,
+            data_version,
+            total,
+        });
+    }
+    Ok(total)
 }
 
 fn load_all_view_song_path_page_with_artist_mode(
@@ -1798,6 +1853,7 @@ fn load_all_view_song_path_page_with_artist_mode(
     offset: u32,
     limit: u32,
     album_artist: bool,
+    count_cache: Option<&SearchPageCount>,
 ) -> Result<LibrarySongPathPage, String> {
     if matches!(sort_mode, LibrarySongSortMode::Artist) {
         register_song_sorting(conn)?;
@@ -1813,14 +1869,7 @@ fn load_all_view_song_path_page_with_artist_mode(
         search_index_is_complete(conn),
         album_artist,
     );
-    let total = conn
-        .query_row(
-            &format!("SELECT COUNT(*) FROM songs{filter}"),
-            rusqlite::params_from_iter(params.iter()),
-            |row| row.get::<_, i64>(0),
-        )
-        .map_err(|error| error.to_string())?
-        .max(0) as u64;
+    let total = count_matching_paths(conn, &filter, &params, count_cache)?;
 
     let (join, order) = if has_query && matches!(sort_mode, LibrarySongSortMode::Title) {
         (
@@ -1858,8 +1907,10 @@ pub async fn get_library_song_path_page_for_all_view(
     limit: u32,
     album_artist: Option<bool>,
     db_state: State<'_, DbState>,
+    count_cache: State<'_, SearchPageCount>,
 ) -> Result<LibrarySongPathPage, String> {
     let db_conn = db_state.conn.clone();
+    let count_cache = count_cache.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let conn = db_conn.lock().map_err(|error| error.to_string())?;
         load_all_view_song_path_page_with_artist_mode(
@@ -1871,6 +1922,7 @@ pub async fn get_library_song_path_page_for_all_view(
             offset,
             limit,
             album_artist.unwrap_or(false),
+            Some(&count_cache),
         )
     })
     .await

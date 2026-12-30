@@ -161,6 +161,8 @@ export function useLibraryCurrentViewSongs({
       // 过期响应由 requestId 与 activeAllSearchKey 双守卫拦截，不会错误落地
       if (query.trim() && sortMode !== 'custom') {
         activeAllSearchKey.value = nextQueryKey;
+        // Keep old rows visible but do not paginate them under the new filter.
+        allSearchLoadingMore.value = true;
         try {
           const page = await tauriInvoke('get_library_song_path_page_for_all_view', {
             query,
@@ -179,6 +181,8 @@ export function useLibraryCurrentViewSongs({
             allViewSongPaths.value = [];
             allSearchTotal.value = 0;
           }
+        } finally {
+          if (requestId === allViewRequestId) allSearchLoadingMore.value = false;
         }
         return;
       }
@@ -465,11 +469,11 @@ export function useLibraryCurrentViewSongs({
     ],
     async ([viewMode, filter, query, currentLocalSortMode, currentAlbumSortMode]) => {
       const requestId = ++detailViewRequestId;
+      detailSearchHasMore.value = false;
       const albumArtist = viewMode === 'artist' && currentArtistBrowseMode.value === 'albumArtist';
 
       if (!filter || (viewMode !== 'artist' && viewMode !== 'album')) {
         detailViewSongPaths.value = [];
-        detailSearchHasMore.value = false;
         return;
       }
 
@@ -493,7 +497,6 @@ export function useLibraryCurrentViewSongs({
           }
           return;
         }
-        detailSearchHasMore.value = false;
         const paths = viewMode === 'artist'
           ? currentLocalSortMode === 'custom'
             ? await loadAllViewSongPaths({
@@ -823,7 +826,7 @@ export function useLibraryCurrentViewSongs({
         });
         if (requestId === allViewRequestId && queryKey === activeAllSearchKey.value && offset === allViewSongPaths.value.length) {
           allViewSongPaths.value = [...allViewSongPaths.value, ...page.paths];
-          allSearchTotal.value = page.total;
+          allSearchTotal.value = page.paths.length ? page.total : offset;
         }
       } finally {
         if (requestId === allViewRequestId) {
@@ -910,7 +913,7 @@ export function useLibraryCurrentViewSongs({
           && filter === filterCondition.value && artistMode === currentArtistBrowseMode.value
           && offset === detailViewSongPaths.value.length) {
           detailViewSongPaths.value = [...detailViewSongPaths.value, ...page.paths];
-          detailSearchHasMore.value = detailViewSongPaths.value.length < page.total;
+          detailSearchHasMore.value = page.paths.length > 0 && detailViewSongPaths.value.length < page.total;
         }
       }
     } finally {
