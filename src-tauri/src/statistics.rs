@@ -1,5 +1,7 @@
 use crate::database::DbState;
-use crate::music::search::load_matching_song_paths;
+use crate::music::search::{
+    build_song_search_predicate, load_matching_song_paths, search_index_is_complete,
+};
 use crate::music::sorting::{artist_song_sort_key, ArtistSongSortMetadata};
 use crate::music::utils::{format_distribution_bucket, is_lossless_audio, normalize_path};
 use rusqlite::OptionalExtension;
@@ -1182,16 +1184,33 @@ fn load_song_catalog_row(
     .map_err(|e| e.to_string())
 }
 
-fn load_song_view_row(
+fn load_song_view_rows(
     conn: &rusqlite::Connection,
-    normalized_path: &str,
-) -> Result<Option<SongViewRow>, String> {
-    conn.query_row(
-        "SELECT path, title, artist, artist_names, effective_artist_names, album, album_artist, album_key, added_at, file_modified_at, disc_number, track_number
-         FROM songs
-         WHERE path = ?1",
-        [normalized_path],
-        |row| {
+    paths_json: &str,
+    query: Option<&str>,
+) -> Result<Vec<SongViewRow>, String> {
+    let query = query.filter(|value| !value.trim().is_empty());
+    let (predicate, params) = build_song_search_predicate(
+        "s",
+        query,
+        query.is_some() && search_index_is_complete(conn),
+    );
+    // A nonblank search containing only token separators has no matches.
+    if query.is_some() && predicate.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    // Preserve duplicate paths and input order for ties in the stable view sort.
+    let sql = format!(
+        "SELECT s.path, s.title, s.artist, s.artist_names, s.effective_artist_names, s.album,
+                s.album_artist, s.album_key, s.added_at, s.file_modified_at, s.disc_number, s.track_number
+         FROM json_each(?) p JOIN songs s ON s.path = p.value{predicate}
+         ORDER BY p.key"
+    );
+    let args = std::iter::once(paths_json).chain(params.iter().map(String::as_str));
+    let mut stmt = conn.prepare_cached(&sql).map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(rusqlite::params_from_iter(args), |row| {
             Ok(SongViewRow {
                 path: row.get::<_, String>(0)?,
                 title: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
@@ -1206,10 +1225,10 @@ fn load_song_view_row(
                 disc_number: row.get::<_, Option<String>>(10)?,
                 track_number: row.get::<_, Option<String>>(11)?,
             })
-        },
-    )
-    .optional()
-    .map_err(|e| e.to_string())
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -1322,8 +1341,9 @@ mod song_view_sort_tests {
         )
         .expect("create song metadata");
 
-        let row = load_song_view_row(&conn, "/music/song.flac")
+        let row = load_song_view_rows(&conn, r#"["/music/song.flac"]"#, None)
             .expect("load song")
+            .pop()
             .expect("song exists");
 
         assert_eq!(row.disc_number.as_deref(), Some("2/3"));
@@ -2255,8 +2275,8 @@ pub fn get_recent_album_catalog(
 }
 
 #[tauri::command]
-pub fn get_favorite_song_paths_view(
-    db: State<DbState>,
+pub async fn get_favorite_song_paths_view(
+    db: State<'_, DbState>,
     favorite_paths: Vec<String>,
     query: Option<String>,
     sort_mode: SongPathSortMode,
@@ -2269,64 +2289,46 @@ pub fn get_favorite_song_paths_view(
         return Ok(Vec::new());
     }
 
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    let matching_paths = query
-        .as_deref()
-        .filter(|value| !value.trim().is_empty())
-        .map(|value| load_matching_song_paths(&conn, value))
-        .transpose()?;
-    let normalized_filter_type = detail_filter_type
-        .map(|value| value.trim().to_lowercase())
-        .filter(|value| !value.is_empty());
-    let normalized_filter_value = detail_filter_value
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty());
-    let mut rows: Vec<SongViewRow> = Vec::new();
-
-    for path in favorite_paths {
-        let normalized_path = normalize_path(&path);
-        if normalized_path.is_empty() {
-            continue;
-        }
-
-        let Some(row) = load_song_view_row(&conn, &normalized_path)? else {
-            continue;
+    let db_conn = db.conn.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        // normalize_path can access the filesystem. Keep it and sorting outside the database lock.
+        let paths: Vec<_> = favorite_paths
+            .into_iter()
+            .map(|path| normalize_path(&path))
+            .filter(|path| !path.is_empty())
+            .collect();
+        let mut rows = {
+            let paths_json = serde_json::to_string(&paths).map_err(|e| e.to_string())?;
+            drop(paths);
+            let conn = db_conn.lock().map_err(|e| e.to_string())?;
+            load_song_view_rows(&conn, &paths_json, query.as_deref())?
         };
 
-        let matches_detail_filter = match (
-            normalized_filter_type.as_deref(),
-            normalized_filter_value.as_deref(),
-        ) {
-            (Some("artist"), Some(filter_value)) => song_has_artist(&row, filter_value),
-            (Some("album"), Some(filter_value)) => resolve_view_album_key(&row) == filter_value,
-            _ => true,
-        };
-
-        if !matches_detail_filter {
-            continue;
+        let filter_type = detail_filter_type.map(|value| value.trim().to_lowercase());
+        let filter_value = detail_filter_value
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        match (filter_type.as_deref(), filter_value) {
+            (Some("artist"), Some(value)) => rows.retain(|row| song_has_artist(row, value)),
+            (Some("album"), Some(value)) => rows.retain(|row| resolve_view_album_key(row) == value),
+            _ => {}
         }
 
-        let matches_search = matching_paths
-            .as_ref()
-            .map(|paths| paths.contains(&row.path))
-            .unwrap_or(true);
-
-        if matches_search {
-            rows.push(row);
-        }
-    }
-
-    sort_song_view_rows(&mut rows, &sort_mode);
-    let offset = offset.unwrap_or(0) as usize;
-    let limit = limit
-        .map(|value| value.clamp(1, 512) as usize)
-        .unwrap_or(usize::MAX);
-    Ok(rows
-        .into_iter()
-        .skip(offset)
-        .take(limit)
-        .map(|row| row.path)
-        .collect())
+        sort_song_view_rows(&mut rows, &sort_mode);
+        let offset = offset.unwrap_or(0) as usize;
+        let limit = limit
+            .map(|value| value.clamp(1, 512) as usize)
+            .unwrap_or(usize::MAX);
+        Ok(rows
+            .into_iter()
+            .skip(offset)
+            .take(limit)
+            .map(|row| row.path)
+            .collect())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

@@ -1,5 +1,6 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue';
 import { useLibraryStore } from './store';
+import { appendSearchPage } from './searchPages';
 import { useFolderSongScope } from './useFolderSongScope';
 import { storeToRefs } from 'pinia';
 import { useNavigationStore } from '../../shared/stores/navigation';
@@ -90,7 +91,7 @@ export function useLibraryCurrentViewSongs({
   const folderSearchHasMore = ref(false);
   const playlistSearchHasMore = ref(false);
   const detailSearchHasMore = ref(false);
-  const secondarySearchLoadingMore = ref(false);
+  let loadingMoreFor: string[] | undefined;
   let allViewRequestId = 0;
   let favoriteViewRequestId = 0;
   let recentViewRequestId = 0;
@@ -261,17 +262,16 @@ export function useLibraryCurrentViewSongs({
     ],
     async ([viewMode, paths, query, currentFavTab, detailFilter, sortMode]) => {
       const requestId = ++favoriteViewRequestId;
+      favoriteSearchHasMore.value = false;
 
       if (viewMode !== 'favorites') {
         favoriteViewSongPaths.value = [];
-        favoriteSearchHasMore.value = false;
         return;
       }
 
       const effectiveDetailFilter = currentFavTab === 'songs' ? null : detailFilter;
       if (paths.length === 0 || (currentFavTab !== 'songs' && !effectiveDetailFilter)) {
         favoriteViewSongPaths.value = [];
-        favoriteSearchHasMore.value = false;
         return;
       }
 
@@ -297,7 +297,6 @@ export function useLibraryCurrentViewSongs({
           }
           return;
         }
-        favoriteSearchHasMore.value = false;
         const nextPaths = await loadFavoriteSongPaths({
           favoritePaths: paths,
           query,
@@ -414,16 +413,15 @@ export function useLibraryCurrentViewSongs({
     [currentViewMode, playlists, filterCondition, searchQuery, playlistSortMode, canonicalSongPaths, searchRevision],
     async ([viewMode, , , query, sortMode]) => {
       const requestId = ++playlistViewRequestId;
+      playlistSearchHasMore.value = false;
       if (viewMode !== 'playlist') {
         playlistViewSongPaths.value = [];
-        playlistSearchHasMore.value = false;
         return;
       }
 
       const paths = currentPlaylistPaths.value;
       if (paths.length === 0) {
         playlistViewSongPaths.value = [];
-        playlistSearchHasMore.value = false;
         return;
       }
 
@@ -442,7 +440,6 @@ export function useLibraryCurrentViewSongs({
           }
           return;
         }
-        playlistSearchHasMore.value = false;
         const resolvedPaths = await loadCompletePlaylistPaths(paths, query, sortMode);
         if (requestId === playlistViewRequestId) {
           playlistViewSongPaths.value = resolvedPaths;
@@ -831,7 +828,7 @@ export function useLibraryCurrentViewSongs({
           limit: 256,
         });
         if (requestId === allViewRequestId && queryKey === activeAllSearchKey.value && offset === allViewSongPaths.value.length) {
-          allViewSongPaths.value = [...allViewSongPaths.value, ...page.paths];
+          allViewSongPaths.value = appendSearchPage(allViewSongPaths.value, page.paths);
           allSearchTotal.value = page.paths.length ? page.total : offset;
         }
       } finally {
@@ -842,14 +839,16 @@ export function useLibraryCurrentViewSongs({
       return;
     }
 
-    if (secondarySearchLoadingMore.value) {
-      return;
-    }
+    // A slow request for a previous list must not block pagination of a new one.
+    const previousPaths = currentViewSongPaths.value;
+    if (loadingMoreFor === previousPaths) return;
     const query = searchQuery.value;
     const viewMode = currentViewMode.value;
-    secondarySearchLoadingMore.value = true;
+    loadingMoreFor = previousPaths;
     try {
       if (viewMode === 'favorites' && favoriteSearchHasMore.value && localSortMode.value !== 'custom') {
+        const requestId = favoriteViewRequestId;
+        const offset = favoriteViewSongPaths.value.length;
         const effectiveDetailFilter = favTab.value === 'songs' ? null : favDetailFilter.value;
         const paths = await tauriInvoke('get_favorite_song_paths_view', {
           favoritePaths: favoriteSongPaths.value,
@@ -857,11 +856,12 @@ export function useLibraryCurrentViewSongs({
           sortMode: localSortMode.value,
           detailFilterType: effectiveDetailFilter?.type,
           detailFilterValue: effectiveDetailFilter?.name,
-          offset: favoriteViewSongPaths.value.length,
+          offset,
           limit: 256,
         });
-        if (query === searchQuery.value && viewMode === currentViewMode.value) {
-          favoriteViewSongPaths.value = [...favoriteViewSongPaths.value, ...paths];
+        if (requestId === favoriteViewRequestId && query === searchQuery.value && viewMode === currentViewMode.value
+          && offset === favoriteViewSongPaths.value.length) {
+          favoriteViewSongPaths.value = appendSearchPage(favoriteViewSongPaths.value, paths);
           favoriteSearchHasMore.value = paths.length === 256;
         }
       } else if (viewMode === 'folder' && folderSearchHasMore.value && folderSortMode.value !== 'custom') {
@@ -880,20 +880,23 @@ export function useLibraryCurrentViewSongs({
         if (requestId === folderViewRequestId && query === searchQuery.value && viewMode === currentViewMode.value
           && folderPath === currentFolderFilter.value && recursive === includeSubfolders.value
           && offset === folderViewSongPaths.value.length) {
-          folderViewSongPaths.value = [...folderViewSongPaths.value, ...paths];
+          folderViewSongPaths.value = appendSearchPage(folderViewSongPaths.value, paths);
           folderSearchHasMore.value = paths.length === 256;
         }
       } else if (viewMode === 'playlist' && playlistSearchHasMore.value && playlistSortMode.value !== 'custom') {
-        const playlist = playlists.value.find(item => item.id === filterCondition.value);
+        const requestId = playlistViewRequestId;
+        const playlistId = filterCondition.value;
+        const offset = playlistViewSongPaths.value.length;
         const paths = await tauriInvoke('get_favorite_song_paths_view', {
-          favoritePaths: playlist?.songPaths ?? [],
+          favoritePaths: currentPlaylistPaths.value,
           query,
           sortMode: playlistSortMode.value,
-          offset: playlistViewSongPaths.value.length,
+          offset,
           limit: 256,
         });
-        if (query === searchQuery.value && viewMode === currentViewMode.value) {
-          playlistViewSongPaths.value = [...playlistViewSongPaths.value, ...paths];
+        if (requestId === playlistViewRequestId && query === searchQuery.value && viewMode === currentViewMode.value
+          && playlistId === filterCondition.value && offset === playlistViewSongPaths.value.length) {
+          playlistViewSongPaths.value = appendSearchPage(playlistViewSongPaths.value, paths);
           playlistSearchHasMore.value = paths.length === 256;
         }
       } else if ((viewMode === 'artist' || viewMode === 'album') && detailSearchHasMore.value) {
@@ -918,12 +921,12 @@ export function useLibraryCurrentViewSongs({
         if (requestId === detailViewRequestId && query === searchQuery.value && viewMode === currentViewMode.value
           && filter === filterCondition.value && artistMode === currentArtistBrowseMode.value
           && offset === detailViewSongPaths.value.length) {
-          detailViewSongPaths.value = [...detailViewSongPaths.value, ...page.paths];
+          detailViewSongPaths.value = appendSearchPage(detailViewSongPaths.value, page.paths);
           detailSearchHasMore.value = page.paths.length > 0 && detailViewSongPaths.value.length < page.total;
         }
       }
     } finally {
-      secondarySearchLoadingMore.value = false;
+      if (loadingMoreFor === previousPaths) loadingMoreFor = undefined;
     }
   };
 

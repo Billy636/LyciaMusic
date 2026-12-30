@@ -1,5 +1,6 @@
 import { computed, shallowRef } from 'vue';
 
+import { extendsSearchPage } from '../features/library/searchPages';
 import { tauriInvoke } from '../services/tauri/invoke';
 import type { LibrarySong } from '../types';
 import { resolveSongPageCachePolicy } from '../utils/songPageCachePolicy';
@@ -24,13 +25,12 @@ export function useLibrarySongWindowCache() {
 
   let activePaths: string[] | null = null;
   let activePageSize = 0;
-  let generation = 0;
-  let ensureSequence = 0;
+  let protectedPages = new Set<number>();
+  let maxCachedPages = 0;
   let accessSequence = 0;
 
   const reset = (paths: string[] | null = null, pageSize = 0) => {
-    generation += 1;
-    ensureSequence += 1;
+    protectedPages.clear();
     activePaths = paths;
     activePageSize = pageSize;
     songsByIndex.value = new Map();
@@ -42,10 +42,11 @@ export function useLibrarySongWindowCache() {
   };
 
   const removePage = (pageIndex: number) => {
+    inFlightPages.delete(pageIndex);
+    pageLastAccess.delete(pageIndex);
     if (!loadedPages.delete(pageIndex)) {
       return;
     }
-    pageLastAccess.delete(pageIndex);
     const firstIndex = pageIndex * activePageSize;
     const nextSongs = new Map(songsByIndex.value);
     for (let index = firstIndex; index < firstIndex + activePageSize; index += 1) {
@@ -55,7 +56,7 @@ export function useLibrarySongWindowCache() {
     loadedPageCount.value = loadedPages.size;
   };
 
-  const prunePages = (maxCachedPages: number, protectedPages: Set<number>) => {
+  const prunePages = () => {
     if (loadedPages.size <= maxCachedPages) {
       return;
     }
@@ -69,7 +70,7 @@ export function useLibrarySongWindowCache() {
     }
   };
 
-  const loadPage = (pageIndex: number, paths: string[], requestGeneration: number) => {
+  const loadPage = (pageIndex: number, paths: string[]) => {
     pageLastAccess.set(pageIndex, ++accessSequence);
     if (loadedPages.has(pageIndex)) {
       return Promise.resolve();
@@ -88,7 +89,7 @@ export function useLibrarySongWindowCache() {
 
     const request = tauriInvoke('get_library_songs_by_paths', { paths: pagePaths })
       .then((songs) => {
-        if (generation !== requestGeneration || activePaths !== paths) {
+        if (inFlightPages.get(pageIndex) !== request) {
           return;
         }
 
@@ -104,14 +105,18 @@ export function useLibrarySongWindowCache() {
         loadedPages.add(pageIndex);
         loadedPageCount.value = loadedPages.size;
         lastError.value = null;
+        // A previous viewport can finish after the current one. Always use
+        // the latest window and budget, even if scrolling has already stopped.
+        prunePages();
       })
       .catch((error) => {
-        if (generation === requestGeneration) {
+        if (inFlightPages.get(pageIndex) === request) {
+          pageLastAccess.delete(pageIndex);
           lastError.value = error;
         }
       })
       .finally(() => {
-        if (generation === requestGeneration) {
+        if (inFlightPages.get(pageIndex) === request) {
           inFlightPages.delete(pageIndex);
         }
       });
@@ -138,31 +143,34 @@ export function useLibrarySongWindowCache() {
     });
 
     if (activePaths !== paths || activePageSize !== policy.pageSize) {
-      reset(paths, policy.pageSize);
+      if (activePaths && activePageSize === policy.pageSize && extendsSearchPage(activePaths, paths)) {
+        // An old partial last page no longer covers all of its indices.
+        if (activePaths.length % activePageSize) removePage(Math.floor(activePaths.length / activePageSize));
+        activePaths = paths;
+      } else {
+        reset(paths, policy.pageSize);
+      }
     }
-    const ensureId = ++ensureSequence;
     if (paths.length === 0 || policy.pageSize === 0) {
       return;
     }
 
-    const requestGeneration = generation;
     const firstVisiblePage = Math.floor(Math.max(0, start) / policy.pageSize);
     const lastVisiblePage = Math.floor(Math.max(start, end - 1) / policy.pageSize);
     const lastLibraryPage = Math.max(0, Math.ceil(paths.length / policy.pageSize) - 1);
     const firstRequestedPage = Math.max(0, firstVisiblePage - policy.prefetchPages);
     const lastRequestedPage = Math.min(lastLibraryPage, lastVisiblePage + policy.prefetchPages);
-    const protectedPages = new Set<number>();
+    maxCachedPages = policy.maxCachedPages;
+    protectedPages = new Set<number>();
     const requests: Promise<void>[] = [];
 
     for (let pageIndex = firstRequestedPage; pageIndex <= lastRequestedPage; pageIndex += 1) {
       protectedPages.add(pageIndex);
-      requests.push(loadPage(pageIndex, paths, requestGeneration));
+      requests.push(loadPage(pageIndex, paths));
     }
 
+    prunePages();
     await Promise.all(requests);
-    if (generation === requestGeneration && ensureId === ensureSequence) {
-      prunePages(policy.maxCachedPages, protectedPages);
-    }
   };
 
   return {
