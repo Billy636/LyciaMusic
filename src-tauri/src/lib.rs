@@ -61,9 +61,10 @@ use music::{
 };
 use player::{
     get_audio_visualizer_samples, get_current_output_device, get_output_devices,
-    get_playback_progress, get_track_loudness_info, pause_audio, play_audio, resume_audio,
-    seek_audio, set_audio_output_mode, set_audio_visualizer_enabled, set_equalizer_settings,
-    set_output_device, set_volume, stop_audio, update_loudness_settings, update_playback_metadata,
+    get_playback_progress, get_track_loudness_info, pause_audio, play_audio, prepare_crossfade,
+    resume_audio, seek_audio, set_audio_output_mode, set_audio_visualizer_enabled,
+    set_equalizer_settings, set_output_device, set_volume, stop_audio, update_loudness_settings,
+    update_playback_metadata,
 };
 use remote::{
     add_remote_source, clear_remote_cache, get_remote_cache_usage, get_remote_sources,
@@ -193,6 +194,7 @@ pub fn run() {
             show_in_folder,
             delete_music_file,
             play_audio,
+            prepare_crossfade,
             update_playback_metadata,
             pause_audio,
             stop_audio,

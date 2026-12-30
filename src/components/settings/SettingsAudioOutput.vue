@@ -295,11 +295,48 @@ onScopeDispose(() => {
         </div>
         <div class="desktop-setting-row">
           <div class="flex-1 space-y-1">
-            <label for="track-interval" class="text-sm font-medium text-gray-800 dark:text-gray-200">歌曲播放间隔</label>
-            <div class="text-xs app-text-secondary">歌曲播完后，等待指定时间再自动播放下一首。</div>
+            <div class="text-sm font-medium text-gray-800 dark:text-gray-200">歌曲交叉淡化</div>
+            <div id="crossfade-description" class="text-xs app-text-secondary max-w-xl">
+              自动切歌时，上一首渐弱，下一首同时渐强。仅适用于共享模式下的本地歌曲，单曲循环和 CUE 曲目除外。
+              <span v-if="isWasapiExclusiveEnabled" class="block mt-1 text-brand-ink">当前为 WASAPI 独占模式，切换到共享模式后生效。</span>
+            </div>
           </div>
+          <button
+            type="button"
+            role="switch"
+            aria-label="歌曲交叉淡化"
+            aria-describedby="crossfade-description"
+            :aria-checked="!!settings.audio.crossfadeEnabled"
+            class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            :class="settings.audio.crossfadeEnabled ? 'bg-brand' : 'bg-gray-300 dark:bg-gray-700'"
+            @click="settings.audio.crossfadeEnabled = !settings.audio.crossfadeEnabled"
+          >
+            <span
+              class="inline-block h-4 w-4 transform rounded-full bg-white transition duration-200 ease-in-out shadow-sm"
+              :class="settings.audio.crossfadeEnabled ? 'translate-x-6' : 'translate-x-1'"
+            />
+          </button>
+        </div>
+        <div v-if="settings.audio.crossfadeEnabled" class="desktop-setting-row">
+          <label for="crossfade-seconds" class="pl-4 text-sm font-medium text-gray-800 dark:text-gray-200">交叉淡化时长</label>
           <div class="flex items-center gap-3">
+            <input id="crossfade-seconds" v-model.number="settings.audio.crossfadeSeconds"
+              type="range" min="1" max="12" step="1" :aria-valuetext="(settings.audio.crossfadeSeconds ?? 5) + ' 秒'"
+              class="w-36 accent-brand" />
+            <output for="crossfade-seconds" class="w-10 text-right text-sm tabular-nums">{{ settings.audio.crossfadeSeconds ?? 5 }} 秒</output>
+          </div>
+        </div>
+        <div class="desktop-setting-row">
+          <div class="flex-1 space-y-1">
+            <label for="track-interval" class="text-sm font-medium text-gray-800 dark:text-gray-200">歌曲播放间隔</label>
+            <div id="track-interval-description" class="text-xs app-text-secondary" aria-live="polite">
+              <template v-if="settings.audio.crossfadeEnabled">交叉淡化已开启，关闭后恢复原有播放间隔。</template>
+              <template v-else>歌曲播完后，等待指定时间再自动播放下一首。</template>
+            </div>
+          </div>
+          <div class="flex items-center gap-3" :class="{ 'opacity-50': settings.audio.crossfadeEnabled }">
             <input id="track-interval" v-model.number="settings.audio.trackIntervalSeconds"
+              :disabled="settings.audio.crossfadeEnabled" aria-describedby="track-interval-description"
               type="range" min="0" max="15" step="1" :aria-valuetext="(settings.audio.trackIntervalSeconds ?? 0) + ' 秒'"
               class="w-36 accent-brand" />
             <output for="track-interval" class="w-10 text-right text-sm tabular-nums">{{ settings.audio.trackIntervalSeconds ?? 0 }} 秒</output>

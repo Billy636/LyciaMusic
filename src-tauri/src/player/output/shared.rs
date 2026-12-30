@@ -1,10 +1,14 @@
+use crate::player::crossfade::CrossfadeHandle;
 use crate::player::output::{OutputBackend, OutputError};
 use cpal::traits::{DeviceTrait, HostTrait};
 use rodio::{OutputStream, OutputStreamHandle, Sink};
+use std::cell::RefCell;
+
 pub(crate) struct SharedOutputBackend {
-    _stream: OutputStream,
+    stream: OutputStream,
     handle: OutputStreamHandle,
     active_device_name: String,
+    pub(in crate::player) crossfade: RefCell<Option<CrossfadeHandle>>,
 }
 
 impl SharedOutputBackend {
@@ -35,14 +39,19 @@ impl SharedOutputBackend {
             .map_err(|error| OutputError::Stream(error.to_string()))?;
 
         Ok(Self {
-            _stream: stream,
+            stream,
             handle,
             active_device_name,
+            crossfade: RefCell::new(None),
         })
     }
 
+    pub(crate) fn sample_rate(&self) -> u32 {
+        self.stream.sample_rate()
+    }
+
     pub(crate) fn has_stream_error(&self) -> bool {
-        self._stream.has_stream_error()
+        self.stream.has_stream_error()
     }
 }
 

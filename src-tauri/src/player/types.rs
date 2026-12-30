@@ -269,6 +269,7 @@ mod shared_progress_tests {
 
 pub enum AudioCommand {
     Play {
+        crossfade: Option<(PreparedCrossfade, u64)>,
         fade_enabled: bool,
         source: AudioSource,
         output_mode: AudioOutputMode,
@@ -401,7 +402,22 @@ impl AudioSource {
     }
 }
 
+pub struct PreparedCrossfade {
+    pub from_playback_id: u64,
+    pub path: String,
+    pub source: crate::player::decoder_thread::PrefetchConsumerSource,
+    pub volume_balance_gain: f32,
+}
+
+#[derive(Default)]
+pub struct CrossfadePreparation {
+    pub revision: u64,
+    pub eligible: bool,
+    pub prepared: Option<PreparedCrossfade>,
+}
+
 pub struct PlayerState {
+    pub prepared_crossfade: Mutex<CrossfadePreparation>,
     pub tx: Mutex<Sender<AudioCommand>>,
     pub progress: Arc<SharedProgress>,
     pub playback_id: Arc<AtomicU64>,

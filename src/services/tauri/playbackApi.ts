@@ -3,6 +3,7 @@ import type {
   AudioDevice,
   AudioOutputStatus,
   PlayAudioOptions,
+  TauriCommandMap,
   SeekAudioOptions,
   UpdateLoudnessSettingsOptions,
   UpdatePlaybackMetadataOptions,
@@ -43,6 +44,8 @@ export const playbackApi = {
   }) =>
     tauriInvoke('record_play', { payload }),
   playAudio: (options: PlayAudioOptions): Promise<number> => tauriInvoke('play_audio', options),
+  prepareCrossfade: (options: TauriCommandMap['prepare_crossfade']['payload']) =>
+    tauriInvoke('prepare_crossfade', options),
   updatePlaybackMetadata: (options: UpdatePlaybackMetadataOptions): Promise<void> =>
     tauriInvoke('update_playback_metadata', options),
   pauseAudio: (fadeEnabled = false): Promise<void> => tauriInvoke('pause_audio', { fadeEnabled }),

@@ -186,6 +186,48 @@ export const createPlayerQueue = ({
     return { kind: 'ordered', path: paths[index], paths, index } as const;
   };
 
+  const consumeTarget = (
+    target: NonNullable<ReturnType<typeof resolveTarget>>,
+    source?: PlaybackSource,
+  ): QueuePlaySongOptions | undefined => {
+    const options: QueuePlaySongOptions = { preserveQueue: true };
+    if (source) options.source = source;
+    if (target.kind === 'temporary') {
+      if (tempQueuePaths.value[0] !== target.path) return;
+      options.playlistId = null;
+      options.clearShuffleFuture = false;
+      tempQueuePaths.value = tempQueuePaths.value.slice(1);
+    } else if (target.kind === 'remembered') {
+      target.stack.length = target.index;
+      options.clearShuffleFuture = false;
+    }
+    return options;
+  };
+
+  const resolveCrossfadeTarget = () => {
+    if (!currentSong.value || playMode.value === 1 || navigating.value) return;
+    const target = resolveTarget('next');
+    if (target?.path && target.path !== currentSong.value.path) return target;
+  };
+
+  const peekNextSong = async (): Promise<Song | undefined> => {
+    const path = resolveCrossfadeTarget()?.path;
+    if (!path) return;
+    const cached = getCachedSong(path);
+    if (cached) return cached;
+
+    const requestId = navigationRequestId;
+    const song = await loadSong(path).catch(() => null);
+    if (requestId !== navigationRequestId || song?.path !== path) return;
+    if (resolveCrossfadeTarget()?.path === path) return song;
+  };
+
+  // The queue may change while the decoder prepares the preview.
+  const takeCrossfadeTarget = (path: string): QueuePlaySongOptions | undefined => {
+    const target = resolveCrossfadeTarget();
+    if (target && target.path === path) return consumeTarget(target, 'auto');
+  };
+
   const navigate = async (direction: 'next' | 'previous', source?: PlaybackSource) => {
     const target = resolveTarget(direction);
     if (!target?.path) return;
@@ -195,28 +237,18 @@ export const createPlayerQueue = ({
     try {
       const song = getCachedSong(target.path) ?? await loadSong(target.path);
       if (requestId !== navigationRequestId) return;
-      const options: QueuePlaySongOptions = { preserveQueue: true };
-      if (source) options.source = source;
-      if (target.kind === 'temporary') {
-        if (tempQueuePaths.value[0] !== target.path) return;
-        options.playlistId = null;
-        options.clearShuffleFuture = false;
-        tempQueuePaths.value = tempQueuePaths.value.slice(1);
-      }
-      if (target.kind === 'remembered') {
-        target.stack.length = target.index;
-        options.clearShuffleFuture = false;
-        if (song && direction === 'previous') {
-          if (currentSong.value) pushBounded(shuffleFuture, currentSong.value.path);
-          options.updateShuffleHistory = false;
-        }
-      }
+      const options = consumeTarget(target, source);
+      if (!options) return;
       if (!song) {
         if (playMode.value === 2) {
           shuffleCycle.discard(target.path);
           persistShuffle();
         }
         return;
+      }
+      if (target.kind === 'remembered' && direction === 'previous') {
+        if (currentSong.value) pushBounded(shuffleFuture, currentSong.value.path);
+        options.updateShuffleHistory = false;
       }
       const playing = playSong(song, options);
       if (target.kind === 'ordered') preloadAdjacentSongs(target.paths, target.index);
@@ -303,6 +335,8 @@ export const createPlayerQueue = ({
     handleBeforePlay,
     isNavigating: () => navigating.value,
     peekSwitchPath: (direction: 'next' | 'previous') => resolveTarget(direction)?.path,
+    peekNextSong,
+    takeCrossfadeTarget,
     nextSong: (source?: PlaybackSource) => void navigate('next', source),
     prevSong: (source?: PlaybackSource) => void navigate('previous', source),
     clearQueue,

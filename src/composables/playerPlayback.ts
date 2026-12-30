@@ -10,6 +10,7 @@ import { isRemoteSong } from '../utils/remoteSong';
 import { coverCandidates } from '../features/playback/coverCandidates';
 import { useCoverCache } from './useCoverCache';
 import { useRenderingPower } from './renderingPower';
+import { createPlayerCrossfade, type CrossfadeQueue } from './playerCrossfade';
 
 export interface PlaySongOptions {
   // An explicit null bypasses queue attribution for temporary tracks and auditions.
@@ -21,6 +22,7 @@ export interface PlaySongOptions {
   preserveQueue?: boolean;
   insertAfterCurrent?: boolean;
   startTime?: number;
+  crossfade?: { fromPlaybackId: number; crossfadeMs: number };
 }
 
 interface SeekCompletedPayload {
@@ -39,9 +41,11 @@ export interface PlaybackFinishedPayload {
 
 export interface PlaybackStartedPayload {
   playbackId: number;
+  decodedDurationMs?: number | null;
 }
 
 interface CreatePlayerPlaybackDeps {
+  crossfadeQueue?: CrossfadeQueue;
   getDisplaySongPaths?: () => string[];
   getDisplaySongList?: () => Song[];
   addToHistory: (song: Song, playlistId?: string) => void | Promise<void>;
@@ -71,6 +75,7 @@ const NORMAL_PROGRESS_UPDATE_MS = 100;
 const LOW_POWER_PROGRESS_UPDATE_MS = 1000;
 
 export const createPlayerPlayback = ({
+  crossfadeQueue,
   getDisplaySongPaths,
   getDisplaySongList,
   addToHistory,
@@ -129,7 +134,11 @@ export const createPlayerPlayback = ({
   let lastStartedSongPath: string | null | undefined;
   const pendingPlaybackErrors = new Map<number, PlaybackErrorPayload>();
   const pendingPlaybackFinished = new Set<number>();
-  const pendingPlaybackStarted = new Set<number>();
+  const pendingPlaybackStarted = new Map<number, PlaybackStartedPayload>();
+  let decodedDurationMs: number | null = null;
+  const crossfade = crossfadeQueue && createPlayerCrossfade(
+    crossfadeQueue, (song, options) => playSong(song, options), resolveSongForPlayback,
+  );
 
   const buildQueueWithInsertedPath = (songPath: string, previousPath: string | null, queue: string[]) => {
     if (previousPath === songPath) {
@@ -186,6 +195,7 @@ export const createPlayerPlayback = ({
   };
 
   const stopPlaybackRuntime = () => {
+    crossfade?.cancel();
     cancelTrackInterval();
     runtimeGeneration += 1;
     if (progressTimerId !== null) {
@@ -225,8 +235,12 @@ export const createPlayerPlayback = ({
       const delta = (now - playbackAnchorTime) / 1000.0;
       currentTime.value = playbackStartOffset + delta;
 
-      // Only the backend's playback-finished event can end a track. Wall time
-      // keeps moving during an underrun, and imported duration can be too short.
+      // This projection can only start preparation. The backend clock
+      // determines the handoff, or playback-finished advances normally.
+      if (activePlaybackRequest === playRequestId && startedPlaybackId === currentPlaybackId.value
+        && finishedPlaybackId !== currentPlaybackId.value && decodedDurationMs) {
+        crossfade?.update(decodedDurationMs);
+      }
       scheduleUpdate(update);
     };
 
@@ -302,7 +316,9 @@ export const createPlayerPlayback = ({
       if (!isPlaying.value || finishedPlaybackId === payload.playbackId) return;
       if (activePlaybackRequest !== playRequestId) return;
       finishedPlaybackId = payload.playbackId;
-      const seconds = settingsStore.settings.audio.trackIntervalSeconds ?? 0;
+      crossfade?.cancel();
+      const audio = settingsStore.settings.audio;
+      const seconds = audio.crossfadeEnabled ? 0 : audio.trackIntervalSeconds ?? 0;
       if (seconds === 0) {
         handleAutoNext();
         return;
@@ -329,6 +345,7 @@ export const createPlayerPlayback = ({
       if (activePlaybackRequest !== playRequestId || !isSongLoaded.value
         || failedPlaybackId === payload.playbackId || startedPlaybackId === payload.playbackId) return;
       startedPlaybackId = payload.playbackId;
+      decodedDurationMs = payload.decodedDurationMs ?? null;
       void addToHistory(song, activePlaylistId);
       const songChanged = lastStartedSongPath !== song.path;
       lastStartedSongPath = song.path;
@@ -338,15 +355,16 @@ export const createPlayerPlayback = ({
       }
     } else if (pendingPlayRequest === playRequestId) {
       // The worker may finish opening the track before IPC returns its ID.
-      pendingPlaybackStarted.add(payload.playbackId);
+      pendingPlaybackStarted.set(payload.playbackId, payload);
     }
   };
 
   const playSong = async (song: Song, options: PlaySongOptions = {}) => {
+    crossfade?.cancel();
     playbackIntentId += 1;
     cancelTrackInterval();
     const requestId = ++playRequestId;
-    const resolvedSong = resolveSongForPlayback
+    const resolvedSong = resolveSongForPlayback && !options.crossfade
       ? await resolveSongForPlayback(song).catch(() => song)
       : song;
     if (requestId !== playRequestId) {
@@ -367,6 +385,7 @@ export const createPlayerPlayback = ({
     failedPlaybackId = null;
     finishedPlaybackId = null;
     startedPlaybackId = null;
+    decodedDurationMs = null;
     isSeeking = false;
     latestSeekRequestId += 1;
     flushPlaySession();
@@ -479,6 +498,7 @@ export const createPlayerPlayback = ({
       pendingPlayRequest = requestId;
       activePlaybackRequest = requestId;
       const pId = await playbackApi.playAudio({
+        ...options.crossfade,
         fadeEnabled: settingsStore.settings.audio.playbackFadeEnabled !== false,
         path: audioFilePath,
         title: getSmtcTitle(song),
@@ -503,7 +523,7 @@ export const createPlayerPlayback = ({
       pendingPlayRequest = null;
       const pendingError = pendingPlaybackErrors.get(pId);
       const pendingFinished = pendingPlaybackFinished.has(pId);
-      const pendingStarted = pendingPlaybackStarted.has(pId);
+      const pendingStarted = pendingPlaybackStarted.get(pId);
       pendingPlaybackErrors.clear();
       pendingPlaybackFinished.clear();
       pendingPlaybackStarted.clear();
@@ -513,7 +533,7 @@ export const createPlayerPlayback = ({
       }
       isSongLoaded.value = true;
       if (pendingFinished) {
-        if (pendingStarted) handlePlaybackStarted({ playbackId: pId });
+        if (pendingStarted) handlePlaybackStarted(pendingStarted);
         handlePlaybackFinished({ playbackId: pId });
         return;
       }
@@ -522,7 +542,7 @@ export const createPlayerPlayback = ({
       startPlaybackRuntime();
 
       if (pendingStarted) {
-        handlePlaybackStarted({ playbackId: pId });
+        handlePlaybackStarted(pendingStarted);
       }
 
       void loadFullCoverPath(coverLookupPath, remote)
@@ -717,6 +737,7 @@ export const createPlayerPlayback = ({
 
   const dispose = () => {
     invalidatePlayback();
+    crossfade?.dispose();
     stopPowerModeWatcher();
     stopQueueOriginWatcher();
   };

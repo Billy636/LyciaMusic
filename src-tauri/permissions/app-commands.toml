@@ -44,6 +44,7 @@ commands.allow = [
   "show_in_folder",
   "delete_music_file",
   "play_audio",
+  "prepare_crossfade",
   "update_playback_metadata",
   "pause_audio",
   "stop_audio",

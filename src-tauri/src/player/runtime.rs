@@ -1,5 +1,7 @@
 use crate::player::device::{default_output_device_name, emit_output_status};
-use crate::player::loudness::{VolumeNormalizer, VolumeNormalizerHandle};
+#[cfg(test)]
+use crate::player::loudness::VolumeNormalizer;
+use crate::player::loudness::VolumeNormalizerHandle;
 use crate::player::output::shared::{progress_seconds_from_samples, SharedOutputBackend};
 #[cfg(target_os = "windows")]
 use crate::player::output::wasapi_exclusive::{ExclusivePlayRequest, WasapiExclusivePlayback};
@@ -93,6 +95,24 @@ struct PlaybackErrorPayload {
 #[serde(rename_all = "camelCase")]
 struct PlaybackStartedPayload {
     playback_id: u64,
+    decoded_duration_ms: Option<u64>,
+}
+
+fn shared_started(
+    output: &Option<SharedOutputBackend>,
+    playback_id: u64,
+) -> PlaybackStartedPayload {
+    let duration = output.as_ref().and_then(|device| {
+        device
+            .crossfade
+            .borrow()
+            .as_ref()
+            .and_then(|handle| handle.duration)
+    });
+    PlaybackStartedPayload {
+        playback_id,
+        decoded_duration_ms: duration.map(|d| d.as_millis() as u64),
+    }
 }
 
 fn playback_failure(
@@ -618,7 +638,7 @@ where
         total_duration,
     )?;
     let sink = output.create_sink().map_err(|error| error.to_string())?;
-    let rate = prefetch_source.sample_rate();
+    let rate = output.sample_rate();
     let playback_channels = prefetch_source.channels();
     let offset = start_offset.unwrap_or(Duration::ZERO);
     if start_offset.is_none() {
@@ -635,13 +655,15 @@ where
         .samples_played
         .store(skip_samples, Ordering::Relaxed);
 
-    let (normalized_source, handle) = VolumeNormalizer::new(
-        prefetch_source.with_progress(progress.samples_played.clone()),
+    let (mixed_source, crossfade, handle) = crate::player::crossfade::CrossfadeSource::new(
+        prefetch_source,
         volume_balance_gain,
-        100,
+        rate,
+        progress.clone(),
     );
+    output.crossfade.replace(Some(crossfade));
     *current_normalizer_handle = Some(handle);
-    let eq_source = crate::player::equalizer::Equalizer::new(normalized_source, equalizer_handle);
+    let eq_source = crate::player::equalizer::Equalizer::new(mixed_source, equalizer_handle);
     let vol_source = crate::player::equalizer::UserVolumeSource::new(eq_source, user_volume);
     let clip_source = crate::player::equalizer::ClipGuardSource::new(vol_source);
     let timed_source = TimedSource::new(clip_source, progress.visualizer.clone());
@@ -719,9 +741,9 @@ fn append_audio_source(
     is_playing: bool,
 ) -> Result<(), String> {
     let reader: Box<dyn AudioReader> = match source {
-        AudioSource::LocalFile(path) => Box::new(
-            File::open(path).map_err(|error| format!("无法打开音频文件：{error}"))?,
-        ),
+        AudioSource::LocalFile(path) => {
+            Box::new(File::open(path).map_err(|error| format!("无法打开音频文件：{error}"))?)
+        }
         AudioSource::RemoteWebDav(stream) => Box::new(RemoteRangeReader::new(stream.clone())?),
     };
     append_decoded_source(
@@ -892,6 +914,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         }
                     }
                     AudioCommand::Play {
+                        crossfade,
                         fade_enabled,
                         source,
                         output_mode,
@@ -901,6 +924,16 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         cue_start_offset_ms,
                         playback_id,
                     } => {
+                        // A prepared handoff must keep the stream open. A normal Play,
+                        // seek or device switch replaces the entire chain as before.
+                        let transition = crossfade.filter(|(next, _)| {
+                            next.from_playback_id == current_playback_id
+                                && is_playing_flag
+                                && active_output_mode == AudioOutputMode::Shared
+                                && requested_output_mode == AudioOutputMode::Shared
+                                && current_cue_start_offset_ms.is_none()
+                                && current_sink.as_ref().is_some_and(|s| !s.empty())
+                        });
                         pending_seek = None;
                         requested_output_mode = output_mode;
                         current_volume_balance_gain = volume_balance_gain;
@@ -913,6 +946,24 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         let source_is_remote = source.is_remote();
                         let display_path = source.display_path();
                         current_source = Some(source.clone());
+
+                        if let Some((next, ms)) = transition {
+                            let handle = output.as_ref().and_then(|device| {
+                                device.crossfade.borrow_mut().as_mut()?.start(
+                                    next,
+                                    ms,
+                                    &thread_progress,
+                                )
+                            });
+                            if let Some(handle) = handle {
+                                current_normalizer_handle = Some(handle);
+                                current_path = display_path;
+                                playback_fade.reset(1.0);
+                                let _ = thread_app_handle
+                                    .emit("playback-started", shared_started(&output, playback_id));
+                                continue;
+                            }
+                        }
 
                         if let Some(sink) = &current_sink {
                             sink.stop();
@@ -981,7 +1032,10 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                                     );
                                     let _ = thread_app_handle.emit(
                                         "playback-started",
-                                        PlaybackStartedPayload { playback_id },
+                                        PlaybackStartedPayload {
+                                            playback_id,
+                                            decoded_duration_ms: None,
+                                        },
                                     );
                                     continue;
                                 }
@@ -1048,7 +1102,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         }
                         if result.is_ok() && current_sink.is_some() {
                             let _ = thread_app_handle
-                                .emit("playback-started", PlaybackStartedPayload { playback_id });
+                                .emit("playback-started", shared_started(&output, playback_id));
                         }
                         report_playback_result(
                             result,
@@ -1548,6 +1602,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
     });
 
     PlayerState {
+        prepared_crossfade: Mutex::default(),
         tx: Mutex::new(tx),
         progress: shared_progress,
         playback_id: Arc::new(AtomicU64::new(0)),

@@ -2,13 +2,14 @@ use crate::database::DbState;
 use crate::music::scan_settings::{load_settings, LibraryScanSource};
 use crate::music::scanner::apply_scan_changes;
 use crate::music::types::Song;
+use crate::player::decoder_thread::{create_prefetch_source, INITIAL_PREFETCH_TARGET_FRAMES};
 use crate::player::equalizer::EqualizerSettings;
 use crate::player::loudness::{
     calculate_playback_gain, get_song_loudness_record, process_song_on_play, LoudnessRecord,
 };
 use crate::player::types::{
-    AudioCommand, AudioOutputMode, AudioPathRelocation, AudioSource, PlayerState,
-    VISUALIZER_BAND_COUNT,
+    AudioCommand, AudioOutputMode, AudioPathRelocation, AudioSource, CrossfadePreparation,
+    PlayerState, PreparedCrossfade, VISUALIZER_BAND_COUNT,
 };
 use crate::remote::cache::{
     ensure_cached_path, is_current_cached_audio, is_remote_uri, remote_playback_source,
@@ -69,6 +70,114 @@ fn normalize_cover_for_smtc(cover: &str) -> Option<String> {
     Some(format!("file://{normalized}"))
 }
 
+fn playback_gain(
+    db: &DbState,
+    path: &str,
+    song_id: Option<i64>,
+    volume_balance_enabled: Option<bool>,
+    gain_offset_db: Option<f32>,
+    prevent_clipping: Option<bool>,
+) -> f32 {
+    let (Some(id), Some(true)) = (song_id, volume_balance_enabled) else {
+        return 1.0;
+    };
+    let Ok(conn) = db.conn.lock() else {
+        return 1.0;
+    };
+    let Ok(record) = process_song_on_play(&conn, id, path) else {
+        return 1.0;
+    };
+    calculate_playback_gain(
+        &record,
+        gain_offset_db.unwrap_or(0.0),
+        prevent_clipping.unwrap_or(true),
+    )
+}
+
+impl CrossfadePreparation {
+    fn invalidate(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+        self.prepared = None;
+    }
+}
+
+fn shared_output(state: &PlayerState) -> bool {
+    state.output_status.lock().is_ok_and(|status| {
+        status.requested_output_mode == AudioOutputMode::Shared
+            && status.active_output_mode == AudioOutputMode::Shared
+    })
+}
+
+#[tauri::command]
+pub async fn prepare_crossfade(
+    path: String,
+    from_playback_id: u64,
+    song_id: Option<i64>,
+    volume_balance_enabled: Option<bool>,
+    gain_offset_db: Option<f32>,
+    prevent_clipping: Option<bool>,
+    db_state: tauri::State<'_, DbState>,
+    state: tauri::State<'_, PlayerState>,
+) -> Result<bool, String> {
+    // The queue can change without advancing playback. Only the latest request
+    // for this playback ID may publish its decoder, including after cancellation.
+    let revision = {
+        let mut slot = state.prepared_crossfade.lock().map_err(|e| e.to_string())?;
+        if state.playback_id.load(Ordering::Relaxed) != from_playback_id {
+            return Ok(false);
+        }
+        slot.invalidate();
+        if !slot.eligible || path.is_empty() || is_remote_uri(&path) {
+            return Ok(false);
+        }
+        slot.revision
+    };
+    if !shared_output(&state) {
+        return Ok(false);
+    }
+
+    let db = DbState {
+        conn: db_state.conn.clone(),
+    };
+    let prepared = tauri::async_runtime::spawn_blocking(move || {
+        let file = std::fs::File::open(&path).ok()?;
+        let source = create_prefetch_source(file, None, Duration::ZERO, None).ok()?;
+        // Match the normal decoder's initial priming target. A slow or failed
+        // decoder must never trigger an early transition into silence.
+        if source.available_samples()
+            < INITIAL_PREFETCH_TARGET_FRAMES * usize::from(source.channels())
+        {
+            return None;
+        }
+        let volume_balance_gain = playback_gain(
+            &db,
+            &path,
+            song_id,
+            volume_balance_enabled,
+            gain_offset_db,
+            prevent_clipping,
+        );
+        Some(PreparedCrossfade {
+            from_playback_id,
+            path,
+            source,
+            volume_balance_gain,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let Some(prepared) = prepared else {
+        return Ok(false);
+    };
+    let mut slot = state.prepared_crossfade.lock().map_err(|e| e.to_string())?;
+    if slot.revision != revision || state.playback_id.load(Ordering::Relaxed) != from_playback_id {
+        return Ok(false);
+    }
+    slot.prepared = Some(prepared);
+    Ok(true)
+}
+
 #[tauri::command]
 pub async fn play_audio(
     path: String,
@@ -86,11 +195,40 @@ pub async fn play_audio(
     gain_offset_db: Option<f32>,
     prevent_clipping: Option<bool>,
     fade_enabled: Option<bool>,
+    from_playback_id: Option<u64>,
+    crossfade_ms: Option<u64>,
     app: tauri::AppHandle,
     db_state: tauri::State<'_, DbState>,
     state: tauri::State<'_, PlayerState>,
 ) -> Result<u64, String> {
-    let playback_id = state.playback_id.fetch_add(1, Ordering::Relaxed) + 1;
+    let local_shared = output_mode == AudioOutputMode::Shared
+        && cue_start_offset_ms.is_none()
+        && !is_remote_uri(&path);
+    let overlap = crossfade_ms.filter(|ms| (1..=12_000).contains(ms));
+    let can_overlap = local_shared
+        && start_offset_ms.unwrap_or(0) == 0
+        && overlap.is_some()
+        && shared_output(&state);
+    let (playback_id, crossfade) = {
+        let mut slot = state.prepared_crossfade.lock().map_err(|e| e.to_string())?;
+        if let Some(expected) = from_playback_id {
+            if !slot.eligible || state.playback_id.load(Ordering::Relaxed) != expected {
+                return Err("交叉淡化请求已过期".to_string());
+            }
+        }
+        let previous_id = state.playback_id.fetch_add(1, Ordering::Relaxed);
+        let crossfade = if can_overlap && from_playback_id.is_some() {
+            slot.prepared
+                .take()
+                .filter(|next| next.from_playback_id == previous_id && next.path == path)
+                .zip(overlap)
+        } else {
+            None
+        };
+        slot.invalidate();
+        slot.eligible = local_shared;
+        (previous_id + 1, crossfade)
+    };
     let cue_offset_ms = cue_start_offset_ms.unwrap_or(0);
     let initial_media_seconds = start_offset_ms
         .unwrap_or(cue_offset_ms)
@@ -118,23 +256,28 @@ pub async fn play_audio(
         AudioSource::LocalFile(path.clone())
     };
 
-    let mut volume_balance_gain = 1.0;
-    if let (Some(s_id), Some(true)) = (song_id, volume_balance_enabled) {
-        if let Ok(mut conn) = db_state.conn.lock() {
-            if let Ok(record) = process_song_on_play(&mut conn, s_id, &path) {
-                let offset_db = gain_offset_db.unwrap_or(0.0);
-                let prev_clip = prevent_clipping.unwrap_or(true);
-                volume_balance_gain = calculate_playback_gain(&record, offset_db, prev_clip);
-            }
-        }
-    }
+    let volume_balance_gain = match &crossfade {
+        Some((next, _)) => next.volume_balance_gain,
+        None => playback_gain(
+            &db_state,
+            &path,
+            song_id,
+            volume_balance_enabled,
+            gain_offset_db,
+            prevent_clipping,
+        ),
+    };
 
     let normalized_cover = normalize_cover_for_smtc(&cover);
+    let tx = state.tx.lock().map_err(|e| e.to_string())?;
+    // A newer command may have won while fetching metadata or opening a stream.
+    if state.playback_id.load(Ordering::Relaxed) != playback_id {
+        return Ok(playback_id);
+    }
     state
         .progress
         .cue_start_offset_ms
         .store(cue_offset_ms, Ordering::Relaxed);
-    let tx = state.tx.lock().map_err(|e| e.to_string())?;
     // Keep the initial SMTC update ordered before the worker's error update.
     // A decoder can fail as soon as Play is sent; it must not have its Stopped
     // state overwritten by the Playing initialization below.
@@ -148,6 +291,7 @@ pub async fn play_audio(
         duration_ms,
         cue_start_offset_ms,
         playback_id,
+        crossfade,
     })
     .map_err(|e| e.to_string())?;
 
@@ -372,6 +516,12 @@ pub fn pause_audio(
 #[tauri::command]
 pub fn stop_audio(state: tauri::State<PlayerState>) -> Result<(), String> {
     let tx = state.tx.lock().map_err(|e| e.to_string())?;
+    {
+        let mut slot = state.prepared_crossfade.lock().map_err(|e| e.to_string())?;
+        state.playback_id.fetch_add(1, Ordering::Relaxed);
+        slot.invalidate();
+        slot.eligible = false;
+    }
     tx.send(AudioCommand::Stop).map_err(|e| e.to_string())?;
     if let Ok(mut controls) = state.controls.lock() {
         if let Some(mc) = controls.as_mut() {
@@ -410,6 +560,11 @@ pub fn seek_audio(
     request_id: u64,
     state: tauri::State<PlayerState>,
 ) -> Result<(), String> {
+    state
+        .prepared_crossfade
+        .lock()
+        .map_err(|e| e.to_string())?
+        .invalidate();
     let sanitized_time = if time.is_finite() && time >= 0.0 {
         time
     } else {

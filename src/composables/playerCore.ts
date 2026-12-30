@@ -606,6 +606,11 @@ function createPlayerCore() {
   });
 
   playerPlayback = createPlayerPlayback({
+    crossfadeQueue: {
+      peekNextSong: playerQueue.peekNextSong,
+      takeCrossfadeTarget: path => duplicateDeletionPaths?.has(normalizePathForScope(path))
+        ? undefined : playerQueue.takeCrossfadeTarget(path),
+    },
     getDisplaySongPaths: () => currentViewSongPaths.value,
     addToHistory,
     loadLyrics,

@@ -148,6 +148,8 @@ export const defaultSidebarSettings: SidebarSettings = {
 export const defaultAudioSettings: AudioSettings = {
   outputMode: 'shared',
   playbackFadeEnabled: true,
+  crossfadeEnabled: false,
+  crossfadeSeconds: 5,
   trackIntervalSeconds: 0,
   volumeBalance: {
     enabled: false,
@@ -351,6 +353,11 @@ export const mergeAudioSettings = (
       : base.trackIntervalSeconds ?? 0,
     playbackFadeEnabled: typeof patch.playbackFadeEnabled === 'boolean'
       ? patch.playbackFadeEnabled : base.playbackFadeEnabled ?? true,
+    crossfadeEnabled: typeof patch.crossfadeEnabled === 'boolean'
+      ? patch.crossfadeEnabled : base.crossfadeEnabled ?? false,
+    crossfadeSeconds: typeof patch.crossfadeSeconds === 'number' && Number.isFinite(patch.crossfadeSeconds)
+      ? Math.min(12, Math.max(1, Math.round(patch.crossfadeSeconds)))
+      : base.crossfadeSeconds ?? 5,
     volumeBalance: {
       enabled,
       gainOffsetDb,

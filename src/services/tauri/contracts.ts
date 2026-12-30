@@ -202,6 +202,8 @@ export interface LoudnessRecord {
 }
 
 export interface PlayAudioOptions {
+  fromPlaybackId?: number;
+  crossfadeMs?: number;
   fadeEnabled?: boolean;
   path: string;
   title: string;
@@ -483,6 +485,9 @@ export interface TauriCommandMap {
     payload: { query?: string; artistFilter?: string; albumFilter?: string; albumArtist?: boolean };
     response: LibrarySongLabel[];
   };
+  prepare_crossfade: { payload: Pick<PlayAudioOptions,
+    'path' | 'songId' | 'volumeBalanceEnabled' | 'gainOffsetDb' | 'preventClipping'
+  > & { fromPlaybackId: number }; response: boolean };
   play_audio: { payload: PlayAudioOptions; response: number };
   update_playback_metadata: { payload: UpdatePlaybackMetadataOptions; response: void };
   pause_audio: { payload: { fadeEnabled: boolean }; response: void };
