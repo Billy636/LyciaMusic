@@ -147,6 +147,18 @@ pub struct Snapshot {
     pub theme_colors: Vec<String>,
 }
 
+#[cfg(target_os = "windows")]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppearanceUpdate {
+    pub sample_sequence: u64,
+    pub song_path: Option<String>,
+    pub playback_id: u64,
+    pub settings: Settings,
+    pub custom_lyrics_fonts: Vec<ImportedFont>,
+    pub theme_colors: Vec<String>,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 pub struct Bounds {
     pub x: i32,

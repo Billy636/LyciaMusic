@@ -32,6 +32,7 @@ use windows::{
 
 pub enum Command {
     State(Box<Snapshot>),
+    Appearance(Box<AppearanceUpdate>),
     Playback(Playback),
     Reveal,
     Close,
@@ -594,8 +595,13 @@ unsafe fn run(
         } else {
             PLAYBACK_FRAME
         };
-        let needs_frame =
-            !was_hidden && (dirty || layout_dirty || clock.playing() || renderer.has_transition());
+        // The empty-document fallback has no timed text. Keep polling for
+        // interaction, auto-hide and display recovery without rendering it at 60 Hz.
+        let needs_frame = !was_hidden
+            && (dirty
+                || layout_dirty
+                || (clock.playing() && !state.parsed_lyrics.is_empty())
+                || renderer.has_transition());
         let wait = if needs_frame {
             frame_interval.saturating_sub(last_frame.elapsed())
         } else {
@@ -632,12 +638,34 @@ unsafe fn run(
                     if sync == ClockSync::Ignored {
                         continue;
                     }
+                    // A periodic clock correction alone does not change a static
+                    // fallback. The toolbar play/pause icon still needs an update.
+                    dirty |= sample.is_playing != state.playback.is_playing;
                     state.playback = sample;
                     if sync == ClockSync::Discontinuity {
                         renderer.cancel_transition();
                         layout_dirty = true;
                     }
-                    dirty = true;
+                }
+                Command::Appearance(update) => {
+                    if last_state_sequence
+                        .is_some_and(|previous| update.sample_sequence <= previous)
+                        || update.song_path != state.playback.song_path
+                        || Some(update.playback_id) != state.playback.playback_id
+                    {
+                        continue;
+                    }
+                    last_state_sequence = Some(update.sample_sequence);
+                    if update.settings != state.settings
+                        || update.custom_lyrics_fonts != state.custom_lyrics_fonts
+                        || update.theme_colors != state.theme_colors
+                    {
+                        state.settings = update.settings;
+                        state.custom_lyrics_fonts = update.custom_lyrics_fonts;
+                        state.theme_colors = update.theme_colors;
+                        renderer.cancel_transition();
+                        layout_dirty = true;
+                    }
                 }
                 Command::State(mut snapshot) => {
                     let incoming_sequence = snapshot.playback.sample_sequence;
@@ -647,7 +675,7 @@ unsafe fn run(
                     }
                     let sync = clock.sync(snapshot.playback.clone());
                     if sync == ClockSync::Ignored {
-                        // A settings snapshot may arrive behind a newer clock-only
+                        // A full snapshot may arrive behind a newer clock-only
                         // packet. Preserve its newer visual content, but never let
                         // its old clock or a previous playback session take over.
                         if snapshot.playback.song_path != state.playback.song_path
@@ -658,8 +686,7 @@ unsafe fn run(
                         snapshot.playback = state.playback.clone();
                     }
                     last_state_sequence = incoming_sequence;
-                    // Pause/resume also sends full snapshots. Preserve the in-flight
-                    // row handoff when only the playback clock has changed.
+                    // A reconnect may repeat the current document mid-transition.
                     let content_changed = state.song != snapshot.song
                         || state.parsed_lyrics != snapshot.parsed_lyrics
                         || state.settings != snapshot.settings
@@ -898,7 +925,10 @@ unsafe fn run(
                 dirty = true;
             }
             previous_active = active;
-            if dirty || clock.playing() || renderer.has_transition() {
+            if dirty
+                || (clock.playing() && !state.parsed_lyrics.is_empty())
+                || renderer.has_transition()
+            {
                 let frame_started = Instant::now();
                 renderer.draw(
                     hwnd,

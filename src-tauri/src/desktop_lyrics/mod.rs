@@ -44,6 +44,16 @@ pub async fn native_desktop_lyrics_open(
 pub async fn native_desktop_lyrics_state(payload: serde_json::Value) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     return tauri::async_runtime::spawn_blocking(move || {
+        if payload
+            .get("appearanceOnly")
+            .and_then(|value| value.as_bool())
+            == Some(true)
+        {
+            return window::send(window::Command::Appearance(Box::new(
+                serde_json::from_value(payload)
+                    .map_err(|e| format!("Invalid lyrics appearance: {e}"))?,
+            )));
+        }
         window::send(window::Command::State(Box::new(
             serde_json::from_value(payload).map_err(|e| format!("Invalid lyrics state: {e}"))?,
         )))
