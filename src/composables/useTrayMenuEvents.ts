@@ -9,6 +9,7 @@ import { computed, nextTick, onMounted, onUnmounted, watch } from 'vue';
 import type { Router } from 'vue-router';
 
 import { useLyrics } from './lyrics';
+import { quitApp } from './mainWindowExit';
 import { useThemeSettings } from './useThemeSettings';
 import { usePlaybackController } from '../features/playback/usePlaybackController';
 import { usePlaybackStore } from '../features/playback/store';
@@ -256,7 +257,6 @@ export function useTrayMenuEvents(router: Router) {
     }
   };
 
-  const quitApp = () => invoke('exit_app');
 
   // 歌曲变化时同步托盘图标 tooltip；immediate 确保启动时立即写入一次
   watch(currentSong, () => {

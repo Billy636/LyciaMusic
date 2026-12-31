@@ -101,6 +101,9 @@ export function restorePersistedAppSettings(
 
     replaceSettings(mergeAppSettings(currentSettings, {
       ...saved,
+      // 旧版 square 使用圆角，未区分外框形状。
+      ...(saved.taskbarFrameShape === undefined && saved.taskbarCoverShape === 'square'
+        ? { taskbarCoverShape: 'rounded' as const } : {}),
       ...legacyLyricsSettingsPatch,
       theme: {
         ...savedTheme,

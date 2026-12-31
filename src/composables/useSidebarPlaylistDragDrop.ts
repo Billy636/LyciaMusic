@@ -1,6 +1,7 @@
 import { onMounted, onUnmounted, ref, type Ref } from 'vue';
 
 import type { Playlist } from '../types';
+import { isDirectPointer } from '../utils/touchClickSupport';
 
 interface DragSessionState {
   active: boolean;
@@ -21,44 +22,39 @@ export function useSidebarPlaylistDragDrop({
 }: UseSidebarPlaylistDragDropOptions) {
   const dragOverId = ref<string | null>(null);
   const dragPosition = ref<'top' | 'bottom' | null>(null);
-  let pointerDownInfo: { pointerId: number; x: number; y: number; index: number; playlist: Playlist } | null = null;
+  let pointerDownInfo: { pointerId: number; direct: boolean; x: number; y: number; index: number; playlist: Playlist } | null = null;
 
   const handlePointerDown = (event: PointerEvent, index: number, playlist: Playlist) => {
     if (!event.isPrimary || event.button !== 0) return;
-    if (event.pointerType !== 'mouse' && !(event.target instanceof Element && event.target.closest('[data-playlist-drag-handle]'))) return;
-    pointerDownInfo = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, index, playlist };
+    const direct = isDirectPointer(event);
+    if (direct && !(event.target instanceof Element && event.target.closest('[data-playlist-drag-handle]'))) return;
+    pointerDownInfo = { pointerId: event.pointerId, direct, x: event.clientX, y: event.clientY, index, playlist };
+  };
+
+  // With implicit touch capture the event target stays on the original handle.
+  const updateDirectTarget = (event: PointerEvent) => {
+    const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-playlist-id]');
+    dragOverId.value = row?.dataset.playlistId ?? null;
+    dragPosition.value = null;
+    if (!row) return;
+    const rect = row.getBoundingClientRect();
+    dragPosition.value = event.clientY < rect.top + rect.height / 2 ? 'top' : 'bottom';
   };
 
   const handleGlobalPointerMove = (event: PointerEvent) => {
     if (!pointerDownInfo || pointerDownInfo.pointerId !== event.pointerId) return;
-    if (dragSession.active && dragSession.type === 'playlist' && event.pointerType !== 'mouse') {
-      const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-playlist-id]');
-      dragOverId.value = row?.dataset.playlistId ?? null;
-      if (row) dragPosition.value = event.clientY < row.getBoundingClientRect().top + row.offsetHeight / 2 ? 'top' : 'bottom';
+    if (!dragSession.active) {
+      if (pointerDownInfo.direct && event.cancelable) event.preventDefault();
+      if (Math.hypot(event.clientX - pointerDownInfo.x, event.clientY - pointerDownInfo.y) <= 5) return;
+      dragSession.active = true;
+      dragSession.type = 'playlist';
+      dragSession.data = {
+        index: pointerDownInfo.index,
+        id: pointerDownInfo.playlist.id,
+        name: pointerDownInfo.playlist.name,
+      };
     }
-    if (dragSession.active) {
-      return;
-    }
-
-    if (event.pointerType !== 'mouse') {
-      event.preventDefault();
-    }
-
-    const dist = Math.sqrt(
-      Math.pow(event.clientX - pointerDownInfo.x, 2) +
-      Math.pow(event.clientY - pointerDownInfo.y, 2),
-    );
-    if (dist <= 5) {
-      return;
-    }
-
-    dragSession.active = true;
-    dragSession.type = 'playlist';
-    dragSession.data = {
-      index: pointerDownInfo.index,
-      id: pointerDownInfo.playlist.id,
-      name: pointerDownInfo.playlist.name,
-    };
+    if (pointerDownInfo.direct && dragSession.type === 'playlist') updateDirectTarget(event);
   };
 
   const resetPlaylistDrag = () => {
@@ -94,11 +90,16 @@ export function useSidebarPlaylistDragDrop({
     resetPlaylistDrag();
   };
 
-  const handleGlobalPointerUp = (event: PointerEvent) => { if (pointerDownInfo?.pointerId === event.pointerId) handleGlobalPointerEnd(false); };
+  const handleGlobalPointerUp = (event: PointerEvent) => {
+    if (pointerDownInfo?.pointerId !== event.pointerId) return;
+    if (pointerDownInfo.direct && dragSession.active && dragSession.type === 'playlist') updateDirectTarget(event);
+    handleGlobalPointerEnd(false);
+  };
   const handleGlobalPointerCancel = (event: PointerEvent) => { if (pointerDownInfo?.pointerId === event.pointerId) handleGlobalPointerEnd(true); };
 
   const handleItemPointerMove = (event: PointerEvent, playlistId: string) => {
-    if (event.pointerType !== 'mouse' || !(dragSession.active && dragSession.type === 'playlist')) {
+    if (pointerDownInfo?.pointerId !== event.pointerId || pointerDownInfo.direct
+      || !(dragSession.active && dragSession.type === 'playlist')) {
       return;
     }
 

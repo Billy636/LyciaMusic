@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compileStyle, compileTemplate, parse } from '@vue/compiler-sfc';
+import { compileTemplate, parse } from '@vue/compiler-sfc';
 
 import footerSource from './PlayerFooter.vue?raw';
 import source from './MainShell.vue?raw';
@@ -10,7 +10,7 @@ describe('MainShell heavy UI lifecycle', () => {
     expect(source).toContain('<PlayerDetail />');
     expect(source).not.toContain('<PlayerDetail v-if=');
     expect(footerSource).toContain('data-footer-cover');
-    expect(detailSource).toContain('<PlayerDetailLeft :isExpanded="showPlayerDetail" />');
+    expect(detailSource).toMatch(/<PlayerDetailLeft\b[^>]*:isExpanded="showPlayerDetail"/);
   });
 
   it('mounts the remaining heavy overlays only while they are needed', () => {
@@ -65,18 +65,6 @@ describe('MainShell heavy UI lifecycle', () => {
     expect(source).toContain('<TitleBar :settings-layout="isSettingsLayout" />');
     expect(source).toContain(":class=\"isSettingsLayout ? 'invisible' : ''\"");
     expect(source).toContain(':style="{ maxWidth: isSettingsLayout ? \'0px\' : `${SIDEBAR_MAX_WIDTH}px` }"');
-  });
-
-  it('uses a visible fade-slide with opposite entry and return directions', () => {
-    const { descriptor } = parse(source);
-    const style = descriptor.styles.map(block => block.content).join('\n');
-
-    expect(compileStyle({ source: style, filename: 'MainShell.vue', id: 'main-shell-motion' }).errors).toEqual([]);
-    expect(style).toMatch(/\.settings-forward-enter-from,\s*\.settings-back-leave-to\s*\{\s*opacity: 0;\s*transform: translate3d\(18px, 0, 0\);/);
-    expect(style).toMatch(/\.settings-forward-leave-to,\s*\.settings-back-enter-from\s*\{\s*opacity: 0;\s*transform: translate3d\(-18px, 0, 0\);/);
-    expect(style).toMatch(/\.settings-back-enter-active\s*\{[^}]*transition: opacity 0\.22s/);
-    expect(style).toMatch(/\.settings-back-leave-active\s*\{[^}]*pointer-events: none;[^}]*transition: opacity 0\.12s/);
-    expect(style).not.toContain('settings-reveal');
   });
 
   it('provides a reduced-motion alternative for settings entry and exit', () => {

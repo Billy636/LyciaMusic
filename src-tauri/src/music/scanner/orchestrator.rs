@@ -1,14 +1,14 @@
-use super::super::types::{FolderNode, GeneratedFolder, Song};
-use super::super::utils::{
-    descendant_like_patterns, describe_scan_io_error, is_dot_prefixed_path, normalize_path,
-};
+use super::super::types::{GeneratedFolder, Song};
+use super::super::utils::{descendant_like_patterns, describe_scan_io_error, normalize_path};
 use super::diff::{collect_scan_diff_with_rules, load_db_snapshot_for_folder, DbSongSnapshot};
+#[cfg(test)]
+pub(super) use super::folders::scan_folder_recursive;
 use super::parser::{album_group_key, enrich_album_groups, parse_audio_files_internal};
 use super::progress::ScanProgressReporter;
-use super::repository::{apply_artist_credit_edit, apply_scan_changes};
-use super::{
-    normalize_artist_names, resolve_song_artist_names, ScanOptions, LOCAL_METADATA_WRITE_LOCK,
+use super::repository::{
+    apply_artist_credit_edit, apply_scan_changes, load_cue_stamps, save_cue_stamps,
 };
+use super::{normalize_artist_names, ScanOptions, LOCAL_METADATA_WRITE_LOCK};
 use crate::database::DbState;
 use crate::music::scan_settings::load_local_rules;
 use rusqlite::{params, OptionalExtension};
@@ -102,7 +102,9 @@ fn scan_single_directory_with_mode(
         if let Some(reporter) = reporter.as_ref() {
             reporter.emit_error(message.clone());
         }
-        if options.force_metadata_refresh {
+        // Interactive scans must report failure to the caller as well as to
+        // progress listeners. The database is untouched in either case.
+        if reporter.is_some() || options.force_metadata_refresh {
             return Err(message);
         }
         let conn = db_conn.lock().map_err(|error| error.to_string())?;
@@ -129,12 +131,20 @@ fn scan_single_directory_with_mode(
         ));
     }
 
-    let (db_snapshot, rules) = {
+    let (db_snapshot, rules, cue_stamps) = {
         let conn = db_conn.lock().map_err(|error| error.to_string())?;
-        (
-            load_db_snapshot_for_folder(&conn, &normalized_folder)?,
-            load_local_rules(&conn, &normalized_folder)?,
-        )
+        let snapshot = load_db_snapshot_for_folder(&conn, &normalized_folder)?;
+        let rules = load_local_rules(&conn, &normalized_folder)?;
+        let stamps = if rules.settings.read_cue
+            && snapshot
+                .values()
+                .any(|item| item.song.cue_source_path.is_some())
+        {
+            load_cue_stamps(&conn, &normalized_folder)?
+        } else {
+            HashMap::new()
+        };
+        (snapshot, rules, stamps)
     };
 
     let mut scan_diff = match collect_scan_diff_with_rules(
@@ -143,6 +153,7 @@ fn scan_single_directory_with_mode(
         reporter.as_ref(),
         options,
         &rules,
+        &cue_stamps,
     ) {
         Ok(diff) => diff,
         Err(error) => return retain_existing(error),
@@ -221,6 +232,7 @@ fn scan_single_directory_with_mode(
             &scan_diff.to_delete,
             reporter.as_ref(),
         )?;
+        save_cue_stamps(&mut conn, &scan_diff.cue_stamps)?;
     }
 
     if !scan_diff.to_add.is_empty()
@@ -298,8 +310,7 @@ pub async fn set_song_artist_credits(
             .song;
         let rules = load_local_rules(&conn, folder)?;
         edited.artist_credit_override = names;
-        edited.artist_names =
-            resolve_song_artist_names(&edited, rules.settings.split_unspaced_artist_slash);
+        edited.artist_names = rules.settings.artist_rules.compile()?.resolve(&edited);
         save_edited_album_groups(&mut conn, snapshot, edited, None)
     })
     .await
@@ -316,9 +327,9 @@ pub(crate) fn persist_local_song_edit(
         .filter(|folder| !folder.is_empty())
         .ok_or("歌曲位置无效")?;
     let rules = load_local_rules(conn, folder)?;
+    let splitter = rules.settings.artist_rules.compile()?;
     if song.id.is_none() {
-        song.artist_names =
-            resolve_song_artist_names(song, rules.settings.split_unspaced_artist_slash);
+        song.artist_names = splitter.resolve(song);
         enrich_album_groups(std::slice::from_mut(song));
         return Ok(Vec::new());
     }
@@ -332,7 +343,7 @@ pub(crate) fn persist_local_song_edit(
         song.artist_credit_override
             .clone_from(&previous.artist_credit_override);
     }
-    song.artist_names = resolve_song_artist_names(song, rules.settings.split_unspaced_artist_slash);
+    song.artist_names = splitter.resolve(song);
     let mut updates = save_edited_album_groups(conn, snapshot, song.clone(), Some(&previous))?;
     if let Some(index) = updates.iter().position(|edited| edited.path == song.path) {
         *song = updates.swap_remove(index);
@@ -481,9 +492,8 @@ pub async fn scan_folder_as_playlists(
     Ok(result)
 }
 
-pub fn find_first_song_recursive(path: &Path, conn: &rusqlite::Connection) -> Option<String> {
-    let path_str = normalize_path(&path.to_string_lossy());
-    let (pattern_forward, pattern_back) = descendant_like_patterns(&path_str);
+fn find_first_song_recursive(path: &str, conn: &rusqlite::Connection) -> Option<String> {
+    let (pattern_forward, pattern_back) = descendant_like_patterns(path);
 
     let mut stmt = conn
         .prepare(
@@ -497,52 +507,11 @@ pub fn find_first_song_recursive(path: &Path, conn: &rusqlite::Connection) -> Op
         )
         .ok()?;
 
-    stmt.query_row(params![&path_str, pattern_forward, pattern_back], |row| {
+    stmt.query_row(params![path, pattern_forward, pattern_back], |row| {
         row.get(0)
     })
     .optional()
     .ok()?
-}
-
-fn count_songs_recursive(path: &Path, conn: &rusqlite::Connection) -> usize {
-    let path_str = normalize_path(&path.to_string_lossy());
-    let (pattern_forward, pattern_back) = descendant_like_patterns(&path_str);
-
-    conn.query_row(
-        "SELECT COUNT(*)
-         FROM songs
-         WHERE path = ?1
-            OR path LIKE ?2 ESCAPE '^'
-            OR path LIKE ?3 ESCAPE '^'",
-        params![&path_str, pattern_forward, pattern_back],
-        |row| row.get::<_, i64>(0),
-    )
-    .ok()
-    .map(|count| count.max(0) as usize)
-    .unwrap_or(0)
-}
-
-fn read_subdirectories(folder_path: &Path) -> Option<Vec<PathBuf>> {
-    let read_dir = fs::read_dir(folder_path).ok()?;
-    let mut subdirs: Vec<PathBuf> = read_dir
-        .filter_map(|entry| entry.ok())
-        .map(|entry| entry.path())
-        .filter(|path| path.is_dir() && !is_dot_prefixed_path(path))
-        .collect();
-
-    subdirs.sort_by(|left, right| {
-        let left_name = left
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| left.to_string_lossy().into_owned());
-        let right_name = right
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| right.to_string_lossy().into_owned());
-        left_name.cmp(&right_name)
-    });
-
-    Some(subdirs)
 }
 
 #[tauri::command]
@@ -553,80 +522,10 @@ pub async fn get_folder_first_song(
     let db_conn = db_state.conn.clone();
 
     tauri::async_runtime::spawn_blocking(move || {
+        let path = normalize_path(&folder_path);
         let conn = db_conn.lock().map_err(|error| error.to_string())?;
-        let path = Path::new(&folder_path);
-        Ok(find_first_song_recursive(path, &conn))
+        Ok(find_first_song_recursive(&path, &conn))
     })
     .await
     .map_err(|error| error.to_string())?
-}
-
-pub fn scan_folder_recursive(
-    folder_path: PathBuf,
-    current_depth: u32,
-    max_depth: u32,
-    conn: &rusqlite::Connection,
-) -> Option<FolderNode> {
-    if current_depth > max_depth {
-        return None;
-    }
-
-    let normalized_path = normalize_path(&folder_path.to_string_lossy());
-    let folder_name = folder_path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| normalized_path.clone());
-    let song_count = count_songs_recursive(&folder_path, conn);
-    let subdirs_opt = read_subdirectories(&folder_path);
-
-    if subdirs_opt.is_none() {
-        if current_depth == 0 {
-            return Some(FolderNode {
-                name: folder_name,
-                path: normalized_path,
-                children: Vec::new(),
-                child_count: 0,
-                children_loaded: true,
-                song_count,
-                cover_song_path: if song_count > 0 {
-                    find_first_song_recursive(&folder_path, conn)
-                } else {
-                    None
-                },
-                is_expanded: false,
-            });
-        } else {
-            return None;
-        }
-    }
-
-    let subdirs = subdirs_opt.unwrap();
-    let child_count = subdirs.len();
-    let should_preload_children = current_depth < max_depth;
-    let children = if should_preload_children {
-        subdirs
-            .iter()
-            .filter_map(|subdir| {
-                scan_folder_recursive(subdir.clone(), current_depth + 1, max_depth, conn)
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
-
-    Some(FolderNode {
-        name: folder_name,
-        path: normalized_path,
-        children,
-        child_count,
-        children_loaded: should_preload_children || child_count == 0,
-        song_count,
-        cover_song_path: if song_count > 0 {
-            find_first_song_recursive(&folder_path, conn)
-        } else {
-            None
-        },
-        is_expanded: false,
-    })
 }

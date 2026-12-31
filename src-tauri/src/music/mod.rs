@@ -1,5 +1,6 @@
 // music/mod.rs - 模块入口，统一导出
 
+pub mod artist_rules;
 pub mod covers;
 pub mod cue;
 pub mod files;
@@ -42,6 +43,7 @@ pub use scanner::{
     get_folder_first_song, parse_audio_files, scan_folder_as_playlists, scan_music_folder,
     scan_music_folder_paths, set_song_artist_credits,
 };
+pub use artist_rules::preview_artist_rules;
 pub use scan_settings::{get_library_scan_settings, set_library_scan_settings};
 pub use search::{get_search_index_batch, get_search_index_status, upsert_search_index_batch};
 // Deprecated compatibility exports. Keep registered for legacy data/tools only.

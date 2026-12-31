@@ -5,7 +5,7 @@
       :data-folder-path="node.path"
       :data-folder-name="node.name"
       :class="[
-        isSelected ? 'bg-blue-500/10 text-blue-500 dark:text-blue-400' : 'hover:bg-black/5 dark:hover:bg-white/5',
+        isSelected ? 'bg-blue-500/10 text-blue-500 dark:text-blue-400' : 'hover:bg-black/5 dark:hover:bg-white/10',
         isTarget ? 'ring-2 ring-blue-500 bg-blue-50/50 dark:bg-blue-900/20 z-10' : '',
       ]"
       @click.stop="handleSelect"
@@ -17,7 +17,7 @@
       <button
         v-if="node.child_count > 0"
         type="button"
-        class="mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded text-gray-500 transition-colors hover:bg-black/5 hover:text-gray-700 dark:text-white/50 dark:hover:bg-white/5 dark:hover:text-white/80"
+        class="mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded text-gray-500 transition-colors hover:bg-black/5 hover:text-gray-700 dark:text-white/50 dark:hover:bg-white/10 dark:hover:text-white/80"
         :aria-label="node.is_expanded ? '折叠文件夹' : '展开文件夹'"
         @click.stop="handleToggle"
       >
@@ -34,7 +34,7 @@
       <div v-else class="mr-1 h-6 w-6 shrink-0"></div>
 
       <div class="w-9 h-9 rounded shrink-0 mr-2 overflow-hidden bg-gray-200 dark:bg-gray-700 flex items-center justify-center border border-black/5 dark:border-white/5 relative">
-        <img v-if="coverUrl" :src="coverUrl" class="w-full h-full object-cover transition-opacity duration-300" />
+        <img v-if="coverUrl" :src="coverUrl" draggable="false" class="w-full h-full object-cover transition-opacity duration-300" />
         <svg v-else xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-gray-400" viewBox="0 0 20 20" fill="currentColor"><path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" /></svg>
       </div>
 

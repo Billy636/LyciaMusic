@@ -58,6 +58,11 @@ impl OutputStream {
         Ok((out, handle))
     }
 
+    /// Sample rate of the running mixer, including device format fallback.
+    pub fn sample_rate(&self) -> u32 {
+        self.mixer.sample_rate
+    }
+
     /// Returns whether the operating system invalidated the output stream.
     pub fn has_stream_error(&self) -> bool {
         self.stream_error.load(Ordering::Relaxed)

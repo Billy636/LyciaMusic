@@ -178,7 +178,7 @@ const handlePlayAll = () => {
     <!-- 批量操作模式 -->
     <div v-if="isBatchMode" class="flex items-center justify-between animate-in fade-in slide-in-from-top-1 duration-200">
       <div class="flex items-center gap-3">
-        <button @click="emit('batchPlay')" class="bg-[#EC4141] hover:bg-[#d13b3b] text-white px-4 py-1.5 rounded-full text-sm transition flex items-center gap-1 active:scale-95 shadow-sm">
+        <button @click="emit('batchPlay')" class="bg-brand hover:bg-[#d13b3b] text-white px-4 py-1.5 rounded-full text-sm transition flex items-center gap-1 active:scale-95 shadow-sm">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" /></svg>
         </button>
         <BatchSelectAllButton :all-selected="canCancelSelectAll" :disabled="!hasSongs && !canCancelSelectAll" @click="emit('selectAll')" />
@@ -190,7 +190,7 @@ const handlePlayAll = () => {
         </button>
       </div>
       <div class="flex items-center gap-4">
-        <button @click="emit('update:isBatchMode', false)" class="text-[#EC4141] hover:bg-red-50 dark:hover:bg-red-500/10 px-3 py-1 rounded transition">完成</button>
+        <button @click="emit('update:isBatchMode', false)" class="text-brand hover:bg-red-50 dark:hover:bg-red-500/10 px-3 py-1 rounded transition">完成</button>
       </div>
     </div>
 
@@ -218,7 +218,7 @@ const handlePlayAll = () => {
             <button 
               v-if="showRename" 
               @click="emit('rename')" 
-              class="text-gray-500 dark:text-white/60 hover:text-gray-800 dark:hover:text-white transition p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 active:scale-95 shrink-0"
+              class="text-gray-500 dark:text-white/60 hover:text-gray-800 dark:hover:text-white transition p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 active:scale-95 shrink-0"
               title="修改名称"
             >
               <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -282,7 +282,7 @@ const handlePlayAll = () => {
              >
                <div class="px-3 py-2 text-xs text-gray-400">当前歌单排序</div>
                <button type="button" role="menuitemradio" :aria-checked="followsDefault"
-                 class="w-full px-3 py-2 text-xs flex items-center gap-2 hover:bg-gray-50 dark:hover:bg-white/5 focus-visible:outline focus-visible:outline-blue-500"
+                 class="w-full px-3 py-2 text-xs flex items-center gap-2 hover:bg-gray-50 dark:hover:bg-white/10 focus-visible:outline focus-visible:outline-blue-500"
                  :class="followsDefault ? 'text-blue-500 font-medium' : 'text-gray-600 dark:text-gray-300'"
                  @click="setPlaylistSortMode(null); finishSortSelection()">
                  <span>跟随默认</span><span class="ml-auto text-gray-400 text-[10px]">{{ defaultSortLabel }}</span>
@@ -301,7 +301,7 @@ const handlePlayAll = () => {
                    }
                    finishSortSelection();
                  "
-                 class="w-full px-3 py-2 text-xs cursor-pointer flex items-center justify-between hover:bg-gray-50 dark:hover:bg-white/5 transition-colors focus-visible:outline focus-visible:outline-blue-500"
+                 class="w-full px-3 py-2 text-xs cursor-pointer flex items-center justify-between hover:bg-gray-50 dark:hover:bg-white/10 transition-colors focus-visible:outline focus-visible:outline-blue-500"
                  :class="!followsDefault && playlistSortMode.startsWith(mode) ? 'text-blue-500 font-medium' : 'text-gray-600 dark:text-gray-300'"
                >
                  <span>{{ { title: '\u6b4c\u66f2\u540d', name: '\u6587\u4ef6\u540d', artist: '\u6b4c\u624b', added_at: '\u6dfb\u52a0\u65f6\u95f4', custom: '\u81ea\u5b9a\u4e49' }[mode] }}</span>

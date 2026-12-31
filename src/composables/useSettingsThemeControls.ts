@@ -1,206 +1,67 @@
 import { computed, onMounted, ref } from 'vue';
-
 import { useThemeSettings } from './useThemeSettings';
 import { useWindowMaterial, type WindowMaterialMode } from './windowMaterial';
 import type { ThemeSettings } from '../types';
 
-const clampValue = (value: number, min: number, max: number) => (
-  Math.min(max, Math.max(min, Math.round(value)))
-);
-type SelectableWindowMaterialMode = Exclude<WindowMaterialMode, 'none'>;
-type WindowMaterialDisabledReason = 'windows' | 'windows11' | 'unsupported' | 'transparency' | 'theme-conflict' | null;
+export type Material = Exclude<WindowMaterialMode, 'none'>;
+export type BaseMode = Exclude<ThemeSettings['mode'], 'custom'>;
+export type BackgroundChoice = 'default' | 'solid' | 'custom' | 'flow' | 'mist' | 'static' | Material;
 
 export function useSettingsThemeControls() {
-  const { theme, patchTheme, setThemeMode, setDynamicBackgroundType, setWindowMaterial } = useThemeSettings();
+  const { theme, patchTheme, isDarkTheme } = useThemeSettings();
   const { capabilities, loadWindowMaterialCapabilities } = useWindowMaterial();
+  onMounted(() => { void loadWindowMaterialCapabilities(); });
+
   const showCustomModal = ref(false);
-  const showBlurTuning = ref(false);
-  const showTransparentTuning = ref(false);
-
-  const colorScheme = computed({
-    get: () => theme.value.mode,
-    set: (value: 'system' | 'light' | 'dark' | 'custom') => {
-      setThemeMode(value);
-    },
+  const baseMode = computed(() => theme.value.mode === 'custom'
+    ? theme.value.baseMode ?? (isDarkTheme.value ? 'dark' : 'light')
+    : theme.value.mode);
+  const background = computed<BackgroundChoice>(() => {
+    const { mode, dynamicBgType, windowMaterial } = theme.value;
+    if (mode === 'custom') return 'custom';
+    if (windowMaterial !== 'none') return windowMaterial;
+    if (dynamicBgType === 'blur') return 'static';
+    if (dynamicBgType !== 'none') return dynamicBgType;
+    return theme.value.solidTheme ? 'solid' : 'default';
   });
 
-  const materialMode = computed({
-    get: () => theme.value.windowMaterial,
-    set: (value: WindowMaterialMode) => {
-      setWindowMaterial(value);
-    },
-  });
-
-  const isWindows11 = computed(
-    () => capabilities.value.isWindows && (capabilities.value.windowsBuildNumber ?? 0) >= 22000,
-  );
-  const hasWindowMaterialSelected = computed(() => materialMode.value !== 'none');
-  const hasWindowMaterialThemeConflict = computed(
-    () => colorScheme.value === 'custom' || theme.value.dynamicBgType !== 'none',
-  );
-  const windowMaterialSharedDisabledReason = computed<'theme-conflict' | null>(() => {
-    if (hasWindowMaterialThemeConflict.value) {
-      return 'theme-conflict';
+  const selectTheme = (mode: BaseMode) => {
+    if (theme.value.mode === 'custom') {
+      patchTheme({
+        baseMode: mode, solidTheme: false, customFollowsSystem: mode === 'system',
+        customBackground: { foregroundStyle: mode === 'dark' ? 'light' : 'dark' },
+      });
+    } else {
+      patchTheme({ mode });
     }
-
-    return null;
-  });
-  const windowMaterialDisabledReason = computed<WindowMaterialDisabledReason>(() => {
-    if (!capabilities.value.isWindows) return 'windows';
-    if (windowMaterialSharedDisabledReason.value) return windowMaterialSharedDisabledReason.value;
-    if (capabilities.value.systemTransparencyEnabled === false) return 'transparency';
-    return null;
-  });
-  const isWindowMaterialDisabled = computed(
-    () => !capabilities.value.isWindows || hasWindowMaterialThemeConflict.value,
-  );
-  const isDynamicBgDisabled = computed(
-    () => colorScheme.value === 'custom' || hasWindowMaterialSelected.value,
-  );
-
-  const setColorScheme = (mode: 'system' | 'light' | 'dark' | 'custom') => {
-    colorScheme.value = mode;
   };
 
-  const setDynamicType = (type: ThemeSettings['dynamicBgType']) => {
-    if (isDynamicBgDisabled.value) {
+  function disabledReason(mode: BackgroundChoice) {
+    if (mode !== 'acrylic' && mode !== 'mica' && mode !== 'blur' && mode !== 'transparent') return '';
+    const caps = capabilities.value;
+    if (!caps.isWindows) return '此材质仅适用于 Windows';
+    if (mode === 'transparent') return '';
+    if (mode !== 'blur' && (caps.windowsBuildNumber ?? 0) < 22000) return '需要 Windows 11 及以上系统';
+    if (mode === 'blur' && !caps.supportsBlur) return '毛玻璃支持 Windows 10 1809 起及 Windows 11 21H2，不支持 Windows 11 22H2 及更新版本';
+    if ((mode === 'mica' && !caps.supportsMica) || (mode === 'acrylic' && !caps.supportsAcrylic)) return '当前系统不支持此材质';
+    if (caps.systemTransparencyEnabled === false) return '请先在 Windows 个性化设置中开启透明效果';
+    return '';
+  }
+
+  function selectBackground(choice: BackgroundChoice) {
+    if (disabledReason(choice)) return;
+    if (choice === 'custom') {
+      showCustomModal.value = true;
       return;
     }
+    const dynamic = choice === 'flow' || choice === 'mist' || choice === 'static';
+    patchTheme({
+      mode: baseMode.value,
+      solidTheme: choice === 'solid',
+      dynamicBgType: dynamic ? (choice === 'static' ? 'blur' : choice) : 'none',
+      windowMaterial: dynamic || choice === 'default' || choice === 'solid' ? 'none' : choice,
+    });
+  }
 
-    setDynamicBackgroundType(type);
-  };
-
-  const getWindowMaterialModeDisabledReason = (mode: SelectableWindowMaterialMode): WindowMaterialDisabledReason => {
-    if (!capabilities.value.isWindows) {
-      return 'windows';
-    }
-
-    if ((mode === 'acrylic' || mode === 'mica') && !isWindows11.value) {
-      return 'windows11';
-    }
-
-    const supported = {
-      acrylic: capabilities.value.supportsAcrylic,
-      mica: capabilities.value.supportsMica,
-      blur: capabilities.value.supportsBlur,
-      transparent: capabilities.value.isWindows,
-    }[mode];
-    if (!supported) {
-      return 'unsupported';
-    }
-
-    if (mode !== 'transparent' && capabilities.value.systemTransparencyEnabled === false) {
-      return 'transparency';
-    }
-
-    return windowMaterialSharedDisabledReason.value;
-  };
-
-  const isWindowMaterialModeDisabled = (mode: SelectableWindowMaterialMode) => (
-    getWindowMaterialModeDisabledReason(mode) !== null
-  );
-
-  const isWindowMaterialButtonDisabled = (mode: SelectableWindowMaterialMode) => (
-    materialMode.value !== mode && isWindowMaterialModeDisabled(mode)
-  );
-
-  const toggleWindowMaterial = (mode: SelectableWindowMaterialMode) => {
-    if (materialMode.value === mode) {
-      materialMode.value = 'none';
-      if (mode === 'blur') {
-        showBlurTuning.value = false;
-      }
-      if (mode === 'transparent') {
-        showTransparentTuning.value = false;
-      }
-      return;
-    }
-
-    if (isWindowMaterialModeDisabled(mode)) {
-      return;
-    }
-
-    materialMode.value = mode;
-    if (mode !== 'blur') {
-      showBlurTuning.value = false;
-    }
-    if (mode !== 'transparent') {
-      showTransparentTuning.value = false;
-    }
-  };
-
-  const openCustomModal = () => {
-    showCustomModal.value = true;
-  };
-
-  const toggleBlurTuning = () => {
-    if (materialMode.value !== 'blur') {
-      if (isWindowMaterialModeDisabled('blur')) {
-        return;
-      }
-
-      materialMode.value = 'blur';
-      showBlurTuning.value = true;
-      showTransparentTuning.value = false;
-      return;
-    }
-
-    showBlurTuning.value = !showBlurTuning.value;
-  };
-
-  const setWindowBlurTint = (value: number) => {
-    patchTheme({ windowBlurTint: clampValue(value, 0, 100) });
-  };
-
-  const toggleTransparentTuning = () => {
-    if (materialMode.value !== 'transparent') {
-      if (isWindowMaterialModeDisabled('transparent')) {
-        return;
-      }
-
-      materialMode.value = 'transparent';
-      showTransparentTuning.value = true;
-      showBlurTuning.value = false;
-      return;
-    }
-
-    showTransparentTuning.value = !showTransparentTuning.value;
-  };
-
-  const setWindowTransparentOpacity = (value: number) => {
-    patchTheme({ windowTransparentOpacity: clampValue(value, 0, 100) });
-  };
-
-  const toggleRetainMaterialOnUnfocus = () => {
-    patchTheme({ retainMaterialOnUnfocus: !theme.value.retainMaterialOnUnfocus });
-  };
-
-  onMounted(() => {
-    void loadWindowMaterialCapabilities();
-  });
-
-  return {
-    theme,
-    showCustomModal,
-    colorScheme,
-    materialMode,
-    isWindows11,
-    hasWindowMaterialSelected,
-    isWindowMaterialDisabled,
-    isWindowMaterialButtonDisabled,
-    getWindowMaterialModeDisabledReason,
-    windowMaterialDisabledReason,
-    isDynamicBgDisabled,
-    showBlurTuning,
-    showTransparentTuning,
-    setColorScheme,
-    setDynamicType,
-    toggleWindowMaterial,
-    openCustomModal,
-    toggleBlurTuning,
-    setWindowBlurTint,
-    toggleTransparentTuning,
-    setWindowTransparentOpacity,
-    toggleRetainMaterialOnUnfocus,
-  };
+  return { theme, patchTheme, showCustomModal, selectedTheme: baseMode, background, selectTheme, selectBackground, disabledReason };
 }

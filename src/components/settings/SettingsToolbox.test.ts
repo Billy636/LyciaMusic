@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import settingsToolboxSource from './SettingsToolbox.vue?raw';
+import toolboxStoreSource from '../../features/toolbox/store.ts?raw';
 import fileTableSource from './ToolboxFileTable.vue?raw';
 import actionBarSource from './ToolboxActionBar.vue?raw';
 import rulesPanelSource from './ToolboxRulesPanel.vue?raw';
@@ -46,8 +47,8 @@ describe('SettingsToolbox workbench structure', () => {
   });
 
   it('restores the previous session when the tab is revisited', () => {
-    expect(settingsToolboxSource).toContain('if (store.hasTarget)');
-    expect(settingsToolboxSource).toContain('store.refreshPreview()');
+    expect(settingsToolboxSource).toContain('onMounted(store.openWorkbench)');
+    expect(toolboxStoreSource).toContain('if (hasTarget.value) void refreshPreview()');
   });
 
   it('passes the library minimum duration setting into the apply flow', () => {
@@ -108,11 +109,11 @@ describe('Toolbox flat layout', () => {
     }
   });
 
-  it('uses the brand-red section header convention across panels', () => {
+  it('uses the accent-colored section header convention across panels', () => {
     expect(rulesPanelSource).toContain('清理规则');
     expect(templatePanelSource).toContain('命名模板');
     for (const source of [rulesPanelSource, templatePanelSource, settingsToolboxSource]) {
-      expect(source).toContain('rounded-full bg-[#EC4141]');
+      expect(source).toContain('rounded-full bg-brand');
     }
   });
 

@@ -182,7 +182,7 @@ onScopeDispose(() => {
   <div class="w-full space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-300">
     <section class="space-y-3">
       <h2 class="flex items-center gap-2 text-sm font-bold text-gray-800 dark:text-gray-200">
-        <span class="h-4 w-1 rounded-full bg-[#EC4141]"></span>
+        <span class="h-4 w-1 rounded-full bg-brand"></span>
         播放设备
       </h2>
       <div class="flex flex-col">
@@ -252,7 +252,7 @@ onScopeDispose(() => {
               aria-label="WASAPI 独占模式"
               :aria-checked="isWasapiExclusiveEnabled"
               class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none"
-              :class="isWasapiExclusiveEnabled ? 'bg-[#EC4141]' : 'bg-gray-300 dark:bg-gray-700'"
+              :class="isWasapiExclusiveEnabled ? 'bg-brand' : 'bg-gray-300 dark:bg-gray-700'"
               @click="toggleWasapiExclusive"
             >
               <span
@@ -267,7 +267,7 @@ onScopeDispose(() => {
 
     <section class="space-y-3">
       <h2 class="flex items-center gap-2 text-sm font-bold text-gray-800 dark:text-gray-200">
-        <span class="h-4 w-1 rounded-full bg-[#EC4141]"></span>
+        <span class="h-4 w-1 rounded-full bg-brand"></span>
         音频处理
       </h2>
       <div class="flex flex-col">
@@ -283,8 +283,8 @@ onScopeDispose(() => {
             role="switch"
             aria-label="播放淡入淡出"
             :aria-checked="settings.audio.playbackFadeEnabled !== false"
-            class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#EC4141]"
-            :class="settings.audio.playbackFadeEnabled !== false ? 'bg-[#EC4141]' : 'bg-gray-300 dark:bg-gray-700'"
+            class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            :class="settings.audio.playbackFadeEnabled !== false ? 'bg-brand' : 'bg-gray-300 dark:bg-gray-700'"
             @click="settings.audio.playbackFadeEnabled = settings.audio.playbackFadeEnabled === false"
           >
             <span
@@ -295,13 +295,50 @@ onScopeDispose(() => {
         </div>
         <div class="desktop-setting-row">
           <div class="flex-1 space-y-1">
-            <label for="track-interval" class="text-sm font-medium text-gray-800 dark:text-gray-200">歌曲播放间隔</label>
-            <div class="text-xs app-text-secondary">歌曲播完后，等待指定时间再自动播放下一首。</div>
+            <div class="text-sm font-medium text-gray-800 dark:text-gray-200">歌曲交叉淡化</div>
+            <div id="crossfade-description" class="text-xs app-text-secondary max-w-xl">
+              自动切歌时，上一首渐弱，下一首同时渐强。仅适用于共享模式下的本地歌曲，单曲循环和 CUE 曲目除外。
+              <span v-if="isWasapiExclusiveEnabled" class="block mt-1 text-brand-ink">当前为 WASAPI 独占模式，切换到共享模式后生效。</span>
+            </div>
           </div>
+          <button
+            type="button"
+            role="switch"
+            aria-label="歌曲交叉淡化"
+            aria-describedby="crossfade-description"
+            :aria-checked="!!settings.audio.crossfadeEnabled"
+            class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            :class="settings.audio.crossfadeEnabled ? 'bg-brand' : 'bg-gray-300 dark:bg-gray-700'"
+            @click="settings.audio.crossfadeEnabled = !settings.audio.crossfadeEnabled"
+          >
+            <span
+              class="inline-block h-4 w-4 transform rounded-full bg-white transition duration-200 ease-in-out shadow-sm"
+              :class="settings.audio.crossfadeEnabled ? 'translate-x-6' : 'translate-x-1'"
+            />
+          </button>
+        </div>
+        <div v-if="settings.audio.crossfadeEnabled" class="desktop-setting-row">
+          <label for="crossfade-seconds" class="pl-4 text-sm font-medium text-gray-800 dark:text-gray-200">交叉淡化时长</label>
           <div class="flex items-center gap-3">
+            <input id="crossfade-seconds" v-model.number="settings.audio.crossfadeSeconds"
+              type="range" min="1" max="12" step="1" :aria-valuetext="(settings.audio.crossfadeSeconds ?? 5) + ' 秒'"
+              class="w-36 accent-brand" />
+            <output for="crossfade-seconds" class="w-10 text-right text-sm tabular-nums">{{ settings.audio.crossfadeSeconds ?? 5 }} 秒</output>
+          </div>
+        </div>
+        <div class="desktop-setting-row">
+          <div class="flex-1 space-y-1">
+            <label for="track-interval" class="text-sm font-medium text-gray-800 dark:text-gray-200">歌曲播放间隔</label>
+            <div id="track-interval-description" class="text-xs app-text-secondary" aria-live="polite">
+              <template v-if="settings.audio.crossfadeEnabled">交叉淡化已开启，关闭后恢复原有播放间隔。</template>
+              <template v-else>歌曲播完后，等待指定时间再自动播放下一首。</template>
+            </div>
+          </div>
+          <div class="flex items-center gap-3" :class="{ 'opacity-50': settings.audio.crossfadeEnabled }">
             <input id="track-interval" v-model.number="settings.audio.trackIntervalSeconds"
+              :disabled="settings.audio.crossfadeEnabled" aria-describedby="track-interval-description"
               type="range" min="0" max="15" step="1" :aria-valuetext="(settings.audio.trackIntervalSeconds ?? 0) + ' 秒'"
-              class="w-36 accent-[#EC4141]" />
+              class="w-36 accent-brand" />
             <output for="track-interval" class="w-10 text-right text-sm tabular-nums">{{ settings.audio.trackIntervalSeconds ?? 0 }} 秒</output>
           </div>
         </div>
@@ -322,7 +359,7 @@ onScopeDispose(() => {
             <button
               type="button"
               class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none"
-              :class="settings.audio.volumeBalance.enabled ? 'bg-[#EC4141]' : 'bg-gray-300 dark:bg-gray-700'"
+              :class="settings.audio.volumeBalance.enabled ? 'bg-brand' : 'bg-gray-300 dark:bg-gray-700'"
               @click="settings.audio.volumeBalance.enabled = !settings.audio.volumeBalance.enabled"
             >
               <span
@@ -358,7 +395,7 @@ onScopeDispose(() => {
                 max="6"
                 step="1"
                 v-model.number="settings.audio.volumeBalance.gainOffsetDb"
-                class="w-36 h-1 rounded-lg bg-gray-200 dark:bg-gray-700 appearance-none cursor-pointer accent-[#EC4141]"
+                class="w-36 h-1 rounded-lg bg-gray-200 dark:bg-gray-700 appearance-none cursor-pointer accent-brand"
               />
             </div>
           </div>
@@ -377,7 +414,7 @@ onScopeDispose(() => {
               <button
                 type="button"
                 class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none"
-                :class="settings.audio.volumeBalance.preventClipping ? 'bg-[#EC4141]' : 'bg-gray-300 dark:bg-gray-700'"
+                :class="settings.audio.volumeBalance.preventClipping ? 'bg-brand' : 'bg-gray-300 dark:bg-gray-700'"
                 @click="settings.audio.volumeBalance.preventClipping = !settings.audio.volumeBalance.preventClipping"
               >
                 <span
@@ -394,7 +431,7 @@ onScopeDispose(() => {
     <!-- 均衡器配置区 -->
     <section class="space-y-3">
       <h2 class="flex items-center gap-2 text-sm font-bold text-gray-800 dark:text-gray-200">
-        <span class="h-4 w-1 rounded-full bg-[#EC4141]"></span>
+        <span class="h-4 w-1 rounded-full bg-brand"></span>
         均衡器 (EQ)
       </h2>
       <div class="flex flex-col">
@@ -407,7 +444,7 @@ onScopeDispose(() => {
             <button
               type="button"
               class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none"
-              :class="settings.audio.equalizer.enabled ? 'bg-[#EC4141]' : 'bg-gray-300 dark:bg-gray-700'"
+              :class="settings.audio.equalizer.enabled ? 'bg-brand' : 'bg-gray-300 dark:bg-gray-700'"
               @click="toggleEqualizer"
             >
               <span
@@ -443,6 +480,17 @@ onScopeDispose(() => {
 
 .desktop-setting-row:last-child {
   border-bottom: 0;
+}
+
+@supports selector(::-webkit-slider-thumb) {
+  input[type="range"]:focus {
+    outline: none;
+  }
+
+  input[type="range"]:focus-visible::-webkit-slider-thumb {
+    border-radius: 50%;
+    outline: 4px solid color-mix(in srgb, var(--app-accent) 28%, transparent);
+  }
 }
 
 .dark .desktop-setting-row {
@@ -483,13 +531,13 @@ onScopeDispose(() => {
 
 .settings-device-select__trigger:hover:not(:disabled),
 .settings-device-select__trigger--open {
-  border-color: rgba(236, 65, 65, 0.28);
+  border-color: color-mix(in srgb, var(--app-accent) 28%, transparent);
   background: rgba(255, 255, 255, 0.86);
 }
 
 .settings-device-select__trigger:focus-visible,
 .settings-device-select__trigger--open {
-  box-shadow: 0 0 0 3px rgba(236, 65, 65, 0.08);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-accent) 8%, transparent);
 }
 
 .settings-device-select__trigger--disabled {
@@ -525,12 +573,15 @@ onScopeDispose(() => {
   width: min(520px, calc(100vw - 48px));
   max-height: 252px;
   overflow-y: auto;
-  border: 1px solid rgba(148, 163, 184, 0.18);
+  /* 与「歌词样式」抽屉同源，但颜色/模糊来自外观令牌，切浅色/深色/皮肤会一起变 */
+  border: 1px solid var(--panel-surface-border);
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.16);
+  background: var(--panel-surface-bg);
+  box-shadow: var(--panel-surface-shadow);
+  color: var(--panel-surface-fg);
   padding: 6px;
-  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(var(--panel-surface-blur)) saturate(140%);
+  backdrop-filter: blur(var(--panel-surface-blur)) saturate(140%);
 }
 
 .settings-device-select__option {
@@ -542,7 +593,7 @@ onScopeDispose(() => {
   gap: 12px;
   border-radius: 10px;
   padding: 8px 10px;
-  color: rgb(31 41 55);
+  color: var(--panel-surface-fg);
   font-size: 13px;
   font-weight: 500;
   line-height: 1.35;
@@ -552,14 +603,13 @@ onScopeDispose(() => {
 
 .settings-device-select__option:hover,
 .settings-device-select__option:focus-visible {
-  background: rgba(236, 65, 65, 0.08);
-  color: #ec4141;
+  background: color-mix(in srgb, currentColor 12%, transparent);
   outline: none;
 }
 
 .settings-device-select__option--selected {
-  background: rgba(236, 65, 65, 0.12);
-  color: #ec4141;
+  background: color-mix(in srgb, var(--panel-surface-accent) 16%, transparent);
+  color: var(--panel-surface-accent);
 }
 
 .settings-device-select__option-text {
@@ -613,11 +663,13 @@ onScopeDispose(() => {
   width: min(300px, calc(100vw - 48px));
   max-width: calc(100vw - 48px);
   pointer-events: none;
-  border: 1px solid rgba(148, 163, 184, 0.22);
+  border: 1px solid var(--panel-surface-border);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.16);
-  color: rgb(31 41 55);
+  background: var(--panel-surface-bg);
+  box-shadow: var(--panel-surface-shadow);
+  color: var(--panel-surface-fg);
+  -webkit-backdrop-filter: blur(var(--panel-surface-blur)) saturate(140%);
+  backdrop-filter: blur(var(--panel-surface-blur)) saturate(140%);
   font-size: 12px;
   font-weight: 500;
   line-height: 1.55;
@@ -639,9 +691,9 @@ onScopeDispose(() => {
 }
 
 .dark .audio-tip-popover {
-  border-color: rgba(255, 255, 255, 0.1);
-  background: rgba(31, 31, 31, 0.96);
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.28);
+  border-color: var(--panel-surface-border);
+  background: var(--panel-surface-bg);
+  box-shadow: var(--panel-surface-shadow);
   color: rgba(255, 255, 255, 0.92);
 }
 
@@ -653,38 +705,19 @@ onScopeDispose(() => {
 
 .dark .settings-device-select__trigger:hover:not(:disabled),
 .dark .settings-device-select__trigger--open {
-  border-color: rgba(236, 65, 65, 0.34);
+  border-color: color-mix(in srgb, var(--app-accent) 34%, transparent);
   background: rgba(255, 255, 255, 0.08);
 }
 
 .dark .settings-device-select__trigger:focus-visible,
 .dark .settings-device-select__trigger--open {
-  border-color: rgba(236, 65, 65, 0.34);
-  box-shadow: 0 0 0 3px rgba(236, 65, 65, 0.12);
+  border-color: color-mix(in srgb, var(--app-accent) 34%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-accent) 12%, transparent);
 }
 
 .dark .settings-device-select__icon {
   color: rgba(255, 255, 255, 0.72);
 }
 
-.dark .settings-device-select__menu {
-  border-color: rgba(255, 255, 255, 0.1);
-  background: rgba(31, 31, 31, 0.94);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.3);
-}
-
-.dark .settings-device-select__option {
-  color: rgba(255, 255, 255, 0.88);
-}
-
-.dark .settings-device-select__option:hover,
-.dark .settings-device-select__option:focus-visible {
-  background: rgba(236, 65, 65, 0.16);
-  color: rgba(255, 255, 255, 0.96);
-}
-
-.dark .settings-device-select__option--selected {
-  background: rgba(236, 65, 65, 0.22);
-  color: #fff;
-}
+/* 菜单材质由外观令牌驱动，深浅主题不再各写一套 */
 </style>

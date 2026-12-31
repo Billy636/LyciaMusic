@@ -1,14 +1,19 @@
 import {
-  TASKBAR_PLAYER_WINDOW_HEIGHT,
+  TASKBAR_PLAYER_MIN_LEFT_OFFSET,
+  TASKBAR_PLAYER_PANEL_HEIGHT,
   type RectPhysical,
   type TaskbarTrayGeometry,
 } from './shared';
 
 export interface TaskbarHorizontalPosition {
+  /** 可拖动的左边界（底栏最左端）。 */
   minX: number;
+  /** 可拖动的右边界（窗口贴右端时的左边缘）。 */
   maxX: number;
+  /** 默认停靠位置：底栏最左端。 */
   baseX: number;
   y: number;
+  height: number;
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -50,20 +55,47 @@ export function resolveTaskbarHorizontalPosition(
 
   const minX = Math.ceil(left);
   const rightBound = Math.max(minX, Math.floor(right - width));
-  const tray = geometry.tray_rect_physical;
-  const hasTray = geometry.source === 'tray' && tray !== null && isValidRect(tray);
-  const defaultX = hasTray ? tray.left / scaleFactor - width - 12 : right - width - 16;
-  const baseX = clamp(Math.round(defaultX), minX, rightBound);
 
+  // Keep fractional DIPs until the final conversion back to physical pixels.
   return {
     minX,
-    maxX: baseX,
-    baseX,
-    y: Math.round(top + (bottom - top - TASKBAR_PLAYER_WINDOW_HEIGHT) / 2),
+    maxX: rightBound,
+    baseX: minX,
+    y: top,
+    height: bottom - top,
   };
 }
 
-export function clampTaskbarLeftOffset(offset: number, position: TaskbarHorizontalPosition) {
+/** 偏移量表示窗口左边缘相对底栏最左端的距离。
+ * 下限允许把窗口完全缩进桌面左边界（TASKBAR_PLAYER_MIN_LEFT_OFFSET）；
+ * margin 仅放大右侧上限，允许往右藏边。 */
+export function clampTaskbarLeftOffset(
+  offset: number,
+  position: TaskbarHorizontalPosition,
+  margin = 0,
+) {
   const safeOffset = Number.isFinite(offset) ? Math.round(offset) : 0;
-  return clamp(safeOffset, 0, Math.max(0, Math.floor(position.baseX - position.minX)));
+  const screenLimit = Math.max(0, Math.floor(position.maxX - position.minX) + margin);
+  return clamp(safeOffset, TASKBAR_PLAYER_MIN_LEFT_OFFSET, screenLimit);
+}
+
+/** 当前屏幕工作区的逻辑纵向边界（不含任务栏）。 */
+export interface TaskbarWorkAreaBounds {
+  top: number;
+  bottom: number;
+}
+
+// 播控条是固定锚点。下方放不下时选空间较大的一侧，必要时只压缩面板。
+export function resolveTaskbarPanelLayout(
+  anchorY: number,
+  barHeight: number,
+  workArea: TaskbarWorkAreaBounds | null,
+  scale: number,
+) {
+  if (!workArea) return { above: anchorY >= TASKBAR_PLAYER_PANEL_HEIGHT, height: TASKBAR_PLAYER_PANEL_HEIGHT };
+  const up = Math.round((anchorY - workArea.top) * scale);
+  const down = Math.round((workArea.bottom - anchorY - barHeight) * scale);
+  const full = Math.round(TASKBAR_PLAYER_PANEL_HEIGHT * scale);
+  const above = down < full && up > down;
+  return { above, height: clamp(above ? up : down, 0, full) / scale };
 }

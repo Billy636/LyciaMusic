@@ -2,7 +2,7 @@ import { emitTo, listen } from '@tauri-apps/api/event';
 import { PhysicalPosition, PhysicalSize } from '@tauri-apps/api/dpi';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getWebviewDataDirectory } from '../services/storage/dataStorage';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import { onMainWindowExit } from './mainWindowExit';
 import { onMounted, onUnmounted, watch, toRaw } from 'vue';
 import { storeToRefs } from 'pinia';
 
@@ -12,7 +12,7 @@ import { useToast } from './toast';
 import { usePlaybackStore } from '../features/playback/store';
 import { useSettingsStore } from '../features/settings/store';
 import { useUiStore } from '../shared/stores/ui';
-import { nativeDesktopLyrics, usesNativeDesktopLyrics } from '../features/desktopLyrics/native';
+import { nativeDesktopLyrics, usesNativeDesktopLyrics, type DesktopLyricsAppearance } from '../features/desktopLyrics/native';
 import {
   applyDesktopLyricsVisibilityPreference,
   persistDesktopLyricsVisibilityPreference,
@@ -302,7 +302,6 @@ export function useDesktopLyricsWindowBridge() {
   let nativeWindowOpen = false;
   let lifecycleTask = Promise.resolve();
   let disposed = false;
-  const mainWindow = getCurrentWindow();
   const { showToast } = useToast();
   const {
     showDesktopLyrics,
@@ -342,12 +341,7 @@ export function useDesktopLyricsWindowBridge() {
     playbackId: playbackStore.currentPlaybackId ?? 0,
   });
 
-  const createStatePayload = (): DesktopLyricsStatePayload => ({
-    song: createDesktopLyricsSongSnapshot(currentSong.value),
-    parsedLyrics: toRaw(parsedLyrics.value) as DesktopLyricsStatePayload['parsedLyrics'],
-    lyricsStatus: lyricsStatus.value,
-    fallbackText: currentLyricLine.value.text,
-    ...createPlaybackPayload(),
+  const createAppearancePayload = (): DesktopLyricsAppearance => ({
     settings: {
       showTranslation: lyricsSettings.showTranslation,
       showRomaji: lyricsSettings.showRomaji,
@@ -390,9 +384,22 @@ export function useDesktopLyricsWindowBridge() {
     themeColors: [...dominantColors.value],
   });
 
-  let isEmitStateThrottled = false;
-  let hasPendingEmitState = false;
-  let throttleTimer: ReturnType<typeof setTimeout> | null = null;
+  const createStatePayload = (): DesktopLyricsStatePayload => ({
+    song: createDesktopLyricsSongSnapshot(currentSong.value),
+    parsedLyrics: toRaw(parsedLyrics.value) as DesktopLyricsStatePayload['parsedLyrics'],
+    lyricsStatus: lyricsStatus.value,
+    fallbackText: currentLyricLine.value.text,
+    ...createPlaybackPayload(),
+    ...createAppearancePayload(),
+  });
+
+  let appearanceTimer: ReturnType<typeof setTimeout> | null = null;
+  const changedDuringOpen = new Set<'document' | 'appearance' | 'playback'>();
+
+  const cancelPendingAppearance = () => {
+    if (appearanceTimer !== null) clearTimeout(appearanceTimer);
+    appearanceTimer = null;
+  };
 
   const enqueueNativeSync = (send: () => Promise<void>) => {
     // State and playback share one ordered stream, so a later periodic sample
@@ -404,55 +411,48 @@ export function useDesktopLyricsWindowBridge() {
     return task;
   };
 
-  const emitStateToDesktopLyrics = async (immediate = false) => {
+  const emitStateToDesktopLyrics = async () => {
+    cancelPendingAppearance();
     if (useNativeRenderer) {
-      if (nativeWindowOpen) await enqueueNativeSync(() => nativeDesktopLyrics.state(createStatePayload()));
+      if (!nativeWindowOpen) {
+        changedDuringOpen.add('document');
+        return;
+      }
+      await enqueueNativeSync(() => nativeDesktopLyrics.state(createStatePayload()));
       return;
     }
     const targetWindow = await getDesktopLyricsWindow();
     if (!targetWindow) return;
 
-    if (immediate) {
-      if (throttleTimer) {
-        clearTimeout(throttleTimer);
-        throttleTimer = null;
-      }
-      isEmitStateThrottled = false;
-      hasPendingEmitState = false;
-    }
+    await emitTo<DesktopLyricsStatePayload>(
+      DESKTOP_LYRICS_WINDOW_LABEL,
+      DESKTOP_LYRICS_STATE_EVENT,
+      createStatePayload(),
+    );
+  };
 
-    if (isEmitStateThrottled) {
-      hasPendingEmitState = true;
+  const emitAppearance = async () => {
+    if (!useNativeRenderer) {
+      // The WebView receiver expects a complete document on its state event.
+      await emitStateToDesktopLyrics();
       return;
     }
-
-    if (!immediate) {
-      isEmitStateThrottled = true;
-    }
-
-    try {
-      await emitTo<DesktopLyricsStatePayload>(
-        DESKTOP_LYRICS_WINDOW_LABEL,
-        DESKTOP_LYRICS_STATE_EVENT,
-        createStatePayload(),
-      );
-    } finally {
-      if (!immediate) {
-        throttleTimer = setTimeout(() => {
-          isEmitStateThrottled = false;
-          throttleTimer = null;
-          if (hasPendingEmitState) {
-            hasPendingEmitState = false;
-            void emitStateToDesktopLyrics(false);
-          }
-        }, 30);
-      }
-    }
+    await enqueueNativeSync(() => nativeDesktopLyrics.state({
+      appearanceOnly: true,
+      sampleSequence: ++desktopLyricsPlaybackSampleSequence,
+      songPath: currentSong.value?.path,
+      playbackId: playbackStore.currentPlaybackId ?? 0,
+      ...createAppearancePayload(),
+    }));
   };
 
   const emitPlaybackToDesktopLyrics = async () => {
     if (useNativeRenderer) {
-      if (nativeWindowOpen) await enqueueNativeSync(() => nativeDesktopLyrics.playback(createPlaybackPayload()));
+      if (!nativeWindowOpen) {
+        changedDuringOpen.add('playback');
+        return;
+      }
+      await enqueueNativeSync(() => nativeDesktopLyrics.playback(createPlaybackPayload()));
       return;
     }
     const targetWindow = await getDesktopLyricsWindow();
@@ -486,10 +486,17 @@ export function useDesktopLyricsWindowBridge() {
 
   const openDesktopLyricsWindow = async () => {
     if (useNativeRenderer) {
+      changedDuringOpen.clear();
       await nativeDesktopLyrics.open(createStatePayload(), readDesktopLyricsBounds());
       nativeWindowOpen = true;
-      // Settings/playback may have changed during native initialization.
-      await emitStateToDesktopLyrics(true);
+      // The initial snapshot already includes all three. Replay only changes
+      // that arrived while the native renderer was creating its first frame.
+      if (changedDuringOpen.has('document')) {
+        await emitStateToDesktopLyrics();
+      } else {
+        if (changedDuringOpen.has('playback')) await emitPlaybackToDesktopLyrics();
+        if (changedDuringOpen.has('appearance')) await emitAppearance();
+      }
       if (!disposed && !isMainWindowClosing && showDesktopLyrics.value) startSyncLoop();
       return;
     }
@@ -498,7 +505,7 @@ export function useDesktopLyricsWindowBridge() {
     );
     await desktopLyricsReadyGate.wait();
     await syncWindowFlags();
-    await emitStateToDesktopLyrics(true);
+    await emitStateToDesktopLyrics();
     await emitPlaybackToDesktopLyrics();
     await targetWindow.show();
     await revealDesktopLyricsSurface();
@@ -566,6 +573,7 @@ export function useDesktopLyricsWindowBridge() {
   };
 
   const destroyDesktopLyricsWindow = async () => {
+    cancelPendingAppearance();
     if (useNativeRenderer) {
       nativeWindowOpen = false;
       await nativeSyncTask.catch(() => undefined);
@@ -590,24 +598,16 @@ export function useDesktopLyricsWindowBridge() {
       desktopLyricsSettings.isLocked = false;
     }
 
-    unlisteners.push(await mainWindow.onCloseRequested(async (event) => {
-      if (settingsStore.settings.closeToTray) return;
-      if (isMainWindowClosing) return;
-
+    unlisteners.push(await onMainWindowExit(() => settingsStore.settings.closeToTray, async () => {
       isMainWindowClosing = true;
-      event.preventDefault();
       stopSyncLoop();
       await lifecycleTask;
       await destroyDesktopLyricsWindow();
-      await mainWindow.close();
     }));
 
     unlisteners.push(await listen(DESKTOP_LYRICS_REQUEST_STATE_EVENT, () => {
-      void emitStateToDesktopLyrics(true).catch((error) => {
+      void emitStateToDesktopLyrics().catch((error) => {
         logDesktopLyricsBridgeError('sync state to', error);
-      });
-      void emitPlaybackToDesktopLyrics().catch((error) => {
-        logDesktopLyricsBridgeError('sync playback to', error);
       });
     }));
 
@@ -661,7 +661,7 @@ export function useDesktopLyricsWindowBridge() {
   onUnmounted(() => {
     disposed = true;
     stopSyncLoop();
-    if (throttleTimer) clearTimeout(throttleTimer);
+    cancelPendingAppearance();
     unlisteners.splice(0).forEach((unlisten) => unlisten());
     if (useNativeRenderer) {
       void lifecycleTask.then(async () => {
@@ -707,11 +707,12 @@ export function useDesktopLyricsWindowBridge() {
 
   watch(
     [currentTime, isPlaying, () => playbackStore.seekRevision ?? 0, () => currentSong.value?.path,
-      () => playbackStore.currentPlaybackId ?? 0],
-    ([time, playing, seekRevision, songPath, playbackId], previous) => {
+      () => playbackStore.currentPlaybackId ?? 0, audioDelay],
+    ([time, playing, seekRevision, songPath, playbackId, delay], previous) => {
       playbackClockTracker.resolvePlaybackSample(time, playing, seekRevision, songPath ?? null, playbackId);
       if (showDesktopLyrics.value && previous
-        && (playing !== previous[1] || seekRevision !== previous[2] || playbackId !== previous[4])) {
+        && songPath === previous[3]
+        && (playing !== previous[1] || seekRevision !== previous[2] || playbackId !== previous[4] || delay !== previous[5])) {
         void emitPlaybackToDesktopLyrics().catch((error) => {
           logDesktopLyricsBridgeError('sync playback to', error);
         });
@@ -737,68 +738,38 @@ export function useDesktopLyricsWindowBridge() {
       () => currentSong.value?.name,
       () => currentSong.value?.artist,
       () => currentSong.value?.duration,
-      isPlaying,
-      audioDelay,
-      () => lyricsSettings.showTranslation,
-      () => lyricsSettings.showRomaji,
-      () => desktopLyricsSettings.isAlwaysOnTop,
-      () => desktopLyricsSettings.alwaysShowShadowBackground,
-      () => desktopLyricsSettings.backgroundShape,
-      () => desktopLyricsSettings.backgroundColorMode,
-      () => desktopLyricsSettings.customBackgroundColor,
-      () => desktopLyricsSettings.backgroundOpacity,
-      () => desktopLyricsSettings.autoHideWhenFullscreen,
-      () => desktopLyricsSettings.autoHideWhenPaused,
-      () => desktopLyricsSettings.showDoubleLine,
-      () => desktopLyricsSettings.overflowMode,
-      () => desktopLyricsSettings.enableWordEffect,
-      () => desktopLyricsSettings.isLocked,
-      () => desktopLyricsSettings.showUnlockButton,
-      () => desktopLyricsSettings.persistLock,
-      () => desktopLyricsSettings.centerHorizontally,
-      () => desktopLyricsSettings.colorScheme,
-      () => desktopLyricsSettings.customPlayedColor,
-      () => desktopLyricsSettings.customUnplayedColor,
-      () => desktopLyricsSettings.customRomajiPlayedColor,
-      () => desktopLyricsSettings.customRomajiUnplayedColor,
-      () => desktopLyricsSettings.customRomajiColor,
-      () => desktopLyricsSettings.customTranslationColor,
-      () => desktopLyricsSettings.textOpacity,
-      () => desktopLyricsSettings.textShadowColor,
-      () => desktopLyricsSettings.firstLineTextShadowStrength,
-      () => desktopLyricsSettings.secondLineTextShadowStrength,
-      () => desktopLyricsSettings.textStrokeColor,
-      () => desktopLyricsSettings.textStrokeDepth,
-      () => desktopLyricsSettings.playerFontScale,
-      () => desktopLyricsSettings.playerLineGap,
-      () => desktopLyricsSettings.playerOffsetX,
-      () => desktopLyricsSettings.playerOffsetY,
-      () => desktopLyricsSettings.playerAlignment,
-      () => desktopLyricsSettings.playerFontPreset,
-      () => settingsStore.settings.customLyricsFonts,
-      dominantColors,
     ],
-    (newValue, oldValue) => {
+    () => {
       if (!showDesktopLyrics.value) return;
-
-      let isImmediateChange = false;
-      if (oldValue) {
-        const keyIndices = [0, 1, 2, 3, 4, 5, 6, 7, 8];
-        isImmediateChange = keyIndices.some(idx => newValue[idx] !== oldValue[idx]);
-      } else {
-        isImmediateChange = true;
-      }
-
-      void emitStateToDesktopLyrics(isImmediateChange).catch((error) => {
+      void emitStateToDesktopLyrics().catch((error) => {
         logDesktopLyricsBridgeError('sync state to', error);
       });
-      void emitPlaybackToDesktopLyrics().catch((error) => {
-        logDesktopLyricsBridgeError('sync playback to', error);
-      });
+    },
+  );
+
+  if (!useNativeRenderer) {
+    watch(() => desktopLyricsSettings.isAlwaysOnTop, () => {
+      if (!showDesktopLyrics.value) return;
       void syncWindowFlags().catch((error) => {
         logDesktopLyricsBridgeError('sync flags for', error);
       });
-    },
-    { deep: true },
-  );
+    });
+  }
+
+  // The lyric document is replaced as a unit. Only small appearance objects
+  // need deep observation, including imported fonts and theme colors.
+  watch(createAppearancePayload, () => {
+    if (!showDesktopLyrics.value || appearanceTimer !== null) return;
+    if (useNativeRenderer && !nativeWindowOpen) {
+      changedDuringOpen.add('appearance');
+      return;
+    }
+    appearanceTimer = setTimeout(() => {
+      appearanceTimer = null;
+      if (disposed || isMainWindowClosing || !showDesktopLyrics.value) return;
+      void emitAppearance().catch((error) => {
+        logDesktopLyricsBridgeError('sync appearance to', error);
+      });
+    }, 30);
+  }, { deep: true });
 }

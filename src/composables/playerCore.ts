@@ -11,6 +11,7 @@ import { createPlayerFolderImport } from './playerFolderImport';
 import { createPlayerFolderTree } from './playerFolderTree';
 import { createPlayerHistoryFavorites } from './playerHistoryFavorites';
 import { createPlayerLibraryBatch } from './playerLibraryBatch';
+import { useScannedMetadata } from './useScannedMetadata';
 import { createPlayerLibraryManager } from './playerLibraryManager';
 import { createPlayerLibraryRuntime } from './playerLibraryRuntime';
 import { createPlayerLifecycle } from './playerLifecycle';
@@ -63,11 +64,9 @@ interface LibraryRefreshSummary {
 
 const PLAYER_PLAYLIST_PATHS_KEY = 'player_playlist_paths';
 const PLAYER_QUEUE_PATHS_KEY = 'player_queue_paths';
-const PLAYER_LAST_SONG_PATH_KEY = 'player_last_song_path';
 const LEGACY_PLAYER_PLAYLIST_KEY = 'player_playlist';
 const LEGACY_PLAYER_QUEUE_KEY = 'player_queue';
 const LEGACY_PLAYER_HISTORY_KEY = 'player_history';
-const LEGACY_PLAYER_LAST_SONG_KEY = 'player_last_song';
 
 const finalizeLibraryScanProgress = (songs: ArrayLike<unknown>, failed = false, message?: string) => {
   const libraryStore = useLibraryStore();
@@ -89,7 +88,6 @@ const finalizeLibraryScanProgress = (songs: ArrayLike<unknown>, failed = false, 
 
 const readStoredStringArray = (key: string): string[] | null => playerStorage.readStringArray(key);
 const readStoredSongArray = (key: string): Song[] => playerStorage.readSongArray(key);
-const readStoredSong = (key: string): Song | null => playerStorage.readSong(key);
 const readStoredHistory = (key: string): HistoryItem[] => playerStorage.readHistory(key);
 
 const dedupePaths = (paths: string[]) =>
@@ -106,35 +104,6 @@ const dedupeSongs = (songs: Song[]) => {
     seen.add(song.path);
     return true;
   });
-};
-
-const createSongLookup = (fallbackSongs: Song[] = []) => {
-  const libraryStore = useLibraryStore();
-  const playbackStore = usePlaybackStore();
-  const lookup = new Map<string, Song>();
-
-  for (const song of fallbackSongs) {
-    if (song?.path && !lookup.has(song.path)) {
-      lookup.set(song.path, song);
-    }
-  }
-
-  const activeSongs = [
-    ...(playbackStore.playQueue || []),
-    ...(playbackStore.tempQueue || []),
-    ...(playbackStore.currentSong ? [playbackStore.currentSong] : []),
-  ];
-  for (const song of activeSongs) {
-    if (song?.path && !lookup.has(song.path)) {
-      lookup.set(song.path, song);
-    }
-  }
-
-  libraryStore.songLookup.forEach((song) => {
-    lookup.set(song.path, song);
-  });
-
-  return lookup;
 };
 
 const formatDuration = (seconds: number) => {
@@ -201,10 +170,8 @@ function createPlayerCore() {
     currentSongPath,
     playMode,
     isPlaying,
-    isSongLoaded,
     currentCover,
     currentCoverFull,
-    currentTime,
   } = playbackRefs;
 
   const libraryView = usePlayerLibraryView();
@@ -223,13 +190,16 @@ function createPlayerCore() {
     isFolderMode,
   } = libraryView;
 
+  const refreshScannedMetadata = useScannedMetadata();
   const {
+    collectScanDeletions,
     applyLibraryScanBatch,
     flushBufferedLibraryScanBatch,
     refreshStateSongReferences,
     dispose: disposeLibraryBatch,
   } = createPlayerLibraryBatch({
-    createSongLookup,
+    refreshScannedMetadata,
+    stopPlayback: stopPlaybackAndReset,
   });
 
   let librarySync: ReturnType<typeof useLibrarySync>;
@@ -239,10 +209,12 @@ function createPlayerCore() {
   let metadataRefreshVersion = 0;
   let duplicateDeletionPaths: Set<string> | null = null;
   let activeFileOperations = 0;
+  let renamingFiles = false;
   const songMetadataRequests = new Map<string, Promise<SaveSongInfoResponse>>();
 
   const runFileOperation = async <T>(operation: () => Promise<T>): Promise<T> => {
     if (duplicateDeletionPaths) throw new Error('正在处理重复歌曲，请等待当前操作完成');
+    if (renamingFiles) throw new Error('正在批量改名，请等待当前操作完成');
     activeFileOperations += 1;
     try { return await operation(); }
     finally { activeFileOperations -= 1; }
@@ -425,6 +397,8 @@ function createPlayerCore() {
   });
 
   const playerFileManager = createPlayerFileManager({
+    collectScanDeletions,
+    stopPlayback: stopPlaybackAndReset,
     removeLibraryFolderLinked,
     removeFromHistory: (songPaths: string[]) => playerHistoryFavorites.removeFromHistory(songPaths),
     onFolderMetadataRefreshed: async (folderPaths) => {
@@ -542,9 +516,19 @@ function createPlayerCore() {
     refreshStateSongReferences,
     finalizeLibraryScanProgress,
     onSilentScanError: () => {
-      showToast('Background library scan failed. Please retry in library settings.', 'error');
+      showToast('后台扫描未完成，请在音乐库设置中查看失败目录和原因', 'error');
     },
   });
+
+  const refreshRemoteSongs = async (changedUris: string[]) => {
+    if (!changedUris.length) return;
+    libraryRuntime.clearLibraryPathCaches();
+    refreshScannedMetadata(changedUris);
+    await Promise.all([
+      libraryRuntime.loadLibrarySongsFromCache(),
+      libraryRuntime.loadLibraryCatalogsFromCache(),
+    ]);
+  };
 
   const {
     restoreRecentHistory,
@@ -553,16 +537,13 @@ function createPlayerCore() {
     keys: {
       playerPlaylistPaths: PLAYER_PLAYLIST_PATHS_KEY,
       playerQueuePaths: PLAYER_QUEUE_PATHS_KEY,
-      playerLastSongPath: PLAYER_LAST_SONG_PATH_KEY,
       legacyPlayerPlaylist: LEGACY_PLAYER_PLAYLIST_KEY,
       legacyPlayerQueue: LEGACY_PLAYER_QUEUE_KEY,
       legacyPlayerHistory: LEGACY_PLAYER_HISTORY_KEY,
-      legacyPlayerLastSong: LEGACY_PLAYER_LAST_SONG_KEY,
     },
-    createSongLookup,
     readStoredHistory,
     readStoredSongArray,
-    readStoredSong,
+    hasPlaybackIntent: () => playerPlayback.hasPlaybackIntent(),
     readStoredStringArray,
     loadLibrarySongsFromCache: () => libraryRuntime.loadLibrarySongsFromCache(),
   });
@@ -585,6 +566,10 @@ function createPlayerCore() {
     togglePlay,
     nextSong: () => nextSong('keyboard'),
     prevSong: () => prevSong('keyboard'),
+    peekNextPath: () => playerQueue.peekSwitchPath('next'),
+    isNavigating: () => playerQueue.isNavigating(),
+    refreshRemoteSongs,
+    flushShuffle: () => playerQueue.flushShuffle(),
     seekTo: time => playerPlayback.seekTo(time),
     handleAutoNext: () => playbackActions.handleAutoNext(),
     applyLibraryScanBatch,
@@ -605,11 +590,10 @@ function createPlayerCore() {
     disposeLibraryBatch,
     initExternalSongEdits: externalSongEdits.init,
     disposeExternalSongEdits: externalSongEdits.dispose,
-    lastSongPathKey: PLAYER_LAST_SONG_PATH_KEY,
-    legacyLastSongKey: LEGACY_PLAYER_LAST_SONG_KEY,
   });
 
   playerQueue = createPlayerQueue({
+    stopPlaybackAndReset,
     playSong: (song, options) => playSong(song, options),
     stopPlaybackRuntime: () => playerPlayback.stopPlaybackRuntime(),
     cancelTrackInterval: () => playerPlayback.cancelTrackInterval(),
@@ -617,6 +601,11 @@ function createPlayerCore() {
   });
 
   playerPlayback = createPlayerPlayback({
+    crossfadeQueue: {
+      peekNextSong: playerQueue.peekNextSong,
+      takeCrossfadeTarget: path => duplicateDeletionPaths?.has(normalizePathForScope(path))
+        ? undefined : playerQueue.takeCrossfadeTarget(path),
+    },
     getDisplaySongPaths: () => currentViewSongPaths.value,
     addToHistory,
     loadLyrics,
@@ -629,22 +618,7 @@ function createPlayerCore() {
   });
 
   const performDuplicateDeletion = createDuplicateDeletion({
-    stopPlayback: async () => {
-      await playbackApi.stopAudio();
-      playerPlayback.flushPlaySession();
-      playerPlayback.stopPlaybackRuntime();
-      isPlaying.value = false;
-      isSongLoaded.value = false;
-      playbackStore.currentPlaybackId = 0;
-      currentSong.value = null;
-      currentSongPath.value = null;
-      currentTime.value = 0;
-      playbackStore.clockRevision += 1;
-      playbackStore.seekRevision += 1;
-      currentCover.value = '';
-      playbackStore.currentCoverPath = '';
-      currentCoverFull.value = '';
-    },
+    stopPlayback: stopPlaybackAndReset,
     clearMetadataCaches: () => {
       clearCoverCaches();
       clearSongDetailCache();
@@ -760,7 +734,23 @@ function createPlayerCore() {
     return runFileOperation(() => playerFileManager.deleteFromDisk(song));
   }
 
-  async function deleteDuplicateSongs(groups: DuplicateDeleteGroup[]): Promise<DuplicateDeleteResult> {
+  async function runToolboxRename<T>(operation: (sync: typeof playerFileManager.applyMovedPaths) => Promise<T>) {
+    const scan = libraryStore.libraryScanProgress;
+    if (scan && !scan.done && !scan.failed) throw new Error('音乐库正在扫描，请稍后再整理文件');
+    if (activeFileOperations) throw new Error('正在执行其他文件操作，请稍后重试');
+    return runFileOperation(async () => {
+      renamingFiles = true;
+      try {
+        libraryRuntime.dispose();
+        flushBufferedLibraryScanBatch();
+        return await operation(playerFileManager.applyMovedPaths);
+      } finally {
+        renamingFiles = false;
+      }
+    });
+  }
+
+  async function deleteDuplicateSongs(groups: DuplicateDeleteGroup[], permanent = false): Promise<DuplicateDeleteResult> {
     const paths = groups.flatMap(group => group.delete_files.map(file => file.path));
     if (paths.length === 0) return { deleted_paths: [], missing_paths: [], failures: [], warnings: [] };
     const scan = libraryStore.libraryScanProgress;
@@ -773,64 +763,39 @@ function createPlayerCore() {
       // This runtime's dispose only clears its scheduled refresh timer/idle callback.
       libraryRuntime.dispose();
       flushBufferedLibraryScanBatch();
-      return await performDuplicateDeletion(groups);
+      return await performDuplicateDeletion(groups, permanent);
     } finally {
       duplicateDeletionPaths = null;
     }
   }
 
+  function stopPlaybackAndReset() {
+    playerQueue.cancelPendingNavigation();
+    return playerPlayback.stopPlaybackAndReset();
+  }
+
   const stopPlaybackForMissingSong = async () => {
-    await playbackApi.stopAudio().catch(async () => {
+    await stopPlaybackAndReset().catch(async () => {
       await playbackApi.pauseAudio().catch(() => {});
     });
-    playerPlayback.stopPlaybackRuntime();
-    isPlaying.value = false;
-    isSongLoaded.value = false;
-    currentSong.value = null;
-    currentSongPath.value = null;
-    currentTime.value = 0;
-    currentCover.value = '';
-    currentCoverFull.value = '';
   };
 
   const refreshLibraryAndCollectSummary = async (
     options: ScanLibraryOptions = { trigger: 'manual-rescan', visibility: 'inline' },
   ): Promise<LibraryRefreshSummary> => {
     const previousPaths = [...libraryStore.canonicalSongPaths];
-    const previousPathSet = new Set(previousPaths);
     const activeSongPath = currentSongPath.value;
 
-    await scanLibrary(options);
+    const { deleted } = await collectScanDeletions(() => scanLibrary(options));
 
     const currentPathSet = new Set(libraryStore.canonicalSongPaths);
-    const removedPaths = previousPaths.filter(path => !currentPathSet.has(path));
+    const removedPaths = previousPaths.filter(path =>
+      deleted.has(path) && !isRemoteSong({ path }) && !currentPathSet.has(path));
+    const isActiveSongRemoved = activeSongPath && removedPaths.includes(activeSongPath);
 
-    const queuePathsToCheck = [
-      ...playbackStore.playQueuePaths,
-      ...playbackStore.tempQueuePaths,
-      ...(currentSongPath.value ? [currentSongPath.value] : []),
-    ];
-    const uniqueQueuePaths = Array.from(new Set(queuePathsToCheck));
-
-    const allRemovedPaths = [...removedPaths];
-    for (const path of uniqueQueuePaths) {
-      if (!previousPathSet.has(path)) {
-        try {
-          const exists = await fileApi.fileExists(path);
-          if (!exists) {
-            allRemovedPaths.push(path);
-          }
-        } catch (error) {
-          console.error(`Failed to verify file existence for external path: ${path}`, error);
-        }
-      }
-    }
-
-    const isActiveSongRemoved = activeSongPath && allRemovedPaths.includes(activeSongPath);
-
-    if (allRemovedPaths.length > 0) {
+    if (removedPaths.length > 0) {
       await cleanupRemovedLibrarySongPaths({
-        removedPaths: allRemovedPaths,
+        removedPaths,
         stopPlayback: stopPlaybackForMissingSong,
         removeFromHistory: songPaths => playerHistoryFavorites.removeFromHistory(songPaths),
         removeSongStatistics: songPaths => historyApi.removeSongsFromHistoryAndStatistics(songPaths),
@@ -912,6 +877,7 @@ function createPlayerCore() {
   };
 
   const playbackDomain = {
+    stopPlaybackAndReset,
     playSong,
     pauseSong: playbackActions.pauseSong,
     togglePlay,
@@ -940,6 +906,7 @@ function createPlayerCore() {
   };
 
   const libraryDomain = {
+    refreshRemoteSongs,
     ...librarySync,
     ...fileImportActions,
     removeFolder,
@@ -950,6 +917,7 @@ function createPlayerCore() {
     trackExternalSongEdit: externalSongEdits.trackExternalSongEdit,
     deleteFromDisk,
     deleteDuplicateSongs,
+    runToolboxRename,
     moveFilesToFolder,
     deleteFolder,
     moveFolderToFolder,
@@ -995,6 +963,15 @@ function createPlayerCore() {
 
   const lifecycle = {
     init,
+    prepareExit: async () => {
+      playerPlayback.stopPlaybackRuntime();
+      const recorded = playerPlayback.flushPlaySession();
+      try {
+        playerLifecycle.saveBeforeExit();
+      } finally {
+        await recorded;
+      }
+    },
     formatTimeAgo,
   };
 

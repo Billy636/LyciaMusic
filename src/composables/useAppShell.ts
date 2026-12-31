@@ -1,7 +1,8 @@
 import { computed, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 
-import { usePlayer } from './player';
+import { usePlayerCore } from './playerCore';
+import { usePlaybackStore } from '../features/playback/store';
 import { useAppThemeSync } from './useAppThemeSync';
 import { useExternalPathBridge } from './useExternalPathBridge';
 import { useAppShellTheme } from './useAppShellTheme';
@@ -26,17 +27,8 @@ import { useCoverCache } from './useCoverCache';
 import { usePlaylistFileBridge } from '../features/playlistImport/files';
 
 export function useAppShell() {
-  const {
-    init,
-    playQueuePaths,
-    currentSong,
-    currentCover,
-    currentCoverFull,
-    currentCoverPath,
-    showPlayerDetail,
-    handleExternalPaths,
-    libraryScanProgress,
-  } = usePlayer();
+  const { init, showPlayerDetail, handleExternalPaths, libraryScanProgress } = usePlayerCore().appShellDomain;
+  const { playQueuePaths, currentSong, currentCover, currentCoverFull, currentCoverPath } = storeToRefs(usePlaybackStore());
   const settingsStore = useSettingsStore();
   const { clearCoverCaches, loadCover, loadFullCover } = useCoverCache();
   watch(() => settingsStore.settings.preferFolderCover, async (preferFolderCover, _previous, onCleanup) => {

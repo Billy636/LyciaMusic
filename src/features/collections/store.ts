@@ -14,6 +14,19 @@ const formatPlaylistDate = () => {
   return `${now.getFullYear()}-${(now.getMonth() + 1).toString().padStart(2, '0')}-${now.getDate().toString().padStart(2, '0')}`;
 };
 
+function readPlaylistSortOverrides(): Record<string, PlaylistSortMode> {
+  let stored: Record<string, unknown> | null;
+  try {
+    stored = playerStorage.readObject(playerStorageKeys.playlistSortOverrides);
+  } catch {
+    return {};
+  }
+  return Object.fromEntries(
+    Object.entries(stored ?? {}).filter((entry): entry is [string, PlaylistSortMode] =>
+      !!entry[0] && isPlaylistSortMode(entry[1])),
+  );
+}
+
 export const useCollectionsStore = defineStore('collections', () => {
   const RECENT_SONG_LIMIT = 200;
   const favoritePaths = ref<string[]>([]);
@@ -22,13 +35,13 @@ export const useCollectionsStore = defineStore('collections', () => {
   const initialized = ref(false);
   const recentSongs = ref<HistoryItem[]>([]);
   const playlistSortMode = ref<PlaylistSortMode>('custom');
-  const storedOverrides = playerStorage.readObject<Record<string, unknown>>(playerStorageKeys.playlistSortOverrides);
-  const playlistSortOverrides = ref<Record<string, PlaylistSortMode>>(Object.fromEntries(
-    Object.entries(storedOverrides ?? {}).filter((entry): entry is [string, PlaylistSortMode] =>
-      !!entry[0] && isPlaylistSortMode(entry[1])),
-  ));
+  const playlistSortOverrides = ref(readPlaylistSortOverrides());
   watch(playlistSortOverrides, value => {
-    localStore.setJson(playerStorageKeys.playlistSortOverrides, value);
+    try {
+      localStore.setJson(playerStorageKeys.playlistSortOverrides, value);
+    } catch {
+      // Keep per-playlist sorting available for this session when storage is blocked or full.
+    }
   }, { deep: true, flush: 'sync' });
 
   const getPlaylistSortOverride = (id: string): PlaylistSortMode | undefined =>

@@ -1,6 +1,6 @@
 import { computed, nextTick, onScopeDispose, ref, watch, type CSSProperties, type Ref } from 'vue';
 
-export type LyricsAppearanceSection = 'pageStyle' | 'layout' | 'typography' | 'position' | 'subtitles' | 'effects' | 'sync' | 'background';
+export type LyricsAppearanceSection = 'pageStyle' | 'layout' | 'typography' | 'position' | 'subtitles' | 'effects' | 'sync' | 'background' | 'cover';
 export type LyricsAppearancePopoverSide = 'left' | 'right' | 'overlay';
 
 interface LyricsAppearancePopoverOptions {

@@ -1,5 +1,5 @@
 export const sourceLabels = {
-  main: '底部播放栏', taskbar: '任务栏播控', desktopLyrics: '桌面歌词',
+  main: '底部播放栏', taskbar: '铃动窗', desktopLyrics: '桌面歌词',
   tray: '托盘菜单', keyboard: '快捷键与媒体键', direct: '直接点播', auto: '自动切歌',
 };
 export type PlaybackSource = keyof typeof sourceLabels;

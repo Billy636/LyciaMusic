@@ -1,5 +1,5 @@
 import { tauriInvoke } from './invoke';
-import type { ForegroundFullscreenState, ImmersiveFullscreenState, WindowMaterialCapabilities } from './contracts';
+import type { ForegroundFullscreenState, ImmersiveFullscreenState, ImmersiveHandoff, WindowMaterialCapabilities } from './contracts';
 export type { ForegroundFullscreenState, ImmersiveFullscreenState, WindowMaterialCapabilities } from './contracts';
 
 export const windowApi = {
@@ -13,10 +13,11 @@ export const windowApi = {
     tauriInvoke('apply_transparent_window'),
   getForegroundFullscreenState: () =>
     tauriInvoke('get_foreground_fullscreen_state') as Promise<ForegroundFullscreenState>,
-  setImmersiveFullscreen: (fullscreen: boolean, restoreMaximized: boolean) =>
+  setImmersiveFullscreen: (fullscreen: boolean, restoreMaximized: boolean, transition?: ImmersiveHandoff) =>
     tauriInvoke('set_immersive_fullscreen', {
       fullscreen,
       restoreMaximized,
+      ...transition,
     }) as Promise<ImmersiveFullscreenState>,
   refreshCurrentWindowTopmost: (enabled: boolean) =>
     tauriInvoke('refresh_current_window_topmost', { enabled }),

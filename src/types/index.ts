@@ -1,5 +1,5 @@
 import type { SongCardSettings } from '../features/songNotification/settings';
-import type { TaskbarContentMode, TaskbarCoverShape, TaskbarLyricEffect } from '../features/taskbarPlayer/shared';
+import type { TaskbarBackgroundMode, TaskbarContentMode, TaskbarCoverShape, TaskbarFrameShape, TaskbarFreePosition, TaskbarLyricEffect } from '../features/taskbarPlayer/shared';
 import type { PlaylistImportData } from '../features/playlistImport/types';
 
 export interface SongCore {
@@ -206,11 +206,18 @@ export type LibraryScanSource =
   | { kind: 'local'; path: string }
   | { kind: 'remote'; sourceId: string };
 
+export interface ArtistRules {
+  slash: 'all' | 'spaced' | 'off';
+  separators: string[];
+  exceptions: string[];
+  splitTaggedNames: boolean;
+}
+
 export interface LibraryScanSettings {
   includedExtensions: string[];
   readCue: boolean;
   excludedDirectories: string[];
-  splitUnspacedArtistSlash?: boolean;
+  artistRules?: ArtistRules;
 }
 
 export type RemoteSourceProvider = 'webdav';
@@ -246,6 +253,8 @@ export interface RemoteConnectionResult {
 
 export interface RemoteSyncResult {
   sourceId: string;
+  changedUris: string[];
+  warning: string | null;
   indexedFiles: number;
   audioFiles: number;
   parsedSongs: number;
@@ -331,10 +340,17 @@ export type PlayerBackgroundPalette = 'indigo' | 'rose' | 'teal' | 'cover';
 
 export interface ThemeSettings {
   mode: 'system' | 'light' | 'dark' | 'custom';
+  baseMode?: 'system' | 'light' | 'dark';
+  solidTheme?: boolean;
+  solidColor?: string;
+  accentColor?: string;
+  customFollowsSystem?: boolean;
   dynamicBgType: 'none' | 'flow' | 'blur' | 'mist';
   playerBackgroundMode?: PlayerBackgroundMode;
   playerBackgroundPalette?: PlayerBackgroundPalette;
   playerBackgroundMotion?: boolean;
+  playerBackgroundBrightness?: number;
+  playerBackgroundBrightnessOverrides?: Record<string, number>;
   playerBackgroundImagePath?: string;
   playerBackgroundImageOptions?: PlayerBackgroundImageOptions;
   windowMaterial: 'none' | 'mica' | 'acrylic' | 'blur' | 'transparent';
@@ -427,6 +443,8 @@ export interface LyricsSettings {
   readingOrderOverrides: Record<string, LyricsReadingOrder>;
   playerRenderMode: LyricsPlayerRenderMode;
   playerPageStyle?: 'original' | 'immersive';
+  playerCoverVisible?: boolean;
+  playerCoverScale?: number;
   touchDoubleTapSeek?: boolean;
   playerWritingMode: LyricsPlayerWritingMode;
   playerVerticalScrollDirection: LyricsVerticalScrollDirection;
@@ -499,6 +517,8 @@ export interface EqualizerSettings {
 export interface AudioSettings {
   outputMode: AudioOutputMode;
   playbackFadeEnabled?: boolean;
+  crossfadeEnabled?: boolean;
+  crossfadeSeconds?: number;
   trackIntervalSeconds?: number;
   volumeBalance: {
     enabled: boolean;
@@ -572,11 +592,20 @@ export interface AppSettings {
   showTaskbarPlayer: boolean;
   showTaskbarPlayerIcon: boolean;
   taskbarBackgroundOpacity: number;
+  taskbarAutoHideBackground: boolean;
+  taskbarBackgroundHideDelaySecs: number;
+  taskbarBackgroundMode: TaskbarBackgroundMode;
+  taskbarBackgroundColor: string;
+  taskbarFrameShape: TaskbarFrameShape;
+  /** 铃动窗是否置顶；关闭后可被其他窗口覆盖。 */
+  taskbarAlwaysOnTop: boolean;
   taskbarWindowWidth: number;
   taskbarTextColor: string;
-  /** Deprecated compatibility field; position locking uses taskbarPositionLocked. */
+  /** Deprecated compatibility field. The taskbar player is always draggable. */
   taskbarPlayerCanDrag: boolean;
+  /** Persisted docking state, retained under the original key for compatibility. */
   taskbarPositionLocked: boolean;
+  taskbarFreePosition: TaskbarFreePosition | null;
   taskbarContentMode: TaskbarContentMode;
   taskbarLyricEffect: TaskbarLyricEffect;
   taskbarLyricHighlightColor: string | null;

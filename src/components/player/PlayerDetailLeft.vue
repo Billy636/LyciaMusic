@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
+import { coverCandidates } from '../../features/playback/coverCandidates';
 import { useCoverCache } from '../../composables/useCoverCache';
 import { usePlaybackController } from '../../features/playback/usePlaybackController';
 import { usePlaybackStore } from '../../features/playback/store';
@@ -11,10 +12,12 @@ import { resolveFreeFooterLayout } from '../../features/settings/freeFooterLayou
 import { useRenderingPower } from '../../composables/renderingPower';
 import { useCoverTilt } from './useCoverTilt';
 import { useCoverRotation } from './useCoverRotation';
+import type { ImmersiveArtwork } from './useImmersiveArtwork';
 
 const props = defineProps<{
   isExpanded?: boolean;
   immersiveArtwork?: boolean;
+  artwork?: ImmersiveArtwork | null;
   isResizingWindow?: boolean;
   isCoverFocused?: boolean;
   isFocusTransitioning?: boolean;
@@ -28,7 +31,13 @@ const mainHasCover = computed(() => ['cover', 'song', 'both'].includes(footer.va
 // even when collapsed: only opacity changes, never a flight from empty space.
 const usesLargeCoverLayout = computed(() => !!props.isExpanded || !mainHasCover.value);
 const edgeToEdge = computed(() => props.immersiveArtwork && props.isExpanded && !props.isCoverFocused);
-const isCircleCover = computed(() => !edgeToEdge.value && footer.value.coverShape[usesLargeCoverLayout.value ? 'detail' : 'main'] === 'circle');
+const coverScene = computed(() => usesLargeCoverLayout.value ? 'detail' : 'main');
+const coverShape = computed(() => edgeToEdge.value ? 'square' : footer.value.coverShape[coverScene.value]);
+const coverClass = computed(() => {
+  if (coverShape.value === 'circle') return 'rounded-[50%]';
+  if (coverShape.value === 'square') return 'rounded-none';
+  return usesLargeCoverLayout.value ? 'cover-rounded-large' : 'cover-rounded-small';
+});
 const isCoverFocusMove = ref(false);
 watch([() => !!props.isExpanded, () => !!props.isCoverFocused], ([expanded, focused], [wasExpanded, wasFocused]) => {
   // Only an in-page layout toggle uses the focus timing. A remembered layout
@@ -51,6 +60,7 @@ onBeforeUnmount(() => cancelAnimationFrame(transitionResetFrame));
 
 const coverTransitionStyle = computed(() => {
   const instant = (props.isResizingWindow && props.isExpanded)
+    || (edgeToEdge.value && !isCoverFocusMove.value)
     || (skipCoverTransition.value && !props.isExpanded);
   const opacityDuration = mainHasCover.value ? '700ms' : '300ms';
   return {
@@ -76,6 +86,7 @@ const showContextMenu = ref(false);
 const contextMenuX = ref(0);
 const contextMenuY = ref(0);
 const currentSongPath = computed(() => currentSong.value?.path ?? '');
+const displayedPath = computed(() => props.artwork?.path ?? currentSongPath.value);
 
 const toggleCoverFocus = () => {
   if (!props.isExpanded || props.isResizingWindow || showContextMenu.value) return;
@@ -102,62 +113,41 @@ const localCoverUrl = ref('');
 const bigCoverLoaded = ref(false);
 const fullCoverLoading = ref(false);
 const reflectionCoverUrl = ref('');
-let fullCoverRequestId = 0;
 const currentLocalCoverUrl = computed(() => {
-  if (props.isExpanded && currentCoverPath.value !== currentSongPath.value) {
+  if (props.artwork) return props.artwork.src;
+  if (props.isExpanded && currentCoverPath.value !== currentSongPath.value
+    && currentCoverPath.value !== currentSong.value?.cue_source_path) {
     return '';
   }
 
   return localCoverUrl.value;
 });
-const currentBigCoverUrl = computed(() => (
-  props.isExpanded && currentCoverFull.value && currentCoverFull.value !== currentLocalCoverUrl.value
-    ? currentCoverFull.value
-    : ''
-));
+// Key by thumbnail in immersive mode, including when an initially missing
+// cover arrives late, so both surfaces transition on the same source change.
+const coverKey = computed(() => props.immersiveArtwork && currentLocalCoverUrl.value
+  ? currentLocalCoverUrl.value : displayedPath.value);
+const currentBigCoverUrl = computed<string>((previous) => {
+  if (displayedPath.value !== currentSongPath.value) return previous ?? '';
+  return props.isExpanded && currentCoverFull.value && currentCoverFull.value !== currentLocalCoverUrl.value
+    ? currentCoverFull.value : '';
+});
 
-const getRetainedFullCoverPaths = (path: string) => {
-  if (!path) {
-    return [];
-  }
-
-  const retainedPaths: string[] = [path];
-  const pushUniquePath = (candidatePath: string | undefined) => {
-    if (!candidatePath || retainedPaths.includes(candidatePath)) {
-      return;
-    }
-
-    retainedPaths.push(candidatePath);
-  };
-
-  // Temp queue items will be played before the regular queue.
-  pushUniquePath(tempQueuePaths.value[0]);
-
-  const queue = playQueuePaths.value;
-  const currentIndex = queue.indexOf(path);
-  if (currentIndex >= 0 && queue.length > 1) {
-    pushUniquePath(queue[(currentIndex - 1 + queue.length) % queue.length]);
-    pushUniquePath(queue[(currentIndex + 1) % queue.length]);
-  }
-
-  return retainedPaths.slice(0, 4);
-};
+const { isMainWindowLowPower, mainWindowRenderingSnapshot } = useRenderingPower();
 
 watch(currentCover, (cover) => {
   localCoverUrl.value = cover || '';
 }, { immediate: true });
 
-watch([currentSongPath, () => props.isExpanded], async ([path, isExpanded]) => {
+watch([currentSongPath, () => props.isExpanded], async ([path, isExpanded], _, onCleanup) => {
   const cachedFullCoverUrl = path ? getFullCoverUrl(path) : '';
   bigCoverLoaded.value = Boolean(cachedFullCoverUrl);
   fullCoverLoading.value = false;
 
-  if (!path || !isExpanded) {
-    fullCoverRequestId += 1;
-    return;
-  }
+  if (!path || !isExpanded) return;
 
-  const retainedPaths = getRetainedFullCoverPaths(path);
+  const retainedPaths = isMainWindowLowPower.value
+    ? [path]
+    : coverCandidates(path, playQueuePaths.value, tempQueuePaths.value[0]);
   retainFullCoverPaths(retainedPaths);
 
   if (cachedFullCoverUrl) {
@@ -166,21 +156,16 @@ watch([currentSongPath, () => props.isExpanded], async ([path, isExpanded]) => {
     return;
   }
 
-  const requestId = ++fullCoverRequestId;
+  let stale = false;
+  onCleanup(() => { stale = true; });
   const fullCoverLoad = loadFullCover(path);
   fullCoverLoading.value = true;
   preloadFullCovers(retainedPaths.filter(candidatePath => candidatePath !== path));
 
-  try {
-    const fullCoverUrl = await fullCoverLoad;
-    if (requestId !== fullCoverRequestId || path !== currentSongPath.value || !props.isExpanded) return;
-    currentCoverFull.value = fullCoverUrl || '';
-    fullCoverLoading.value = false;
-  } catch {
-    if (requestId !== fullCoverRequestId || path !== currentSongPath.value || !props.isExpanded) return;
-    currentCoverFull.value = '';
-    fullCoverLoading.value = false;
-  }
+  const fullCoverUrl = await fullCoverLoad.catch(() => '');
+  if (stale || path !== currentSongPath.value || !props.isExpanded) return;
+  currentCoverFull.value = fullCoverUrl || '';
+  fullCoverLoading.value = false;
 }, { immediate: true });
 
 watch(() => props.isExpanded, (isExpanded) => {
@@ -227,9 +212,8 @@ const detailCoverRef = ref<HTMLElement | null>(null);
 const tiltSurfaceRef = ref<HTMLElement | null>(null);
 const rotationSurfaceRef = ref<HTMLElement | null>(null);
 const reflectionRotationRef = ref<HTMLElement | null>(null);
-const { isMainWindowLowPower, mainWindowRenderingSnapshot } = useRenderingPower();
 useCoverRotation(rotationSurfaceRef, reflectionRotationRef,
-  () => isCircleCover.value && !!currentSong.value,
+  () => coverShape.value === 'circle' && footer.value.behavior[coverScene.value].coverRotate && !!currentSong.value,
   () => isPlaying.value && !isMainWindowLowPower.value
     && (!!props.isExpanded || (mainHasCover.value && footerCoverVisible.value)), 700);
 useCoverTilt(detailCoverRef, tiltSurfaceRef, () => !!props.isExpanded
@@ -255,8 +239,8 @@ defineExpose({ detailCoverRef });
       :aria-label="props.isCoverFocused ? '恢复封面与歌词布局' : '居中欣赏封面，隐藏歌词'"
       :class="[
         edgeToEdge ? 'shared-cover--edge-to-edge' : '',
-        usesLargeCoverLayout ? 'top-[45%] left-[calc(75px+18%)] -translate-x-1/2 -translate-y-1/2 w-[clamp(220px,45vh,580px)]' : 'top-[calc(100vh-64px)] left-[16px] translate-x-0 translate-y-0 w-12',
-        isCircleCover ? 'rounded-[50%]' : usesLargeCoverLayout ? 'rounded-2xl' : 'rounded-lg',
+        usesLargeCoverLayout ? 'shared-cover--large' : 'top-[calc(100vh-64px)] left-[16px] translate-x-0 translate-y-0 w-12',
+        coverClass,
         props.isExpanded ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none',
       ]"
       :style="[coverTransitionStyle, {
@@ -264,7 +248,7 @@ defineExpose({ detailCoverRef });
         top: !usesLargeCoverLayout && footerCoverAnchor ? `${footerCoverAnchor.y}px` : undefined,
         width: !usesLargeCoverLayout && footerCoverAnchor ? `${footerCoverAnchor.width}px` : undefined,
         transform: usesLargeCoverLayout && props.isCoverFocused
-          ? 'translate3d(calc(32vw - 75px), 0, 0)' : 'translate3d(0, 0, 0)',
+          ? 'translate3d(calc(50vw - var(--player-cover-x)), 0, 0)' : 'translate3d(0, 0, 0)',
         zIndex: props.isCoverFocused || props.isFocusTransitioning ? 55 : undefined,
         opacity: props.isExpanded || (mainHasCover && footerCoverVisible) ? 1 : 0,
       }]"
@@ -283,10 +267,11 @@ defineExpose({ detailCoverRef });
       >
         <!-- Main Cover Container -->
         <div ref="rotationSurfaceRef" class="cover-rotation-surface relative z-20 w-full h-full rounded-[inherit]">
-          <transition name="song-switch-cover" mode="out-in">
-            <div :key="currentSongPath" class="w-full h-full rounded-[inherit] overflow-hidden relative isolate z-20">
-              <img v-if="currentLocalCoverUrl" :key="`thumb:${currentSongPath}:${currentLocalCoverUrl}`" :src="currentLocalCoverUrl" class="absolute inset-0 w-full h-full object-cover select-none transition-[transform,filter,opacity] duration-[240ms] ease-out z-10" :class="props.isExpanded ? (fullCoverLoading ? 'scale-[1.03] blur-[10px] brightness-90' : 'scale-100 blur-0 brightness-100') : 'scale-100 blur-0 brightness-100'" draggable="false" decoding="async" />
-              <img v-if="currentBigCoverUrl" :key="`big:${currentSongPath}:${currentBigCoverUrl}`" :src="currentBigCoverUrl" @load="onBigCoverLoad" @error="onBigCoverError" class="absolute inset-0 w-full h-full object-cover select-none transition-opacity duration-[240ms] ease-out z-20" :class="[props.isExpanded ? 'scale-100' : 'scale-100', bigCoverLoaded ? 'opacity-100' : 'opacity-0']" draggable="false" decoding="async" />
+          <transition :name="edgeToEdge ? 'artwork-switch' : 'song-switch-cover'" :mode="edgeToEdge ? 'default' : 'out-in'"
+            :css="!edgeToEdge || !artwork?.initial">
+            <div :key="coverKey" class="w-full h-full rounded-[inherit] overflow-hidden relative isolate z-20">
+              <img v-if="currentLocalCoverUrl" :key="`thumb:${displayedPath}:${currentLocalCoverUrl}`" :src="currentLocalCoverUrl" class="absolute inset-0 w-full h-full object-cover select-none transition-[transform,filter,opacity] duration-[240ms] ease-out z-10" :class="props.isExpanded && displayedPath === currentSongPath ? (fullCoverLoading ? 'scale-[1.03] blur-[10px] brightness-90' : 'scale-100 blur-0 brightness-100') : 'scale-100 blur-0 brightness-100'" draggable="false" decoding="async" />
+              <img v-if="currentBigCoverUrl" :key="`big:${displayedPath}:${currentBigCoverUrl}`" :src="currentBigCoverUrl" @load="onBigCoverLoad" @error="onBigCoverError" class="absolute inset-0 w-full h-full object-cover select-none transition-opacity duration-[240ms] ease-out z-20" :class="displayedPath !== currentSongPath || bigCoverLoaded ? 'opacity-100' : 'opacity-0'" draggable="false" decoding="async" />
               <div v-if="!currentLocalCoverUrl && !currentBigCoverUrl" class="absolute inset-0 flex items-center justify-center z-0"
                 :class="usesLargeCoverLayout ? 'bg-white/5 text-white/10' : 'bg-gray-100 text-gray-500 dark:bg-white/10 dark:text-gray-300 [&>svg]:size-6'">
                 <svg xmlns="http://www.w3.org/2000/svg" class="h-32 w-32" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" /></svg>
@@ -300,7 +285,7 @@ defineExpose({ detailCoverRef });
           <div v-if="props.isExpanded && !edgeToEdge" class="absolute top-[calc(100%+2px)] left-0 w-full h-[65%] pointer-events-none z-10 reflection-wrapper overflow-hidden">
             <div class="absolute inset-0 reflection-glass overflow-hidden">
               <div class="absolute top-0 left-0 w-full aspect-square scale-y-[-1]">
-                <div ref="reflectionRotationRef" class="reflection-mask cover-rotation-surface w-full h-full overflow-hidden" :class="isCircleCover ? 'rounded-[50%]' : 'rounded-2xl'">
+                <div ref="reflectionRotationRef" class="reflection-mask cover-rotation-surface w-full h-full overflow-hidden" :class="coverClass">
                   <transition name="song-switch-cover" mode="out-in">
                     <div :key="currentSongPath" class="w-full h-full relative">
                       <img v-if="reflectionCoverUrl" :src="reflectionCoverUrl" class="absolute top-0 left-0 w-full aspect-square object-cover transition-opacity duration-[240ms] ease-out" draggable="false" decoding="async" />
@@ -332,7 +317,7 @@ defineExpose({ detailCoverRef });
   transition:
     top var(--cover-layout-duration) var(--cover-layout-easing),
     left var(--cover-layout-duration) var(--cover-layout-easing),
-    width var(--cover-layout-duration) var(--cover-layout-easing),
+    width var(--player-cover-resize-duration, var(--cover-layout-duration)) var(--cover-layout-easing),
     height var(--cover-layout-duration) var(--cover-layout-easing),
     translate var(--cover-layout-duration) var(--cover-layout-easing),
     border-radius var(--cover-shape-duration) var(--cover-layout-easing),
@@ -340,23 +325,41 @@ defineExpose({ detailCoverRef });
     transform var(--cover-move-duration) var(--cover-move-easing);
 }
 
+.shared-cover--large {
+  top: 45%;
+  left: var(--player-cover-x);
+  width: var(--player-cover-size);
+  translate: -50% -50%;
+}
+
+.cover-rounded-large { border-radius: 14%; }
+.cover-rounded-small { border-radius: 22%; }
+@supports (corner-shape: squircle) {
+  .cover-rounded-large, .cover-rounded-small { corner-shape: squircle; }
+  .cover-tilt-surface, .cover-rotation-surface, .cover-rotation-surface > div { corner-shape: inherit; }
+}
 .shared-cover.shared-cover--edge-to-edge {
   inset: 0 auto 0 0;
-  width: 63%;
+  width: calc(63% * var(--player-cover-scale));
   height: 100%;
   aspect-ratio: auto;
   translate: none;
   border-radius: 0;
   overflow: hidden;
-  mask-image: linear-gradient(to right, black 0%, black 65%, transparent 100%);
+  /* Feather the corners before the center, keeping the artwork at its original crop. */
+  mask-image: radial-gradient(ellipse 100% 155% at 0% 48%,
+    black 32%, rgb(0 0 0 / 97%) 42%, rgb(0 0 0 / 86%) 52%,
+    rgb(0 0 0 / 67%) 62%, rgb(0 0 0 / 43%) 72%, rgb(0 0 0 / 21%) 82%,
+    rgb(0 0 0 / 6%) 92%, transparent 100%);
 }
 
 .shared-cover--edge-to-edge::after {
   content: '';
   position: absolute;
   inset: 0;
+  z-index: 21;
   pointer-events: none;
-  background: linear-gradient(to top, rgb(0 0 0 / 42%), transparent 18%);
+  background: linear-gradient(to top, rgb(4 6 14 / 55%), transparent 20%, transparent 90%, rgb(4 6 14 / 12%));
 }
 
 .shared-cover:focus-visible {

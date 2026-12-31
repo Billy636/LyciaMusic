@@ -247,11 +247,11 @@ const goBack = () => { router.back(); };
         </svg>
       </button>
 
-      <div v-if="!isSettingsRoute" class="group relative bg-white/5 dark:bg-white/5 hover:bg-white/10 dark:hover:bg-white/10 focus-within:bg-white/20 dark:focus-within:bg-white/10 focus-within:ring-2 focus-within:ring-[#EC4141]/20 pl-2 pr-3 py-1.5 rounded-full text-sm flex items-center transition-all w-60 ml-2 border border-black/10 dark:border-white/20">
+      <div v-if="!isSettingsRoute" class="group relative bg-white/5 dark:bg-white/5 hover:bg-white/10 dark:hover:bg-white/10 focus-within:bg-white/20 dark:focus-within:bg-white/10 focus-within:ring-2 focus-within:ring-brand/20 pl-2 pr-3 py-1.5 rounded-full text-sm flex items-center transition-all w-60 ml-2 border border-black/10 dark:border-white/20">
         <button
           type="button"
-          class="p-1 mr-1 rounded-full text-gray-900 dark:text-gray-100 group-focus-within:text-[#EC4141] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
-          :class="{ 'text-[#EC4141] dark:text-[#ff8b8b] bg-black/5 dark:bg-white/10': isSearchDraftDirty }"
+          class="p-1 mr-1 rounded-full text-gray-900 dark:text-gray-100 group-focus-within:text-brand hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+          :class="{ 'text-brand dark:text-brand-ink bg-black/5 dark:bg-white/10': isSearchDraftDirty }"
           title="搜索"
           aria-label="提交搜索"
           @click="commitSearch(searchDraft)"
@@ -268,7 +268,7 @@ const goBack = () => { router.back(); };
           @input="handleInput"
           @keydown.enter.prevent="commitSearch(searchDraft)"
         />
-        <button v-if="searchDraft || searchQuery" @click="commitSearch('')" class="text-gray-500 dark:text-gray-400 hover:text-[#EC4141] ml-1 cursor-pointer">
+        <button v-if="searchDraft || searchQuery" @click="commitSearch('')" class="text-gray-500 dark:text-gray-400 hover:text-brand ml-1 cursor-pointer">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" viewBox="0 0 20 20" fill="currentColor">
             <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd" />
           </svg>
@@ -285,8 +285,8 @@ const goBack = () => { router.back(); };
         type="button"
         class="rounded-md p-2 transition-all duration-300 ease-out cursor-pointer"
         :class="isSettingsRoute
-          ? 'text-[#EC4141] dark:text-[#ff8b8b]'
-          : 'text-gray-900 dark:text-gray-100 hover:text-black dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5'"
+          ? 'text-brand dark:text-brand-ink'
+          : 'text-gray-900 dark:text-gray-100 hover:text-black dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10'"
         :aria-pressed="isSettingsRoute"
         @click.stop="toggleSettingsPage"
         :title="isSettingsRoute ? '返回音乐页面' : '设置'"
@@ -306,7 +306,7 @@ const goBack = () => { router.back(); };
       </button>
       <button
         type="button"
-        class="p-2 text-gray-900 dark:text-gray-100 hover:text-black dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 rounded-md transition-colors cursor-pointer"
+        class="p-2 text-gray-900 dark:text-gray-100 hover:text-black dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 rounded-md transition-colors cursor-pointer"
         :title="themeToggleTitle"
         :aria-label="themeToggleTitle"
         @click.stop="toggleThemeMode"
@@ -321,10 +321,10 @@ const goBack = () => { router.back(); };
           type="button"
           class="p-2 transition-colors cursor-pointer rounded-md"
           :class="settings.showTaskbarPlayer
-            ? 'text-[#EC4141] dark:text-[#ff8b8b]'
+            ? 'text-brand dark:text-brand-ink'
             : 'text-gray-900 dark:text-gray-100 hover:text-black dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5'"
           @click.stop="toggleTaskbarPlayer"
-          title="任务栏播控"
+          title="铃动窗"
         >
           <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <!-- 右下角带缺口的外侧大矩形 -->
@@ -333,8 +333,8 @@ const goBack = () => { router.back(); };
             <rect x="13" y="13" width="7" height="5" rx="1" fill="currentColor" />
           </svg>
         </button>
-        <button type="button" aria-label="最小化" title="最小化" @click.stop="minimize" class="p-2 text-gray-900 dark:text-gray-100 hover:text-black dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 rounded-md transition-colors cursor-pointer"><svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 12H6" /></svg></button>
-        <button type="button" aria-label="最大化或还原" title="最大化或还原" @click.stop="toggleMaximize" class="p-2 text-gray-900 dark:text-gray-100 hover:text-black dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 rounded-md transition-colors cursor-pointer"><svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><rect x="4" y="4" width="16" height="16" rx="2" stroke-width="2" /></svg></button>
+        <button type="button" aria-label="最小化" title="最小化" @click.stop="minimize" class="p-2 text-gray-900 dark:text-gray-100 hover:text-black dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 rounded-md transition-colors cursor-pointer"><svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 12H6" /></svg></button>
+        <button type="button" aria-label="最大化或还原" title="最大化或还原" @click.stop="toggleMaximize" class="p-2 text-gray-900 dark:text-gray-100 hover:text-black dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 rounded-md transition-colors cursor-pointer"><svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><rect x="4" y="4" width="16" height="16" rx="2" stroke-width="2" /></svg></button>
         <button type="button" aria-label="关闭" title="关闭" @click.stop="closeWindow" class="p-2 text-gray-900 dark:text-gray-100 hover:text-white hover:bg-[#EC4141] rounded-md transition-colors cursor-pointer"><svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg></button>
       </div>
     </div>

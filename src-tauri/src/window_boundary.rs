@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
     UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
-    UI::WindowsAndMessaging::WM_NCACTIVATE,
+    UI::WindowsAndMessaging::{WM_ERASEBKGND, WM_NCACTIVATE},
 };
 
 /// 全局标志：在应用不在焦点时是否保留窗口材质
@@ -23,6 +23,12 @@ unsafe extern "system" fn boundary_subclass_proc(
     _uid_subclass: usize,
     _dw_ref_data: usize,
 ) -> LRESULT {
+    // The WebView fills the main client area. Do not let the native theme
+    // brush erase it between intermediate WM_SIZEs during a fullscreen switch.
+    if msg == WM_ERASEBKGND && crate::window_fullscreen::native::is_resizing(hwnd) {
+        return 1;
+    }
+
     if msg == WM_NCACTIVATE && RETAIN_MATERIAL_ON_UNFOCUS.load(Ordering::Relaxed) {
         if wparam == 0 {
             // 保持材质窗口的激活外观，沿用 Blur/Acrylic/Mica 的失焦处理。

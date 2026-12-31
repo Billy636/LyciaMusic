@@ -193,6 +193,36 @@ fn installed_paths(legacy: &DataPaths) -> Result<DataPaths, String> {
     Ok(legacy.clone())
 }
 
+// Another portable copy can finish migrating this profile and remove its old
+// directory. Follow only a completed migration that explicitly names our root.
+// Never substitute an unrelated installed profile or create an empty library.
+fn migrated_portable_root(dir: &Path, location: &Location, legacy: &DataPaths) -> Option<PathBuf> {
+    let old = resolve(dir, location.active.as_ref()?);
+    if location.pending.is_some()
+        || location.cleanup.is_some()
+        || location.use_legacy
+        || old.try_exists().ok()?
+    {
+        return None;
+    }
+    let installed: Location = read_json(&legacy.config.join(LOCATION_FILE)).ok()?;
+    if installed.pending.is_some() || installed.cleanup.is_some() || installed.use_legacy {
+        return None;
+    }
+    let root = installed.active?;
+    if !root.is_absolute() || !root.join("library.db").is_file() {
+        return None;
+    }
+    let manifest: Manifest = read_json(&root.join(MANIFEST_FILE)).ok()?;
+    let current = DataPaths::unified(root.clone());
+    (manifest.paths == current
+        && manifest.database_paths.as_ref() == Some(&current)
+        && manifest.migration_id.is_some()
+        && manifest.copied_files.is_empty()
+        && manifest.previous.contains(&DataPaths::unified(old)))
+    .then_some(root)
+}
+
 pub(crate) fn startup_data_dir() -> Result<PathBuf, String> {
     let dir = executable_dir()?;
     let portable = portable_mode(&dir);
@@ -207,8 +237,13 @@ pub(crate) fn startup_data_dir() -> Result<PathBuf, String> {
     } else {
         Location::default()
     };
-    if let Some(path) = location.active {
-        return Ok(resolve(&dir, &path));
+    if let Some(path) = &location.active {
+        if portable {
+            if let Some(root) = migrated_portable_root(&dir, &location, &legacy) {
+                return Ok(root);
+            }
+        }
+        return Ok(resolve(&dir, path));
     }
     if location.use_legacy {
         return Ok(legacy.data);
@@ -479,6 +514,12 @@ pub(crate) fn initialize(app: &AppHandle) -> Result<(), String> {
         Location::default()
     };
     let mut warning = None;
+    if portable {
+        if let Some(root) = migrated_portable_root(&executable_dir, &location, &legacy) {
+            location.active = Some(stored_path(&executable_dir, &root, true));
+            write_json(&location_file, &location)?;
+        }
+    }
     if portable && !location.use_legacy && location.active.is_none() && location.pending.is_none() {
         let target = executable_dir.join("data");
         if target.join(MANIFEST_FILE).exists() {

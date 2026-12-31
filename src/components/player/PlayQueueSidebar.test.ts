@@ -8,7 +8,7 @@ describe('PlayQueueSidebar shared player panel', () => {
     expect(source).toContain("import './playerSidePanel.css'");
     expect(source).toContain('class="player-side-panel player-side-panel--right pointer-events-auto"');
     expect(source).toContain('<transition name="player-side-panel" appear>');
-    expect(source).toContain("'player-side-panel--solid-backdrop': !showPlayerDetail");
+    expect(source).not.toContain('player-side-panel--solid-backdrop');
     expect(source).not.toContain('slide-right');
     expect(source).not.toContain('w-[340px]');
     expect(source).not.toContain('calc(100vh -');
@@ -36,11 +36,11 @@ describe('PlayQueueSidebar shared player panel', () => {
     expect(source).toContain("window.removeEventListener('mousedown', handleClickOutside);");
   });
 
-  it('uses translucent white queue rows and secondary text instead of opaque light cards', () => {
-    expect(source).toContain("'border-white/25 bg-white/14 text-white'");
-    expect(source).toContain('text-white/45');
-    expect(source).toContain('text-white/40');
-    expect(source).toContain('bg-[#EC4141] animate-music-bar-1');
+  it('uses theme-relative queue rows and secondary text', () => {
+    expect(source).toContain("'border-fg-25 bg-fg-14 fg-100'");
+    expect(source).toContain('fg-70');
+    expect(source).toContain('fg-60');
+    expect(source).toContain('bg-brand animate-music-bar-1');
     expect(source).toContain('isRemoteSong(song)');
     expect(source).toContain('播放队列为空');
     expect(source).not.toContain('dark:');

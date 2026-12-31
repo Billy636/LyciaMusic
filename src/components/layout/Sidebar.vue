@@ -12,7 +12,6 @@ import { useSidebarNavigationPath } from '../../composables/useSidebarNavigation
 import { useLibraryCollections } from '../../features/collections/useLibraryCollections';
 import { usePlaylistLibraryStore } from '../../features/collections/playlistLibrary';
 import { usePlaylistPlayback } from '../../features/playback/usePlaylistPlayback';
-import { usePlaybackController } from '../../features/playback/usePlaybackController';
 import { usePlayerLibraryView } from '../../features/library/usePlayerLibraryView';
 import { dragSession } from '../../composables/dragState';
 import { usePlayerViewState } from '../../composables/usePlayerViewState';
@@ -28,8 +27,7 @@ import SidebarPlaylists from './SidebarPlaylists.vue';
 import type { Playlist } from '../../types';
 
 const { artistList, albumList } = usePlayerLibraryView();
-const { addSongsToQueue } = usePlaybackController();
-const { playPlaylist } = usePlaylistPlayback();
+const { playPlaylist, addPlaylistsToQueue } = usePlaylistPlayback();
 const { settings } = useSettings();
 
 const {
@@ -43,7 +41,6 @@ const {
   createPlaylist,
   deletePlaylist,
   reorderPlaylists,
-  getSongsFromPlaylist,
 } = useLibraryCollections();
 const { shortcutPlaylists, pinnedIds } = storeToRefs(usePlaylistLibraryStore());
 
@@ -186,8 +183,8 @@ const {
 } = useSidebarPlaylistContextMenu({
   selectedPlaylistIds,
   ensurePlaylistSelected,
-  getSongsFromPlaylist,
-  addSongsToQueue,
+  playlists: shortcutPlaylists,
+  addPlaylistsToQueue,
   playPlaylist,
   openHomePlaylist,
   deletePlaylist,
@@ -280,8 +277,8 @@ const handleOpenStatisticsView = () => {
     :style="{ width: `${sidebarWidth}px` }"
   >
     <div
-      class="absolute right-0 top-0 z-20 h-full w-1 cursor-col-resize touch-none transition-colors hover:bg-[#EC4141]"
-      :class="{ 'bg-[#EC4141]': isResizing }"
+      class="absolute right-0 top-0 z-20 h-full w-1 cursor-col-resize touch-none transition-colors hover:bg-brand"
+      :class="{ 'bg-brand': isResizing }"
       role="separator"
       aria-label="调整首页侧边栏宽度"
       aria-orientation="vertical"
@@ -296,7 +293,7 @@ const handleOpenStatisticsView = () => {
 
     <SidebarBrand />
 
-    <nav data-song-drop-scroll class="flex-1 overflow-y-auto custom-scrollbar px-2 pb-4" @click="handleBackgroundClick">
+    <nav data-song-drop-scroll class="flex-1 overflow-y-auto touch-pan-y overscroll-y-contain custom-scrollbar px-2 pb-4" @click="handleBackgroundClick">
       <SidebarNavigation
         :sidebar="settings.sidebar"
         :currentViewMode="currentViewMode"

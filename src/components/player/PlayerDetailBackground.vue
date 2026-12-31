@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { usePlayer } from '../../composables/player';
-import { useThemeSettings } from '../../composables/useThemeSettings';
 import { useRenderingPower } from '../../composables/renderingPower';
-import { normalizePlayerBackgroundSettings } from '../../features/settings/playerBackground';
+import { getSongBackgroundBrightness } from '../../features/settings/playerBackground';
+import { usePlayerBackgroundSource, type ImmersiveArtwork } from './useImmersiveArtwork';
 import { backgroundRenderScale, calculateBackgroundTransform, calculateCoverGeometry } from '../../composables/useThemeBackgroundGeometry';
 import MistBackground from '../layout/MistBackground.vue';
 import PlayerColorBackground from './PlayerColorBackground.vue';
@@ -12,28 +12,16 @@ const props = defineProps<{
   bgOpacity?: number;
   active?: boolean;
   customBackgroundSrc: string;
+  artwork?: ImmersiveArtwork | null;
 }>();
 
-const { dominantColors, currentSong, currentCover, currentCoverPath } = usePlayer();
-const { theme } = useThemeSettings();
+const { dominantColors, currentCover, currentSong } = usePlayer();
 const { isMainWindowLowPower } = useRenderingPower();
-const playerBackground = computed(() => normalizePlayerBackgroundSettings(theme.value));
-const usesMistBackground = computed(() => (
-  theme.value.dynamicBgType === 'mist'
-  && theme.value.mode !== 'custom'
-  && theme.value.windowMaterial === 'none'
-));
-const matchingCoverSrc = computed(() => {
-  const song = currentSong.value;
-  return song && currentCoverPath.value
-    && (currentCoverPath.value === song.path || currentCoverPath.value === song.cue_source_path)
-    ? currentCover.value : '';
-});
-const coverPending = computed(() => Boolean(
-  currentSong.value && currentCoverPath.value
-  && currentCoverPath.value !== currentSong.value.path
-  && currentCoverPath.value !== currentSong.value.cue_source_path
-));
+const { playerBackground, usesMistBackground, matchingCoverSrc, coverPending } = usePlayerBackgroundSource();
+const coverSrc = computed(() => props.artwork?.src ?? matchingCoverSrc.value);
+const brightness = computed(() => getSongBackgroundBrightness(
+  playerBackground.value, props.artwork?.path ?? currentSong.value?.path,
+) ?? playerBackground.value.playerBackgroundBrightness);
 
 const viewport = ref({
   width: typeof window === 'undefined' ? 0 : window.innerWidth,
@@ -67,7 +55,7 @@ const updateViewportArea = () => {
 };
 
 const thumbCoverUrl = computed(() => (
-  (props.active ?? true) ? currentCover.value : ''
+  (props.active ?? true) ? (props.artwork?.src ?? currentCover.value) : ''
 ));
 
 onMounted(() => {
@@ -105,14 +93,16 @@ onUnmounted(() => {
       :mode="playerBackground.playerBackgroundMode"
       :palette="playerBackground.playerBackgroundPalette"
       :motion="playerBackground.playerBackgroundMotion"
-      :cover-src="matchingCoverSrc"
+      :cover-src="coverSrc"
+      :artwork="artwork"
       :cover-pending="coverPending"
       :suspended="!(props.active ?? true) || isMainWindowLowPower"
     />
 
     <MistBackground
       v-else-if="usesMistBackground"
-      :cover-src="matchingCoverSrc"
+      :cover-src="coverSrc"
+      :class="{ 'artwork-mist': artwork, 'artwork-mist--initial': artwork?.initial }"
       :suspended="!(props.active ?? true) || isMainWindowLowPower"
       immersive
     />
@@ -126,7 +116,8 @@ onUnmounted(() => {
         :style="{ backgroundColor: dominantColors[0] }"
       ></div>
 
-      <transition name="song-switch-bg" mode="out-in">
+      <transition :name="artwork ? 'artwork-switch' : 'song-switch-bg'" :mode="artwork ? 'default' : 'out-in'"
+        :css="!artwork?.initial">
         <div v-if="thumbCoverUrl" :key="thumbCoverUrl" class="absolute inset-0 overflow-hidden z-[1]">
           <img
             :src="thumbCoverUrl"
@@ -144,6 +135,12 @@ onUnmounted(() => {
       <div class="absolute inset-0 bg-gradient-to-r from-black/6 via-transparent to-black/6 z-[18]"></div>
       <div class="absolute inset-0 bg-gradient-to-b from-black/3 via-transparent to-black/22 z-20"></div>
     </template>
+
+    <div
+      v-if="!props.customBackgroundSrc && brightness < 1"
+      class="absolute inset-0 z-30 bg-black"
+      :style="{ opacity: 1 - brightness }"
+    ></div>
   </div>
 </template>
 

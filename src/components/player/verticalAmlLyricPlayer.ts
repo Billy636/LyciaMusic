@@ -94,7 +94,7 @@ type AmlDomLine = DomLyricPlayer['currentLyricGroups'][number]['mainLine'];
 /**
  * AMLL owns timing, masks, springs, virtualization and duet grouping. These
  * hooks only adapt display and word-motion coordinates, using the public
- * DOM-line methods from the pinned core 0.6.0 implementation.
+ * DOM-line methods from the pinned AMLL core.
  */
 export class VerticalAmlLyricPlayer extends AdjustableBlurAmlLyricPlayer {
   constructor(private readonly coordinateStage: HTMLElement) {
@@ -112,22 +112,27 @@ export class VerticalAmlLyricPlayer extends AdjustableBlurAmlLyricPlayer {
   private adaptLine(line: AmlDomLine) {
     const rebuild = line.rebuildElement.bind(line);
     const measure = line.updateMaskImageSync.bind(line);
-    const decorate = () => decorateVerticalText(line.getElement());
+    const element = line.getElement();
 
     line.rebuildElement = () => {
       rebuild();
-      decorate();
-      adaptVerticalWordMotion(line.getElement());
+      // AMLL defers mask measurement for detached lines until they are shown.
+      if (!element.isConnected) decorateVerticalText(element);
+      adaptVerticalWordMotion(element);
     };
     line.updateMaskImageSync = () => {
+      // Core 0.7 measures connected words inside rebuildElement and caches
+      // their dimensions. Give it the final glyph widths on that first pass.
+      if (!this.isNonDynamic) decorateVerticalText(element);
       // The line balancer reads screen-space rectangles. Restore its native
       // axes for synchronous measurement, then restore rotation before paint.
       const transform = this.coordinateStage.style.transform;
       this.coordinateStage.style.transform = 'none';
       try {
-        measure();
+        const rebuilt = measure();
         // The non-word-timed path can rebuild the text while balancing it.
-        decorate();
+        if (rebuilt && this.isNonDynamic) decorateVerticalText(element);
+        return rebuilt;
       } finally {
         this.coordinateStage.style.transform = transform;
       }

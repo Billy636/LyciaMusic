@@ -178,7 +178,7 @@ async function exportFile() {
 button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 8px; cursor: pointer; }
 .more-trigger { padding: 8px 20px; color: inherit; border: 1px solid #8080800a; border-radius: 999px; box-shadow: 0 1px 2px #0000000d; }
 button:hover, button:focus-visible { background: #80808015; }
-button:focus-visible { outline: 2px solid #ec4141; outline-offset: 2px; }
+button:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
 button:disabled { opacity: .4; cursor: default; }
 .source-menu, .source-info { color: #36363e; background: #fff; border: 1px solid #80808025; box-shadow: 0 12px 36px #0003; }
 :global(.dark .source-menu), :global(.dark .source-info) { color: #ececf0; background: #242428; border-color: #ffffff20; }

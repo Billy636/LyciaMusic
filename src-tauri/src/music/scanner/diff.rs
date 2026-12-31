@@ -11,12 +11,12 @@ use super::parser::{
 use super::progress::ScanProgressReporter;
 use super::{
     clamp_i64_to_u32, deserialize_string_list, i64_to_bool, i64_to_u64_opt, i64_to_u8_opt,
-    resolve_song_artist_names, ScanOptions,
+    ScanOptions,
 };
 use crate::music::scan_settings::LocalScanRules;
 use rayon::prelude::*;
 use rusqlite::params;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use walkdir::WalkDir;
@@ -28,6 +28,7 @@ pub(super) struct DbSongSnapshot {
 }
 
 pub(super) struct ScanDiff {
+    pub(super) cue_stamps: HashMap<String, String>,
     pub(super) songs: Vec<Song>,
     pub(super) to_add: Vec<Song>,
     pub(super) to_update: Vec<Song>,
@@ -36,6 +37,24 @@ pub(super) struct ScanDiff {
     pub(super) has_disk_songs: bool,
     pub(super) warnings: Vec<String>,
     pub(super) excluded_paths: Vec<String>,
+}
+
+struct CueInput {
+    sheet: cue::CueSheet,
+    stamp: Option<String>,
+    audio_size: u64,
+    audio_mtime: Option<u64>,
+}
+
+fn modified_ns(metadata: &std::fs::Metadata) -> Option<u128> {
+    Some(
+        metadata
+            .modified()
+            .ok()?
+            .duration_since(UNIX_EPOCH)
+            .ok()?
+            .as_nanos(),
+    )
 }
 
 struct DiskCandidate {
@@ -67,7 +86,7 @@ enum ParsedTaskResult {
         song: Song,
         change: ChangeKind,
     },
-    Delete {
+    Excluded {
         index: usize,
         path: String,
     },
@@ -170,7 +189,8 @@ pub(super) fn load_db_snapshot_for_folder(
         )
         .map_err(|error| error.to_string())?;
 
-    for row in rows.flatten() {
+    for row in rows {
+        let row = row.map_err(|error| error.to_string())?;
         snapshot.insert(row.0, row.1);
     }
 
@@ -183,10 +203,12 @@ fn collect_disk_candidates(
     rules: &LocalScanRules,
     warnings: &mut Vec<String>,
     preserved_cues: &mut Vec<String>,
-    replaced_audio_paths: &mut Vec<String>,
+    replaced_audio_paths: &mut HashSet<String>,
+    sheets: &mut HashMap<String, CueInput>,
 ) -> Result<Vec<DiskCandidate>, String> {
     let mut candidates = Vec::new();
     let mut discovered = 0usize;
+    let mut cue_paths = Vec::new();
 
     if let Some(reporter) = reporter {
         reporter.emit_collecting(0, 0, Some("正在扫描文件夹".to_string()));
@@ -204,6 +226,10 @@ fn collect_disk_candidates(
             None => continue,
         };
 
+        if rules.settings.read_cue && is_cue_file_extension(&ext) {
+            cue_paths.push(path.to_path_buf());
+            continue;
+        }
         if !rules.includes_audio(path) {
             continue;
         }
@@ -244,28 +270,8 @@ fn collect_disk_candidates(
         }
     }
 
-    // Collect CUE sheet tracks and record referenced audio paths
-    let mut cue_referenced_audio: Vec<String> = Vec::new();
-
-    let mut it = WalkDir::new(normalized_folder).into_iter();
-    while rules.settings.read_cue {
-        let Some(entry) = next_visible_walk_entry(&mut it, rules)? else {
-            break;
-        };
-        let path = entry.path();
-        if entry.file_type().is_dir() {
-            continue;
-        }
-
-        let ext = match path.extension() {
-            Some(ext) => ext.to_string_lossy().to_lowercase(),
-            None => continue,
-        };
-
-        if !is_cue_file_extension(&ext) {
-            continue;
-        }
-
+    // CUE sheets and standalone files share a single directory traversal.
+    for path in &cue_paths {
         let metadata = match std::fs::metadata(path) {
             Ok(metadata) => metadata,
             Err(error) => {
@@ -277,15 +283,7 @@ fn collect_disk_candidates(
         if !metadata.is_file() {
             continue;
         }
-        let cue_file_mtime = metadata
-            .modified()
-            .ok()
-            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-            .map(|duration| duration.as_secs() as i64);
-        let cue_file_size = metadata.len() as i64;
-
-        let cue_path_str = normalize_path(&path.to_string_lossy().to_string());
-
+        let cue_path_str = normalize_path(&path.to_string_lossy());
         let sheet = match cue::parse_cue_file(path) {
             Ok(sheet) => sheet,
             Err(error) => {
@@ -301,27 +299,47 @@ fn collect_disk_candidates(
         if !rules.includes_audio(&sheet.resolved_audio_path) {
             continue;
         }
-        let resolved = normalize_path(&sheet.resolved_audio_path.to_string_lossy());
-        cue_referenced_audio.push(resolved.clone());
-
+        let audio = &sheet.resolved_audio_path;
+        let audio_metadata = std::fs::metadata(audio)
+            .map_err(|error| describe_scan_io_error(audio, "读取 CUE 音源", &error))?;
+        let resolved = audio.to_string_lossy().into_owned();
+        replaced_audio_paths.insert(resolved.clone());
+        let audio_ns = modified_ns(&audio_metadata);
+        let stamp = modified_ns(&metadata)
+            .zip(audio_ns)
+            .map(|(cue_ns, audio_ns)| {
+                format!(
+                    "{cue_ns}:{}:{audio_ns}:{}",
+                    metadata.len(),
+                    audio_metadata.len()
+                )
+            });
+        let audio_mtime = audio_ns.map(|ns| (ns / 1_000_000_000) as u64);
         for track in &sheet.tracks {
             let synthetic_path = format!("{}::track{:02}", cue_path_str, track.track_number);
             candidates.push(DiskCandidate {
-                path: PathBuf::from(&synthetic_path),
+                path: PathBuf::from(&cue_path_str),
                 path_str: synthetic_path,
                 ext: "cue_track".to_string(),
-                disk_mtime: cue_file_mtime,
-                disk_size: cue_file_size,
+                disk_mtime: audio_mtime.map(|seconds| seconds as i64),
+                disk_size: audio_metadata.len() as i64,
                 cue_audio_path: Some(resolved.clone()),
             });
         }
+        sheets.insert(
+            cue_path_str,
+            CueInput {
+                sheet,
+                stamp,
+                audio_size: audio_metadata.len(),
+                audio_mtime,
+            },
+        );
     }
 
-    // Filter out audio files that are referenced by CUE sheets
-    if !cue_referenced_audio.is_empty() {
-        candidates.retain(|c| !cue_referenced_audio.contains(&c.path_str));
+    if !replaced_audio_paths.is_empty() {
+        candidates.retain(|c| !replaced_audio_paths.contains(&c.path_str));
     }
-    *replaced_audio_paths = cue_referenced_audio;
 
     if let Some(reporter) = reporter {
         reporter.emit_collecting(
@@ -414,7 +432,7 @@ fn parse_tasks_in_parallel(
                         });
                     }
 
-                    (task.change == ChangeKind::Update).then(|| ParsedTaskResult::Delete {
+                    (task.change == ChangeKind::Update).then(|| ParsedTaskResult::Excluded {
                         index: task.index,
                         path: task.path_str,
                     })
@@ -462,12 +480,14 @@ fn probe_audio_duration_ms(path: &Path) -> Result<Option<u32>, String> {
     else {
         return Ok(None);
     };
-    let seconds = if let (Some(time_base), Some(frames)) =
+    let duration_ms = if let (Some(time_base), Some(frames)) =
         (track.codec_params.time_base, track.codec_params.n_frames)
     {
         if frames > 0 {
             let time = time_base.calc_time(frames);
-            time.seconds.saturating_add(u64::from(time.frac > 0.0))
+            time.seconds
+                .saturating_mul(1000)
+                .saturating_add((time.frac * 1000.0).ceil() as u64)
         } else {
             0
         }
@@ -475,136 +495,72 @@ fn probe_audio_duration_ms(path: &Path) -> Result<Option<u32>, String> {
         0
     };
 
-    let seconds = if seconds == 0 {
-        if crate::music::tags::is_mp4_path(path) {
-            crate::music::tags::probe_mp4_duration(path).unwrap_or(0) as u64
-        } else {
-            0
-        }
+    let duration_ms = if duration_ms == 0 && crate::music::tags::is_mp4_path(path) {
+        u64::from(crate::music::tags::probe_mp4_duration(path).unwrap_or(0)) * 1000
     } else {
-        seconds
+        duration_ms
     };
 
-    if seconds > 0 {
-        Ok(Some((seconds.min(u32::MAX as u64) * 1000) as u32))
-    } else {
-        Ok(None)
-    }
+    Ok((duration_ms > 0).then_some(duration_ms.min(u32::MAX as u64) as u32))
 }
 
 fn process_cue_parse_tasks(
     tasks: &[ParseTask],
     options: ScanOptions,
     warnings: &mut Vec<String>,
-    rules: &LocalScanRules,
-    excluded_paths: &mut Vec<String>,
-) -> Result<Vec<ParsedTaskResult>, String> {
-    if tasks.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let mut grouped: HashMap<String, Vec<&ParseTask>> = HashMap::new();
-    for task in tasks {
-        // Extract CUE file path from synthetic path: "{cue_path}::track{NN}"
-        if let Some(cue_path) = task.path_str.split("::track").next() {
-            grouped.entry(cue_path.to_string()).or_default().push(task);
-        }
-    }
-
+    sheets: &HashMap<String, CueInput>,
+) -> Vec<ParsedTaskResult> {
     let mut results = Vec::new();
-    for (cue_path, group_tasks) in grouped {
-        let cue_path_buf = PathBuf::from(&cue_path);
-        let sheet = match cue::parse_cue_file(&cue_path_buf) {
-            Ok(s) => s,
-            Err(error) => {
-                warnings.push(format!("已跳过 CUE：{cue_path}；{error}"));
-                if !matches!(error, cue::CueParseError::Io(_)) {
-                    for task in group_tasks {
-                        if task.change == ChangeKind::Update {
-                            results.push(ParsedTaskResult::Delete {
-                                index: task.index,
-                                path: task.path_str.clone(),
-                            });
-                        }
+    let mut audio_cache = HashMap::new();
+    for task in tasks {
+        let cue_path = task.path.to_string_lossy();
+        let input = &sheets[cue_path.as_ref()];
+        let sheet = &input.sheet;
+        let audio = &sheet.resolved_audio_path;
+        let metadata =
+            audio_cache
+                .entry(audio)
+                .or_insert_with(|| match probe_audio_duration_ms(audio) {
+                    Ok(duration) => Some(super::parser::probe_cue_audio(
+                        audio,
+                        duration.unwrap_or(0),
+                        input.audio_size,
+                        input.audio_mtime,
+                    )),
+                    Err(error) => {
+                        warnings.push(format!("已跳过 CUE：{cue_path}；{error}"));
+                        None
                     }
-                }
-                continue;
-            }
-        };
-        if !rules.includes_audio(&sheet.resolved_audio_path) {
-            for task in group_tasks {
-                if task.change == ChangeKind::Update {
-                    excluded_paths.push(task.path_str.clone());
-                    results.push(ParsedTaskResult::Delete {
-                        index: task.index,
-                        path: task.path_str.clone(),
-                    });
-                }
-            }
+                });
+        let Some(metadata) = metadata else { continue };
+        let number = task
+            .path_str
+            .rsplit_once("::track")
+            .and_then(|(_, number)| number.parse::<u32>().ok());
+        let Some(track) = sheet.tracks.iter().find(|t| Some(t.track_number) == number) else {
             continue;
-        }
-        let flac_path = sheet.resolved_audio_path.to_string_lossy().to_string();
-        let flac_duration_ms = match probe_audio_duration_ms(&sheet.resolved_audio_path) {
-            Ok(duration) => duration.unwrap_or(0),
-            Err(error) => {
-                warnings.push(format!("已跳过 CUE：{cue_path}；{error}"));
-                continue;
-            }
         };
-        let cue_path_normalized = normalize_path(&cue_path);
-        let mut warned_track_change = false;
-
-        for task in group_tasks {
-            // Extract track number from synthetic path
-            let track_number: u32 = task
-                .path_str
-                .rsplit("::track")
-                .next()
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(0);
-
-            let track = match sheet.tracks.iter().find(|t| t.track_number == track_number) {
-                Some(t) => t,
-                None => {
-                    if !warned_track_change {
-                        warnings.push(format!("扫描过程中 CUE 曲目发生变化：{cue_path}"));
-                        warned_track_change = true;
-                    }
-                    if task.change == ChangeKind::Update {
-                        results.push(ParsedTaskResult::Delete {
-                            index: task.index,
-                            path: task.path_str.clone(),
-                        });
-                    }
-                    continue;
-                }
-            };
-
-            if let Some(song) = build_cue_track_song(
-                &cue_path_normalized,
-                &flac_path,
-                track,
-                sheet.album_title.as_deref(),
-                sheet.album_performer.as_deref(),
-                flac_duration_ms,
-            ) {
-                if song_meets_duration_threshold(&song, options) {
-                    results.push(ParsedTaskResult::Song {
-                        index: task.index,
-                        song,
-                        change: task.change,
-                    });
-                } else if task.change == ChangeKind::Update {
-                    results.push(ParsedTaskResult::Delete {
-                        index: task.index,
-                        path: task.path_str.clone(),
-                    });
-                }
-            }
+        let song = build_cue_track_song(
+            &cue_path,
+            metadata,
+            track,
+            sheet.album_title.as_deref(),
+            sheet.album_performer.as_deref(),
+        );
+        if song_meets_duration_threshold(&song, options) {
+            results.push(ParsedTaskResult::Song {
+                index: task.index,
+                song,
+                change: task.change,
+            });
+        } else if task.change == ChangeKind::Update {
+            results.push(ParsedTaskResult::Excluded {
+                index: task.index,
+                path: task.path_str.clone(),
+            });
         }
     }
-
-    Ok(results)
+    results
 }
 
 #[cfg(test)]
@@ -620,6 +576,7 @@ pub(super) fn collect_scan_diff(
         reporter,
         options,
         &LocalScanRules::defaults(normalized_folder),
+        &HashMap::new(),
     )
 }
 
@@ -629,10 +586,13 @@ pub(super) fn collect_scan_diff_with_rules(
     reporter: Option<&ScanProgressReporter>,
     options: ScanOptions,
     rules: &LocalScanRules,
+    cached_stamps: &HashMap<String, String>,
 ) -> Result<ScanDiff, String> {
     let mut warnings = Vec::new();
     let mut preserved_cues = Vec::new();
-    let mut replaced_audio_paths = Vec::new();
+    let mut replaced_audio_paths = HashSet::new();
+    let mut sheets = HashMap::new();
+    let mut cue_stamps = HashMap::new();
     let candidates = collect_disk_candidates(
         normalized_folder,
         reporter,
@@ -640,15 +600,10 @@ pub(super) fn collect_scan_diff_with_rules(
         &mut warnings,
         &mut preserved_cues,
         &mut replaced_audio_paths,
+        &mut sheets,
     )?;
     let has_disk_songs = !candidates.is_empty();
-    let mut excluded_paths = db_snapshot
-        .iter()
-        .filter(|(path, snapshot)| {
-            rules.excludes_song(&snapshot.song) || replaced_audio_paths.contains(path)
-        })
-        .map(|(path, _)| path.clone())
-        .collect::<Vec<_>>();
+    let mut excluded_paths = Vec::new();
     let mut songs_by_index: Vec<Option<Song>> = vec![None; candidates.len()];
     let mut changes_by_index = vec![None; candidates.len()];
     let mut parse_tasks = Vec::new();
@@ -666,7 +621,7 @@ pub(super) fn collect_scan_diff_with_rules(
                             cue == preserved
                         }
                     })
-                }) && !excluded_paths.contains(path))
+                }) && !rules.excludes_song(&snapshot.song))
         })
         .map(|(path, _)| path.clone())
         .collect::<Vec<_>>();
@@ -679,6 +634,12 @@ pub(super) fn collect_scan_diff_with_rules(
 
     for (candidate_index, candidate) in candidates.into_iter().enumerate() {
         if let Some(db_info) = db_snapshot.remove(&candidate.path_str) {
+            let metadata_stale = if candidate.cue_audio_path.is_some() {
+                let stamp = &sheets[candidate.path.to_string_lossy().as_ref()].stamp;
+                stamp.is_none() || stamp.as_ref() != cached_stamps.get(&candidate.path_str)
+            } else {
+                song_metadata_incomplete(&db_info.song)
+            };
             let needs_parse = db_info.song.tagged_artist_names.is_none()
                 || (!options.artist_credits_only
                     && (options.force_metadata_refresh
@@ -686,7 +647,7 @@ pub(super) fn collect_scan_diff_with_rules(
                         || db_info.file_modified_at != candidate.disk_mtime
                         || db_info.file_size != candidate.disk_size
                         || song_identity_missing(&db_info.song)
-                        || song_metadata_incomplete(&db_info.song)
+                        || metadata_stale
                         || db_info.song.genre.is_none()));
 
             if needs_parse {
@@ -703,6 +664,7 @@ pub(super) fn collect_scan_diff_with_rules(
             } else if song_meets_duration_threshold(&db_info.song, options) {
                 songs_by_index[candidate_index] = Some(db_info.song);
             } else {
+                excluded_paths.push(candidate.path_str.clone());
                 to_delete.push(candidate.path_str);
             }
         } else if !options.artist_credits_only {
@@ -721,14 +683,7 @@ pub(super) fn collect_scan_diff_with_rules(
         parse_tasks.into_iter().partition(|t| t.ext == "cue_track");
     parse_tasks = audio_tasks;
 
-    // Process CUE tasks: group by CUE file, parse once, build all track songs
-    let cue_results = process_cue_parse_tasks(
-        &cue_tasks,
-        options,
-        &mut warnings,
-        rules,
-        &mut excluded_paths,
-    )?;
+    let cue_results = process_cue_parse_tasks(&cue_tasks, options, &mut warnings, &sheets);
 
     if let Some(reporter) = reporter {
         reporter.start_parsing(parse_tasks.len());
@@ -762,10 +717,18 @@ pub(super) fn collect_scan_diff_with_rules(
                         None
                     };
                 }
+                if !options.artist_credits_only && song.cue_source_path.is_some() {
+                    if let Some((path, _)) = song.path.rsplit_once("::track") {
+                        if let Some(stamp) = &sheets[path].stamp {
+                            cue_stamps.insert(song.path.clone(), stamp.clone());
+                        }
+                    }
+                }
                 songs_by_index[index] = Some(song);
                 changes_by_index[index] = Some(change);
             }
-            ParsedTaskResult::Delete { index, path } => {
+            ParsedTaskResult::Excluded { index, path } => {
+                excluded_paths.push(path.clone());
                 songs_by_index[index] = None;
                 to_delete.push(path);
             }
@@ -788,17 +751,22 @@ pub(super) fn collect_scan_diff_with_rules(
             changes.push(None);
         }
     } else {
-        to_delete.extend(db_snapshot.keys().cloned());
+        // Only missing candidates need a second check against exclusion rules.
+        // Checking every retained song would canonicalize each file again.
+        for (path, snapshot) in db_snapshot {
+            if replaced_audio_paths.contains(&path) || rules.excludes_song(&snapshot.song) {
+                excluded_paths.push(path.clone());
+            }
+            to_delete.push(path);
+        }
     }
 
+    let splitter = rules.settings.artist_rules.compile()?;
     for (song, change) in songs.iter_mut().zip(&mut changes) {
-        if (change.is_none() && !song.artist.contains('/'))
-            || song.tagged_artist_names.is_none()
-            || rules.is_delegated_song(song)
-        {
+        if song.tagged_artist_names.is_none() || rules.is_delegated_song(song) {
             continue;
         }
-        let names = resolve_song_artist_names(song, rules.settings.split_unspaced_artist_slash);
+        let names = splitter.resolve(song);
         if names != song.artist_names {
             song.artist_names = names;
             change.get_or_insert(ChangeKind::Update);
@@ -826,6 +794,7 @@ pub(super) fn collect_scan_diff_with_rules(
     }
 
     Ok(ScanDiff {
+        cue_stamps,
         songs,
         to_add,
         to_update,

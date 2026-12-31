@@ -93,13 +93,8 @@ export const cleanupRemovedLibrarySongPaths = async ({
   const activeSongPath = playbackStore.currentSongPath ?? playbackStore.currentSong?.path ?? null;
   if (isRemovedPath(activeSongPath) || isRemovedFolderPath(activeSongPath)) {
     await stopPlayback?.();
-    playbackStore.isPlaying = false;
-    playbackStore.isSongLoaded = false;
-    playbackStore.currentTime = 0;
-    playbackStore.currentSong = null;
-    playbackStore.currentCover = '';
-    playbackStore.currentCoverPath = '';
-    playbackStore.currentCoverFull = '';
+    // A new track may have started while the stop command was in flight.
+    if (playbackStore.currentSongPath === activeSongPath) playbackStore.resetCurrentTrack();
   }
 
   collectionsStore.favoritePaths = collectionsStore.favoritePaths.filter(path => !isRemovedPath(path));

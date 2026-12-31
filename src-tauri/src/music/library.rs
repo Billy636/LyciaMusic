@@ -1,7 +1,9 @@
 // music/library.rs - 音乐库管理命令
 
-use super::scanner::ScanOptions;
-use super::scanner::{scan_folder_recursive, scan_single_directory_summary_internal};
+use super::scanner::{
+    load_folder_children, load_folder_hierarchy, scan_single_directory_summary_internal,
+    ScanOptions,
+};
 use super::search::{
     build_song_search_predicate, load_matching_song_paths, search_index_is_complete,
 };
@@ -13,11 +15,10 @@ use super::types::{
     AlbumCatalogItem, ArtistCatalogItem, FolderNode, GenreArtistItem, GenreCatalogItem, GenreGroups,
     LibraryFolder, LibrarySong, LibrarySongLabel, LibrarySongPage, LibrarySongPathPage,
 };
-use super::utils::{descendant_like_patterns, is_dot_prefixed_path, normalize_path};
+use super::utils::{descendant_like_patterns, normalize_path};
 use crate::database::DbState;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
 use std::time::SystemTime;
 use tauri::{AppHandle, State};
 
@@ -93,20 +94,29 @@ fn deserialize_string_list(raw: Option<String>) -> Vec<String> {
 }
 
 fn is_descendant_path(song_path: &str, folder_path: &str) -> bool {
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
-    {
-        let sp_lower = song_path.to_lowercase();
-        let fp_lower = folder_path.to_lowercase();
-        sp_lower == fp_lower
-            || sp_lower.starts_with(&format!("{fp_lower}\\"))
-            || sp_lower.starts_with(&format!("{fp_lower}/"))
+    !folder_path.is_empty()
+        && super::scan_settings::path_is_within(
+            &song_path.replace('\\', "/"),
+            &folder_path.replace('\\', "/"),
+            cfg!(any(windows, target_os = "macos")),
+        )
+}
+
+// Compare every registered ancestor, including overlapping roots, without
+// rebuilding both strings for every (folder, song) pair.
+fn library_path_key(path: &str) -> String {
+    let path = path.trim_end_matches(['/', '\\']).replace('\\', "/");
+    if cfg!(any(windows, target_os = "macos")) {
+        path.to_lowercase()
+    } else {
+        path
     }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    {
-        song_path == folder_path
-            || song_path.starts_with(&format!("{folder_path}\\"))
-            || song_path.starts_with(&format!("{folder_path}/"))
-    }
+}
+
+fn ancestor_keys(key: &str) -> impl Iterator<Item = &str> {
+    key.match_indices('/')
+        .map(|(index, _)| &key[..index])
+        .chain(std::iter::once(key))
 }
 
 fn remove_library_folder_from_conn(
@@ -197,14 +207,16 @@ fn remove_library_folder_from_conn(
 
 fn cleanup_orphaned_local_songs(conn: &rusqlite::Connection) -> Result<Vec<String>, String> {
     let retained = crate::playlist_import::retained_paths(conn)?;
-    let folder_roots: Vec<String> = {
+    let folder_roots: HashSet<String> = {
         let mut stmt = conn
             .prepare("SELECT path FROM library_folders")
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |row| row.get::<_, String>(0))
             .map_err(|e| e.to_string())?;
-        rows.filter_map(Result::ok).collect()
+        rows.map(|row| row.map(|path| library_path_key(&path)))
+            .collect::<Result<_, _>>()
+            .map_err(|error| error.to_string())?
     };
 
     let local_song_paths: Vec<String> = {
@@ -214,15 +226,15 @@ fn cleanup_orphaned_local_songs(conn: &rusqlite::Connection) -> Result<Vec<Strin
         let rows = stmt
             .query_map([], |row| row.get::<_, String>(0))
             .map_err(|e| e.to_string())?;
-        rows.filter_map(Result::ok).collect()
+        rows.collect::<Result<_, _>>()
+            .map_err(|error| error.to_string())?
     };
 
     let delete_paths = local_song_paths
         .into_iter()
         .filter(|path| {
-            !retained.contains(&normalize_path(path)) && !folder_roots
-                .iter()
-                .any(|root| is_descendant_path(path, root))
+            !ancestor_keys(&library_path_key(path)).any(|root| folder_roots.contains(root))
+                && (retained.is_empty() || !retained.contains(&normalize_path(path)))
         })
         .collect::<Vec<_>>();
 
@@ -334,11 +346,9 @@ fn load_cached_songs(
 
     if !exclude_locked.is_empty() {
         songs.retain(|song| {
-            !exclude_locked.iter().any(|locked_path| {
-                song.path == *locked_path
-                    || song.path.starts_with(&format!("{locked_path}\\"))
-                    || song.path.starts_with(&format!("{locked_path}/"))
-            })
+            !exclude_locked
+                .iter()
+                .any(|locked_path| is_descendant_path(&song.path, locked_path))
         });
     }
 
@@ -394,7 +404,7 @@ fn map_library_song_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<LibrarySong
 
 const LIBRARY_SONG_BATCH_MAX_SIZE: usize = 512;
 
-fn load_library_songs_by_paths(
+pub(crate) fn load_library_songs_by_paths(
     conn: &rusqlite::Connection,
     paths: &[String],
 ) -> Result<Vec<LibrarySong>, String> {
@@ -771,24 +781,33 @@ pub async fn get_library_folders(
         let paths: Vec<String> = stmt
             .query_map([], |row| row.get(0))
             .map_err(|e| e.to_string())?
-            .filter_map(|r| r.ok())
-            .collect();
-
-        let mut song_stmt = conn
-            .prepare("SELECT path FROM songs")
+            .collect::<Result<_, _>>()
             .map_err(|e| e.to_string())?;
-        let song_paths: Vec<String> = song_stmt
-            .query_map([], |row| row.get(0))
-            .map_err(|e| e.to_string())?
-            .filter_map(|r| r.ok())
+        drop(stmt);
+
+        let mut counts: HashMap<_, usize> = paths
+            .iter()
+            .map(|path| (library_path_key(path), 0))
             .collect();
+        if !counts.is_empty() {
+            let mut song_stmt = conn
+                .prepare("SELECT path FROM songs")
+                .map_err(|e| e.to_string())?;
+            let mut rows = song_stmt.query([]).map_err(|e| e.to_string())?;
+            while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+                let path: String = row.get(0).map_err(|e| e.to_string())?;
+                for key in ancestor_keys(&library_path_key(&path)) {
+                    if let Some(count) = counts.get_mut(key) {
+                        *count += 1;
+                    }
+                }
+            }
+        }
+        drop(conn);
 
         let mut folders = Vec::with_capacity(paths.len());
         for folder_path in paths {
-            let count = song_paths
-                .iter()
-                .filter(|song_path| is_descendant_path(song_path, &folder_path))
-                .count();
+            let count = counts[&library_path_key(&folder_path)];
 
             // 检测文件夹是否可访问（如 BitLocker 锁定、盘符断开）
             let folder_path_obj = std::path::Path::new(&folder_path);
@@ -1767,7 +1786,62 @@ fn load_all_view_song_path_page(
         offset,
         limit,
         false,
+        None,
     )
+}
+
+// One count per app, scoped to its library connection. Subsequent pages use
+// the exact SQL filter and bindings, including index readiness and artist mode.
+#[derive(Default, Clone)]
+pub struct SearchPageCount(std::sync::Arc<std::sync::Mutex<Option<CachedCount>>>);
+
+struct CachedCount {
+    filter: String,
+    params: Vec<String>,
+    changes: u64,
+    data_version: i64,
+    total: u64,
+}
+
+fn count_matching_paths(
+    conn: &rusqlite::Connection,
+    filter: &str,
+    params: &[String],
+    cache: Option<&SearchPageCount>,
+) -> Result<u64, String> {
+    let mut cached = cache.and_then(|state| state.0.lock().ok());
+    // total_changes covers this connection. data_version covers other writers.
+    let changes = conn.total_changes();
+    let version = conn
+        .query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0))
+        .ok();
+    if let (Some(entry), Some(version)) = (cached.as_deref().and_then(Option::as_ref), version) {
+        if entry.changes == changes
+            && entry.data_version == version
+            && entry.filter == filter
+            && entry.params == params
+        {
+            return Ok(entry.total);
+        }
+    }
+    let total = conn
+        .query_row(
+            &format!("SELECT COUNT(*) FROM songs{filter}"),
+            rusqlite::params_from_iter(params.iter()),
+            |row| row.get::<_, i64>(0),
+        )
+        .map_err(|error| error.to_string())?
+        .max(0) as u64;
+    if let (Some(slot), Some(data_version)) = (cached.as_deref_mut(), version) {
+        *slot = Some(CachedCount {
+            filter: filter.to_owned(),
+            params: params.to_vec(),
+            changes,
+            data_version,
+            total,
+        });
+    }
+    Ok(total)
 }
 
 fn load_all_view_song_path_page_with_artist_mode(
@@ -1779,6 +1853,7 @@ fn load_all_view_song_path_page_with_artist_mode(
     offset: u32,
     limit: u32,
     album_artist: bool,
+    count_cache: Option<&SearchPageCount>,
 ) -> Result<LibrarySongPathPage, String> {
     if matches!(sort_mode, LibrarySongSortMode::Artist) {
         register_song_sorting(conn)?;
@@ -1794,14 +1869,7 @@ fn load_all_view_song_path_page_with_artist_mode(
         search_index_is_complete(conn),
         album_artist,
     );
-    let total = conn
-        .query_row(
-            &format!("SELECT COUNT(*) FROM songs{filter}"),
-            rusqlite::params_from_iter(params.iter()),
-            |row| row.get::<_, i64>(0),
-        )
-        .map_err(|error| error.to_string())?
-        .max(0) as u64;
+    let total = count_matching_paths(conn, &filter, &params, count_cache)?;
 
     let (join, order) = if has_query && matches!(sort_mode, LibrarySongSortMode::Title) {
         (
@@ -1839,8 +1907,10 @@ pub async fn get_library_song_path_page_for_all_view(
     limit: u32,
     album_artist: Option<bool>,
     db_state: State<'_, DbState>,
+    count_cache: State<'_, SearchPageCount>,
 ) -> Result<LibrarySongPathPage, String> {
     let db_conn = db_state.conn.clone();
+    let count_cache = count_cache.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let conn = db_conn.lock().map_err(|error| error.to_string())?;
         load_all_view_song_path_page_with_artist_mode(
@@ -1852,6 +1922,7 @@ pub async fn get_library_song_path_page_for_all_view(
             offset,
             limit,
             album_artist.unwrap_or(false),
+            Some(&count_cache),
         )
     })
     .await
@@ -2072,13 +2143,26 @@ pub fn has_pending_artist_credit_reindex(db_state: State<'_, DbState>) -> Result
     .map_err(|error| error.to_string())
 }
 
+#[derive(serde::Serialize)]
+pub struct LibraryScanResult {
+    paths: Vec<String>,
+    folder_total: usize,
+    failures: Vec<FolderScanFailure>,
+}
+
+#[derive(serde::Serialize)]
+struct FolderScanFailure {
+    folder: String,
+    message: String,
+}
+
 #[tauri::command]
 pub async fn scan_library(
     minimum_duration_seconds: Option<u32>,
     artist_credits_only: Option<bool>,
     app: AppHandle,
     db_state: State<'_, DbState>,
-) -> Result<Vec<String>, String> {
+) -> Result<LibraryScanResult, String> {
     let db_conn = db_state.conn.clone();
     let options = if artist_credits_only.unwrap_or(false) {
         ScanOptions {
@@ -2098,30 +2182,37 @@ pub async fn scan_library(
             let rows = stmt
                 .query_map([], |row| row.get(0))
                 .map_err(|e| e.to_string())?
-                .filter_map(|r| r.ok())
-                .collect();
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())?;
             rows
         };
 
         let folder_total = folder_paths.len();
+        let mut failures = Vec::new();
         for (index, folder) in folder_paths.into_iter().enumerate() {
-            let _ = scan_single_directory_summary_internal(
-                folder,
+            if let Err(message) = scan_single_directory_summary_internal(
+                folder.clone(),
                 db_conn.clone(),
                 Some(app.clone()),
                 index + 1,
                 folder_total.max(1),
                 options,
-            );
+            ) {
+                failures.push(FolderScanFailure { folder, message });
+            }
         }
 
-        if !options.artist_credits_only {
+        if failures.is_empty() && !options.artist_credits_only {
             let conn = db_conn.lock().map_err(|e| e.to_string())?;
             cleanup_orphaned_local_songs(&conn)?;
         }
 
         let conn = db_conn.lock().map_err(|e| e.to_string())?;
-        load_cached_song_paths(&conn)
+        Ok::<_, String>(LibraryScanResult {
+            paths: load_cached_song_paths(&conn)?,
+            folder_total,
+            failures,
+        })
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -2133,35 +2224,15 @@ pub async fn scan_library(
 pub async fn get_library_hierarchy(
     db_state: State<'_, DbState>,
 ) -> Result<Vec<FolderNode>, String> {
-    let db_conn = db_state.conn.clone();
-
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let conn = db_conn.lock().map_err(|e| e.to_string())?;
-
-        let mut stmt = conn
-            .prepare("SELECT path FROM library_folders ORDER BY added_at DESC")
-            .map_err(|e| e.to_string())?;
-        let roots: Vec<String> = stmt
-            .query_map([], |row| row.get(0))
-            .map_err(|e| e.to_string())?
-            .filter_map(|r| r.ok())
-            .collect();
-
-        let mut tree = Vec::new();
-
-        for root in roots {
-            let root_path = PathBuf::from(&root);
-            if let Some(root_node) = scan_folder_recursive(root_path.clone(), 0, 1, &conn) {
-                tree.push(root_node);
-            }
-        }
-
-        Ok::<Vec<FolderNode>, String>(tree)
+    let db = db_state.conn.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        load_folder_hierarchy(
+            &db,
+            "SELECT path FROM library_folders ORDER BY added_at DESC",
+        )
     })
     .await
-    .map_err(|e| e.to_string())??;
-
-    Ok(result)
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -2169,45 +2240,10 @@ pub async fn get_folder_children(
     folder_path: String,
     db_state: State<'_, DbState>,
 ) -> Result<Vec<FolderNode>, String> {
-    let db_conn = db_state.conn.clone();
-    let normalized_folder = normalize_path(&folder_path);
-
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let conn = db_conn.lock().map_err(|e| e.to_string())?;
-        let root_path = PathBuf::from(&normalized_folder);
-        let read_dir = match std::fs::read_dir(&root_path) {
-            Ok(dir) => dir,
-            Err(_) => return Ok::<Vec<FolderNode>, String>(Vec::new()),
-        };
-        let mut subdirs: Vec<PathBuf> = read_dir
-            .filter_map(|entry| entry.ok())
-            .map(|entry| entry.path())
-            .filter(|path| path.is_dir() && !is_dot_prefixed_path(path))
-            .collect();
-
-        subdirs.sort_by(|left, right| {
-            let left_name = left
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| left.to_string_lossy().into_owned());
-            let right_name = right
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| right.to_string_lossy().into_owned());
-            left_name.cmp(&right_name)
-        });
-
-        let children = subdirs
-            .into_iter()
-            .filter_map(|path| scan_folder_recursive(path, 0, 0, &conn))
-            .collect();
-
-        Ok::<Vec<FolderNode>, String>(children)
-    })
-    .await
-    .map_err(|e| e.to_string())??;
-
-    Ok(result)
+    let db = db_state.conn.clone();
+    tauri::async_runtime::spawn_blocking(move || load_folder_children(&db, &folder_path))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

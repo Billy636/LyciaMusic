@@ -1,5 +1,12 @@
-const TAP_MOVE_TOLERANCE = 12
+// AMLL starts scrolling after 10 px. A scroll must never become a fallback tap.
+const TAP_MOVE_TOLERANCE = 10
 const NATIVE_CLICK_GRACE_MS = 60
+
+// Some WebView2 input paths report a touch as a compatibility mouse event.
+// Check the event itself so a real mouse on a touchscreen PC still drags rows.
+export const isDirectPointer = (event: PointerEvent & {
+  sourceCapabilities?: { firesTouchEvents: boolean } | null
+}) => event.pointerType !== 'mouse' || event.sourceCapabilities?.firesTouchEvents === true
 
 const INTERACTIVE_SELECTOR = [
   'button',
@@ -66,6 +73,7 @@ const targetsMatch = (nativeTarget: Element, pendingTarget: Element) =>
 export const installTouchClickSupport = (root: Document = document) => {
   let activePointer: ActivePointer | null = null
   let pendingClick: PendingClick | null = null
+  let swipedPointerId: number | null = null
 
   const clearPendingClick = () => {
     if (!pendingClick) return
@@ -73,7 +81,14 @@ export const installTouchClickSupport = (root: Document = document) => {
     pendingClick = null
   }
 
+  const cancelTap = () => {
+    activePointer = null
+    clearPendingClick()
+  }
+
   const handlePointerDown = (event: PointerEvent) => {
+    swipedPointerId = null
+    if (event.isPrimary === false && isDirectPointer(event)) return cancelTap()
     if (event.isPrimary === false || event.button !== 0) return
 
     const target = getEventElement(event)
@@ -101,8 +116,11 @@ export const installTouchClickSupport = (root: Document = document) => {
 
     const pointer = activePointer
     activePointer = null
-    if (Math.hypot(event.clientX - pointer.clientX, event.clientY - pointer.clientY) > TAP_MOVE_TOLERANCE) return
-    if (pointer.moved || !pointer.target.isConnected || pointer.target.closest(':disabled')) return
+    if (pointer.moved || Math.hypot(event.clientX - pointer.clientX, event.clientY - pointer.clientY) > TAP_MOVE_TOLERANCE) {
+      if (isDirectPointer(event)) swipedPointerId = event.pointerId
+      return
+    }
+    if (!pointer.target.isConnected || pointer.target.closest(':disabled')) return
 
     clearPendingClick()
     const clientX = event.clientX
@@ -126,7 +144,23 @@ export const installTouchClickSupport = (root: Document = document) => {
     if (activePointer?.pointerId === event.pointerId) activePointer = null
   }
 
+  const handleScroll = (event: Event) => {
+    if (!activePointer && !pendingClick) return
+    const scroller = event.target
+    if (!(scroller instanceof Node)) return
+    if (activePointer && scroller.contains(activePointer.target)) activePointer.moved = true
+    if (pendingClick && scroller.contains(pendingClick.target)) clearPendingClick()
+  }
+
   const handleNativeClick = (event: MouseEvent) => {
+    // Edge can still send a native click for a short swipe below its pan threshold.
+    if (swipedPointerId !== null && event instanceof PointerEvent
+      && event.pointerId === swipedPointerId && event.detail > 0) {
+      swipedPointerId = null
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      return
+    }
     if (!pendingClick) return
 
     const target = getEventElement(event)
@@ -137,12 +171,8 @@ export const installTouchClickSupport = (root: Document = document) => {
     if (closeToTap) clearPendingClick()
   }
 
-  const cancelLongPressClick = () => {
-    activePointer = null
-    clearPendingClick()
-  }
-
-  root.addEventListener('contextmenu', cancelLongPressClick, true)
+  root.addEventListener('contextmenu', cancelTap, true)
+  root.addEventListener('scroll', handleScroll, true)
   root.addEventListener('pointerdown', handlePointerDown, true)
   root.addEventListener('pointermove', handlePointerMove, true)
   root.addEventListener('pointerup', handlePointerUp, true)
@@ -150,9 +180,9 @@ export const installTouchClickSupport = (root: Document = document) => {
   root.addEventListener('click', handleNativeClick, true)
 
   return () => {
-    clearPendingClick()
-    activePointer = null
-    root.removeEventListener('contextmenu', cancelLongPressClick, true)
+    cancelTap()
+    root.removeEventListener('contextmenu', cancelTap, true)
+    root.removeEventListener('scroll', handleScroll, true)
     root.removeEventListener('pointerdown', handlePointerDown, true)
     root.removeEventListener('pointermove', handlePointerMove, true)
     root.removeEventListener('pointerup', handlePointerUp, true)

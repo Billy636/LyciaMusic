@@ -19,8 +19,8 @@ const emit = defineEmits<{
     class="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-40"
     :class="
       checked || indeterminate
-        ? 'border-[#EC4141] bg-[#EC4141] text-white'
-        : 'border-gray-300 bg-white/70 hover:border-[#EC4141] dark:border-white/25 dark:bg-white/5 dark:hover:border-[#EC4141]'
+        ? 'border-brand bg-brand text-white'
+        : 'border-gray-300 bg-white/70 hover:border-brand dark:border-white/25 dark:bg-white/5 dark:hover:border-brand'
     "
     @click="emit('change', !checked)"
   >

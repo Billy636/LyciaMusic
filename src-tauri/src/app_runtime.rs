@@ -170,6 +170,7 @@ pub(crate) fn setup_app(
 
     let db_state = DbState::new(app.handle())?;
     app.manage(db_state);
+    app.manage(crate::music::library::SearchPageCount::default());
 
     let player_state = init_player(app.handle());
     app.manage(player_state);

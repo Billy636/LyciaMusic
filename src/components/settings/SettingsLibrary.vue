@@ -54,8 +54,8 @@
           aria-describedby="folder-scope-description"
           :aria-checked="settings.folderIncludeSubfolders"
           @click="settings.folderIncludeSubfolders = !settings.folderIncludeSubfolders"
-          class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#EC4141]"
-          :class="settings.folderIncludeSubfolders ? 'bg-[#EC4141]' : 'bg-gray-300 dark:bg-gray-700'"
+          class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          :class="settings.folderIncludeSubfolders ? 'bg-brand' : 'bg-gray-300 dark:bg-gray-700'"
         >
           <span
             aria-hidden="true"
@@ -74,8 +74,8 @@
           type="button" role="switch" aria-labelledby="folder-cover-label" aria-describedby="folder-cover-description"
           :aria-checked="!!settings.preferFolderCover"
           @click="settings.preferFolderCover = !settings.preferFolderCover"
-          class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#EC4141]"
-          :class="settings.preferFolderCover ? 'bg-[#EC4141]' : 'bg-gray-300 dark:bg-gray-700'"
+          class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          :class="settings.preferFolderCover ? 'bg-brand' : 'bg-gray-300 dark:bg-gray-700'"
         >
           <span aria-hidden="true" class="inline-block h-4 w-4 transform rounded-full bg-white transition duration-200 ease-in-out shadow-sm"
             :class="settings.preferFolderCover ? 'translate-x-6' : 'translate-x-1'" />
@@ -94,7 +94,7 @@
             <div v-if="folder.locked" class="folder-stats" title="目录或网络共享暂时不可访问，已有歌曲记录已保留">暂不可访问</div>
             <div v-else class="folder-stats">{{ folder.song_count }} 首歌曲</div>
           </div>
-          <button type="button" class="scan-settings-trigger" :disabled="isScanning || scanSettingsBusy" @click="openScanSettings(folder.path)"><SlidersHorizontal :size="15" aria-hidden="true" /><span>扫描设置</span></button>
+          <button type="button" class="scan-settings-trigger" title="设置歌手分隔规则、收录格式和排除目录" :disabled="isScanning || scanSettingsBusy" @click="openScanSettings(folder.path)"><SlidersHorizontal :size="15" aria-hidden="true" /><span>扫描设置</span></button>
           <button type="button" class="remove-btn" title="移除文件夹" @click="requestRemove(folder.path)">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="3 6 5 6 21 6"/>
@@ -127,7 +127,7 @@
 
       <div v-else-if="lastLibraryScanError" class="scan-error-card">
         <div class="scan-error-title">上次扫描失败</div>
-        <div class="scan-error-text">{{ lastLibraryScanError }}</div>
+        <div class="scan-error-text whitespace-pre-line break-words">{{ lastLibraryScanError }}</div>
       </div>
 
       <div v-if="!isScanning && libraryScanProgress?.done && !libraryScanProgress.failed && libraryScanProgress.warnings?.length" class="scan-warning-card" role="status">
@@ -141,7 +141,7 @@
         <section ref="scanDialog" role="dialog" aria-modal="true" :aria-labelledby="scanDialogTitleId" :aria-busy="scanSettingsBusy || scanSettingsLoading" class="scan-dialog">
           <header class="scan-dialog-heading"><h2 :id="scanDialogTitleId"><span aria-hidden="true"></span>扫描设置</h2><button ref="scanDialogCloseButton" type="button" :disabled="scanSettingsBusy" aria-label="关闭扫描设置" @click="closeScanSettings()"><X :size="18" aria-hidden="true" /></button></header>
           <div class="scan-dialog-scroll custom-scrollbar">
-            <div class="scan-dialog-source"><Folder :size="23" aria-hidden="true" /><div><div class="scan-dialog-path" :title="scanSettingsPath">{{ scanSettingsPath }}</div><div class="scan-dialog-context">此音乐库的扫描范围</div></div></div>
+            <div class="scan-dialog-source"><Folder :size="23" aria-hidden="true" /><div><div class="scan-dialog-path" :title="scanSettingsPath">{{ scanSettingsPath }}</div><div class="scan-dialog-context">歌手归类与扫描范围仅应用于此音乐库</div></div></div>
             <div v-if="scanSettingsLoading" class="scan-dialog-loading" role="status"><LoaderCircle :size="18" class="animate-spin" aria-hidden="true" />加载中…</div>
             <LibraryScanOptions v-else-if="!scanSettingsLoadFailed" v-model="scanSettingsDraft" :source="{ kind: 'local', path: scanSettingsPath }" :root-path="scanSettingsPath" :disabled="scanSettingsBusy" />
             <p v-if="scanSettingsError" class="scan-dialog-error" role="alert">{{ scanSettingsError }}</p>
@@ -285,7 +285,7 @@ const handleScanSettingsKeydown = (event: KeyboardEvent) => {
   event.stopPropagation();
   if (event.key === 'Escape') { event.preventDefault(); closeScanSettings(); return; }
   if (event.key !== 'Tab') return;
-  const controls = [...(scanDialog.value?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)') ?? [])]
+  const controls = [...(scanDialog.value?.querySelectorAll<HTMLElement>('button:enabled, input:enabled, textarea:enabled') ?? [])]
     .filter(element => element.getClientRects().length > 0 && !element.closest('[inert]'));
   const first = controls[0], last = controls[controls.length - 1];
   if (!first || !last) { event.preventDefault(); return; }
@@ -392,21 +392,21 @@ const confirmRemove = async () => {
 }
 
 .drop-zone-text.highlight {
-  color: #ec4141;
+  color: var(--app-accent);
   font-weight: 600;
   font-size: 1rem;
 }
 
 .scan-settings-trigger { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; border: 0; border-radius: 8px; background: transparent; color: var(--app-text-secondary); padding: 8px; font: inherit; font-size: 12px; cursor: pointer; }
-.scan-settings-trigger:hover { background: rgb(236 65 65 / .07); color: #ec4141; }
+.scan-settings-trigger:hover { background: var(--hover-surface); color: var(--app-accent); }
 .scan-settings-trigger:disabled { opacity: .5; cursor: not-allowed; }
-.scan-warning-card { margin-top: 14px; border-radius: 12px; padding: 14px 16px; background: rgb(236 65 65 / .055); border: 1px solid rgb(236 65 65 / .14); }
+.scan-warning-card { margin-top: 14px; border-radius: 12px; padding: 14px 16px; background: color-mix(in srgb, var(--app-accent) 5.5%, transparent); border: 1px solid color-mix(in srgb, var(--app-accent) 14%, transparent); }
 .scan-warning-list { margin: 8px 0 0; padding-left: 18px; color: var(--app-text-secondary); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
 .scan-dialog-backdrop { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgb(0 0 0 / .3); backdrop-filter: blur(6px); }
 .scan-dialog { --app-text-secondary: #5b6473; --settings-divider: #e3e7ee; display: flex; flex-direction: column; width: min(100%, 600px); max-height: 85vh; overflow: hidden; border: 1px solid #e3e7ee; border-radius: 12px; background: #fafbfc; color: #29292f; color-scheme: light; box-shadow: 0 18px 60px rgb(0 0 0 / .2); }
 .scan-dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 25px 16px; }
 .scan-dialog-heading h2 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 17px; font-weight: 500; }
-.scan-dialog-heading h2 span { width: 4px; height: 16px; border-radius: 10px; background: #ec4141; }
+.scan-dialog-heading h2 span { width: 4px; height: 16px; border-radius: 10px; background: var(--app-accent); }
 .scan-dialog-heading button { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 5px; border: 0; border-radius: 6px; background: transparent; color: var(--app-text-secondary); cursor: pointer; }
 .scan-dialog-heading button:hover { background: rgb(0 0 0 / .05); }
 .scan-dialog-scroll { min-height: 0; overflow-y: auto; padding: 0 25px; }
@@ -416,13 +416,13 @@ const confirmRemove = async () => {
 .scan-dialog-path { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
 .scan-dialog-context { color: var(--app-text-secondary); font-size: 12px; line-height: 1.65; }
 .scan-dialog-loading { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 40px; color: var(--app-text-secondary); font-size: 13px; }
-.scan-dialog-error { margin: 0 0 16px; color: #ec4141; font-size: 12px; overflow-wrap: anywhere; }
+.scan-dialog-error { margin: 0 0 16px; color: var(--app-accent); font-size: 12px; overflow-wrap: anywhere; }
 .scan-dialog-actions { display: flex; justify-content: flex-end; gap: 9px; border-top: 1px solid var(--settings-divider); padding: 15px 25px 21px; }
 .scan-dialog-actions button { min-height: 35px; padding: 7px 17px; border: 1px solid rgb(148 163 184 / .24); border-radius: 8px; font: inherit; font-size: 12px; cursor: pointer; }
 .scan-dialog-cancel { background: transparent; color: inherit; }
-.scan-dialog-actions .scan-dialog-save { background: #ec4141; border-color: #ec4141; color: white; }
+.scan-dialog-actions .scan-dialog-save { background: var(--app-accent); border-color: var(--app-accent); color: white; }
 .scan-dialog button:disabled { opacity: .5; cursor: not-allowed; }
-.scan-dialog button:focus-visible, .scan-settings-trigger:focus-visible { outline: 2px solid rgb(236 65 65 / .65); outline-offset: 3px; }
+.scan-dialog button:focus-visible, .scan-settings-trigger:focus-visible { outline: 2px solid color-mix(in srgb, var(--app-accent) 65%, transparent); outline-offset: 3px; }
 .dark .scan-dialog { --app-text-secondary: #b5bfce; --settings-divider: #3a3e48; border-color: #3a3e48; background: #24262d; color: #eeeeef; color-scheme: dark; }
 .dark .scan-dialog-source { background: rgb(255 255 255 / .05); }
 .dark .scan-dialog-heading button:hover { background: rgb(255 255 255 / .08); }
@@ -491,8 +491,8 @@ const confirmRemove = async () => {
 }
 
 .short-audio-input:focus {
-  border-color: rgba(236, 65, 65, 0.62);
-  box-shadow: 0 0 0 3px rgba(236, 65, 65, 0.14);
+  border-color: color-mix(in srgb, var(--app-accent) 62%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-accent) 14%, transparent);
 }
 
 .short-audio-input::-webkit-outer-spin-button,
@@ -606,7 +606,7 @@ const confirmRemove = async () => {
 .scan-status-bar-fill {
   height: 100%;
   border-radius: 9999px;
-  background: linear-gradient(90deg, #ec4141, #ff7b63, #f7b267);
+  background: linear-gradient(90deg, var(--app-accent), #ff7b63, #f7b267);
   transition: width 0.25s ease;
 }
 
@@ -625,8 +625,8 @@ const confirmRemove = async () => {
 }
 
 .scan-error-card {
-  border-color: rgba(236, 65, 65, 0.22);
-  background: rgba(236, 65, 65, 0.08);
+  border-color: color-mix(in srgb, var(--app-accent) 22%, transparent);
+  background: color-mix(in srgb, var(--app-accent) 8%, transparent);
 }
 
 @keyframes scan-status-indeterminate {

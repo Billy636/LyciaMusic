@@ -1,3 +1,4 @@
+use super::artist_rules::{ArtistRules, SlashMode};
 use crate::database::DbState;
 use crate::music::utils::{normalize_path, SUPPORTED_LIBRARY_EXTENSIONS};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -28,7 +29,9 @@ pub struct LibraryScanSettings {
     pub read_cue: bool,
     pub excluded_directories: Vec<String>,
     #[serde(default)]
-    pub split_unspaced_artist_slash: bool,
+    pub artist_rules: ArtistRules,
+    #[serde(default, skip_serializing)]
+    split_unspaced_artist_slash: Option<bool>,
 }
 
 impl LibraryScanSettings {
@@ -40,7 +43,8 @@ impl LibraryScanSettings {
                 .collect(),
             read_cue: !remote,
             excluded_directories: Vec::new(),
-            split_unspaced_artist_slash: false,
+            artist_rules: ArtistRules::default(),
+            split_unspaced_artist_slash: None,
         }
     }
 
@@ -67,7 +71,7 @@ fn allowed_extensions(remote: bool) -> &'static [&'static str] {
     }
 }
 
-fn path_is_within(path: &str, root: &str, case_insensitive: bool) -> bool {
+pub(super) fn path_is_within(path: &str, root: &str, case_insensitive: bool) -> bool {
     let root = root.trim_end_matches('/');
     let path = if case_insensitive {
         path.to_lowercase()
@@ -172,7 +176,11 @@ fn normalize_settings(
     settings.included_extensions = extensions;
     settings.excluded_directories = directories;
     settings.read_cue &= !remote;
-    settings.split_unspaced_artist_slash &= !remote;
+    // Older saved sources used spaced slashes unless explicitly opted in.
+    if settings.split_unspaced_artist_slash.take() == Some(false) {
+        settings.artist_rules.slash = SlashMode::Spaced;
+    }
+    settings.artist_rules.normalize();
     Ok(settings)
 }
 
@@ -377,6 +385,7 @@ pub async fn set_library_scan_settings(
 ) -> Result<LibraryScanSettings, String> {
     let key = source.key()?;
     let settings = normalize_settings(settings, source.remote())?;
+    settings.artist_rules.compile()?;
     let json = serde_json::to_string(&settings).map_err(|error| error.to_string())?;
     let conn = db_state.conn.lock().map_err(|error| error.to_string())?;
     conn.execute("INSERT INTO library_scan_settings (source_key, settings_json) VALUES (?1, ?2) ON CONFLICT(source_key) DO UPDATE SET settings_json = excluded.settings_json", params![key, json])

@@ -68,6 +68,6 @@ onBeforeUnmount(() => {
 button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border-radius: 7px; font-size: 12px; text-align: left; cursor: pointer; }
 button:hover, button:focus-visible { background: #80808015; }
 button:disabled { opacity: .4; cursor: default; }
-button.danger { color: #ec4141; margin-top: 4px; border-top: 1px solid #80808018; }
+button.danger { color: var(--app-accent); margin-top: 4px; border-top: 1px solid #80808018; }
 :global(.dark .playlist-actions-menu) { background: #242428f5; border-color: #ffffff15; color: #ececf0; }
 </style>

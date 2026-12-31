@@ -22,6 +22,9 @@ export const LEGACY_DESKTOP_LYRICS_SETTINGS_KEY = 'desktop_lyrics_settings';
 export const DEFAULT_LYRICS_BLUR_STRENGTH = 1;
 export const MIN_LYRICS_BLUR_STRENGTH = 0;
 export const MAX_LYRICS_BLUR_STRENGTH = 2;
+export const DEFAULT_PLAYER_COVER_SCALE = 1;
+export const MIN_PLAYER_COVER_SCALE = 0.5;
+export const MAX_PLAYER_COVER_SCALE = 1.3;
 export const DEFAULT_PLAYER_FONT_SCALE = 1;
 export const MIN_PLAYER_FONT_SCALE = 0.5;
 export const MAX_PLAYER_FONT_SCALE = 2.0;
@@ -125,6 +128,8 @@ export const defaultLyricsSettings: LyricsSettings = {
   readingOrder: DEFAULT_LYRICS_READING_ORDER,
   readingOrderOverrides: {},
   playerPageStyle: 'original',
+  playerCoverVisible: true,
+  playerCoverScale: DEFAULT_PLAYER_COVER_SCALE,
   touchDoubleTapSeek: false,
   playerRenderMode: DEFAULT_PLAYER_RENDER_MODE,
   playerWritingMode: DEFAULT_PLAYER_WRITING_MODE,
@@ -189,6 +194,11 @@ export function createDefaultDesktopLyricsSettings(): DesktopLyricsSettings {
 export function clampLyricsBlurStrength(value: number) {
   if (!Number.isFinite(value)) return DEFAULT_LYRICS_BLUR_STRENGTH;
   return Math.min(MAX_LYRICS_BLUR_STRENGTH, Math.max(MIN_LYRICS_BLUR_STRENGTH, value));
+}
+
+export function clampPlayerCoverScale(value: number) {
+  if (!Number.isFinite(value)) return DEFAULT_PLAYER_COVER_SCALE;
+  return Math.min(MAX_PLAYER_COVER_SCALE, Math.max(MIN_PLAYER_COVER_SCALE, value));
 }
 
 export function clampPlayerFontScale(value: number) {
@@ -357,6 +367,8 @@ export function normalizeLyricsSettingsPatch(patch: Partial<LyricsSettings>): Ly
     readingOrder: normalizeLyricsReadingOrder(patch.readingOrder),
     readingOrderOverrides: normalizeLyricsReadingOrderOverrides(patch.readingOrderOverrides),
     playerPageStyle: patch.playerPageStyle === 'immersive' ? 'immersive' : 'original',
+    playerCoverVisible: patch.playerCoverVisible !== false,
+    playerCoverScale: clampPlayerCoverScale(patch.playerCoverScale ?? DEFAULT_PLAYER_COVER_SCALE),
     touchDoubleTapSeek: patch.touchDoubleTapSeek === true,
     playerRenderMode: normalizeLyricsPlayerRenderMode(patch.playerRenderMode),
     playerWritingMode: normalizeLyricsPlayerWritingMode(patch.playerWritingMode),

@@ -15,6 +15,15 @@ export interface DuplicateSong {
   file_size: number;
   /** Last modification time captured during scanning, in Unix milliseconds. */
   modified_at_ms?: number | null;
+  /** Only set for a byte-identical set confirmed within the current scan. */
+  content_id?: string | null;
+}
+
+export interface DuplicateScanProgress {
+  scanId: string;
+  phase: 'read' | 'verify';
+  current: number;
+  total: number;
 }
 
 export interface DuplicateScanResult {

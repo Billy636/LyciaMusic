@@ -39,20 +39,7 @@ describe('player library batch', () => {
     playbackStore.tempQueue = [removedSong];
     playbackStore.currentSong = removedSong;
 
-    const playerLibraryBatch = createPlayerLibraryBatch({
-      createSongLookup: (fallbackSongs: Song[] = []) => {
-        const lookup = new Map<string, Song>();
-        fallbackSongs.forEach((song) => {
-          if (song?.path) {
-            lookup.set(song.path, song);
-          }
-        });
-        libraryStore.canonicalSongs.forEach((song) => {
-          lookup.set(song.path, song);
-        });
-        return lookup;
-      },
-    });
+    const playerLibraryBatch = createPlayerLibraryBatch({});
 
     playerLibraryBatch.applyLibraryScanBatch({
       songs: [],

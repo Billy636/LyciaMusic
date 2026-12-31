@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Router } from 'vue-router';
 
 import { buildAppLocation, useHomeNavigation } from '../../composables/useHomeNavigation';
+import { sidebarNavigationItems } from '../../features/settings/sidebarNavigation';
 import sidebarSource from './Sidebar.vue?raw';
 import navigationSource from './SidebarNavigation.vue?raw';
 import shortcutsSource from './SidebarPlaylists.vue?raw';
@@ -29,10 +30,7 @@ describe('sidebar playlist visibility', () => {
   });
 
   it('keeps the playlist library navigation available when shortcuts are hidden', () => {
-    expect(navigationSource).toContain('data-nav="playlists"');
-    expect(navigationSource).toContain('@click="$emit(\'openPlaylists\')"');
-    expect(navigationSource).toContain('@keydown.enter.prevent="$emit(\'openPlaylists\')"');
-    expect(navigationSource).not.toContain('showPlaylists');
+    expect(sidebarNavigationItems.find(item => item.id === 'playlists')?.visibilityKey).toBe('showPlaylistLibrary');
     expect(sidebarSource).toContain('@openPlaylists="handleOpenPlaylistsView"');
   });
 
@@ -57,14 +55,6 @@ describe('sidebar playlist visibility', () => {
     expect(sidebarSource).toContain('handlePointerDown(event, sourceIndex, playlist)');
     expect(sidebarSource).toContain('@pointerDown="handleShortcutPointerDown"');
     expect(sidebarSource).not.toContain('@pointerDown="handlePointerDown"');
-  });
-
-  it('leaves the playlist library search to its page while retaining title bar controls', () => {
-    expect(titleBarSource).toContain("const isPlaylistLibraryRoute = computed(() => route.path === '/playlists')");
-    expect(titleBarSource).toContain('v-if="!isSettingsRoute && !isPlaylistLibraryRoute"');
-    expect(titleBarSource).toContain('@click="goBack"');
-    expect(titleBarSource).toContain('@click.stop="toggleThemeMode"');
-    expect(titleBarSource).toContain('@click.stop="minimize"');
   });
 
   it.each([

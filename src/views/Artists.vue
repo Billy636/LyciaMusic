@@ -554,7 +554,7 @@ onUnmounted(() => {
                 type="button"
                 :aria-pressed="artistSortMode === option.value"
                 class="w-full text-left px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-white/10 focus-visible:bg-gray-100 dark:focus-visible:bg-white/10 flex items-center justify-between"
-                :class="artistSortMode === option.value ? 'text-[#EC4141] font-medium' : 'text-gray-700 dark:text-gray-200'"
+                :class="artistSortMode === option.value ? 'text-brand font-medium' : 'text-gray-700 dark:text-gray-200'"
                 @click="handleSortChange(option.value)"
               >
                 <span>{{ option.label }}</span>
@@ -608,7 +608,7 @@ onUnmounted(() => {
             <div
               v-for="item in row.items"
               :key="item.artist.name"
-              class="group cursor-pointer flex items-center gap-4 hover:bg-black/5 dark:hover:bg-white/5 p-2 rounded-lg transition-colors relative select-none"
+              class="group cursor-pointer flex items-center gap-4 hover:bg-black/5 dark:hover:bg-white/10 p-2 rounded-lg transition-colors relative select-none touch-pan-y *:pointer-events-none"
               @click="handleArtistClick(item.artist)"
               @contextmenu.prevent="handleContextMenu($event, item.artist)"
             >
@@ -626,7 +626,7 @@ onUnmounted(() => {
               </div>
 
               <div class="flex-1 min-w-0">
-                <h3 class="font-medium text-sm md:text-base text-gray-800 dark:text-gray-200 truncate w-full group-hover:text-[#EC4141] transition-colors leading-snug">
+                <h3 class="font-medium text-sm md:text-base text-gray-800 dark:text-gray-200 truncate w-full group-hover:text-brand transition-colors leading-snug">
                   {{ item.artist.name }}
                 </h3>
               </div>
@@ -644,7 +644,7 @@ onUnmounted(() => {
         <div
           v-for="item in flatArtistVirtualState.items"
           :key="item.artist.name"
-          class="group cursor-pointer flex items-center gap-4 hover:bg-black/5 dark:hover:bg-white/5 p-2 rounded-lg transition-colors relative select-none"
+          class="group cursor-pointer flex items-center gap-4 hover:bg-black/5 dark:hover:bg-white/10 p-2 rounded-lg transition-colors relative select-none touch-pan-y *:pointer-events-none"
           @click="handleArtistClick(item.artist)"
           @contextmenu.prevent="handleContextMenu($event, item.artist)"
         >
@@ -662,7 +662,7 @@ onUnmounted(() => {
           </div>
 
           <div class="flex-1 min-w-0">
-            <h3 class="font-medium text-sm md:text-base text-gray-800 dark:text-gray-200 truncate w-full group-hover:text-[#EC4141] transition-colors leading-snug">
+            <h3 class="font-medium text-sm md:text-base text-gray-800 dark:text-gray-200 truncate w-full group-hover:text-brand transition-colors leading-snug">
               {{ item.artist.name }}
             </h3>
           </div>

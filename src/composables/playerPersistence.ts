@@ -1,5 +1,5 @@
 import { storeToRefs } from 'pinia';
-import { playerStorage } from '../services/storage/playerStorage';
+import { playerStorage, type PlayerStateField } from '../services/storage/playerStorage';
 import { useCollectionsStore } from '../features/collections/store';
 import { useLibraryStore } from '../features/library/store';
 import { usePlaybackStore } from '../features/playback/store';
@@ -25,13 +25,15 @@ export const createPlayerPersistence = ({ keys }: { keys: PlayerPersistenceKeys 
   const { playQueuePaths } = storeToRefs(playbackStore);
   let persistTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const flushPersistedState = () => {
+  let dirty = new Set<PlayerStateField>();
+
+  const persist = (fields?: ReadonlySet<PlayerStateField>) => {
     if (persistTimer) {
       clearTimeout(persistTimer);
       persistTimer = null;
     }
 
-    playerStorage.writePlayerState({
+    dirty = playerStorage.writePlayerState({
       playlistPathKey: keys.playerPlaylistPaths,
       queuePathKey: keys.playerQueuePaths,
       legacyPlaylistKey: keys.legacyPlayerPlaylist,
@@ -44,16 +46,18 @@ export const createPlayerPersistence = ({ keys }: { keys: PlayerPersistenceKeys 
       playQueuePaths: playQueuePaths.value,
       folderCustomOrder: folderCustomOrder.value,
       localCustomOrder: localCustomOrder.value,
-    });
+    }, fields);
   };
 
-  const schedulePersistedState = () => {
+  // Explicit saves also cover mutations whose Vue watchers have not run yet.
+  const flushPersistedState = () => persist();
+
+  const schedulePersistedState = (field: PlayerStateField) => {
+    dirty.add(field);
     if (persistTimer) {
       clearTimeout(persistTimer);
     }
-    persistTimer = setTimeout(() => {
-      flushPersistedState();
-    }, 200);
+    persistTimer = setTimeout(() => persist(dirty), 200);
   };
 
   const dispose = () => {

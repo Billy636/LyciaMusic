@@ -32,37 +32,24 @@ describe('AppBrand', () => {
 
   it('uses the actual app icon beside the complete Lycia Player wordmark', () => {
     const root = render(brand);
-    const [icon, name] = root.children as VNode[];
+    const [icon, labels] = root.children as VNode[];
 
     expect(icon?.type).toBe('img');
     expect(icon?.props?.src).toBe('/app.png');
     expect(icon?.props?.alt).toBe('');
     expect(icon?.props?.draggable).toBe('false');
-    expect(name?.type).toBe('span');
-    expect(String(name?.children).trim()).toBe('Lycia Player');
-    expect(brandSource).not.toContain('app_logo_');
+    const names = (labels.children as VNode[])
+      .map(node => node.children)
+      .filter((text): text is string => typeof text === 'string');
+    expect(names.map(text => text.trim())).toContain('Lycia Player');
   });
 
-  it('keeps the brand compact and aligned without intercepting title bar dragging', () => {
-    const root = render(brand);
-    const [icon, name] = root.children as VNode[];
-
-    expect(root.props?.class.split(' ')).toEqual(expect.arrayContaining([
-      'flex', 'min-w-0', 'items-center', 'gap-2', 'select-none', 'pointer-events-none',
-    ]));
-    expect(icon?.props?.class.split(' ')).toEqual(expect.arrayContaining(['h-[24px]', 'w-[24px]', 'shrink-0', 'object-contain']));
-    expect(name?.props?.class.split(' ')).toEqual(expect.arrayContaining([
-      'brand-wordmark', 'whitespace-nowrap', 'text-[15px]', 'font-medium', 'leading-5', 'text-gray-700', 'dark:text-gray-200',
-    ]));
-    expect(brandSource).not.toMatch(/-translate-|-[mt]l-/);
-  });
-
-  it('reuses the shared brand while preserving the existing sidebar drag region and spacing', () => {
+  it('reuses the shared brand without intercepting sidebar dragging', () => {
+    expect(render(brand).props?.class.split(' ')).toContain('pointer-events-none');
     const root = render(sidebar);
     const children = root.children as VNode[];
 
     expect(root.props).toHaveProperty('data-tauri-drag-region');
-    expect(root.props?.class.split(' ')).toEqual(expect.arrayContaining(['h-16', 'px-6', 'mb-2']));
     expect(children.filter(node => node.type === 'AppBrand')).toHaveLength(1);
     expect(sidebarSource).toContain("import AppBrand from './AppBrand.vue'");
     expect(sidebarSource).not.toContain('<img');

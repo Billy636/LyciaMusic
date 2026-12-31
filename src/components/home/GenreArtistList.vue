@@ -79,7 +79,7 @@ const handleArtistClick = (name: string) => {
 }
 
 .genre-artist-row:hover .genre-artist-name {
-  color: #EC4141;
+  color: var(--app-accent);
 }
 
 .genre-artist-count {

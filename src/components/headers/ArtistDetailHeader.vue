@@ -433,7 +433,7 @@ const handlePlayAll = () => {
     <!-- 批量操作模式 -->
     <div v-if="isBatchMode" class="flex items-center justify-between mb-4 animate-in fade-in slide-in-from-top-1 duration-200">
       <div class="flex items-center gap-3">
-        <button @click="emit('batchPlay')" class="bg-[#EC4141] hover:bg-[#d13b3b] text-white px-4 py-1.5 rounded-full text-sm transition flex items-center gap-1 active:scale-95 shadow-sm">
+        <button @click="emit('batchPlay')" class="bg-brand hover:bg-[#d13b3b] text-white px-4 py-1.5 rounded-full text-sm transition flex items-center gap-1 active:scale-95 shadow-sm">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" /></svg>
         </button>
         <BatchSelectAllButton :all-selected="canCancelSelectAll" :disabled="!songPaths?.length && !canCancelSelectAll" @click="emit('selectAll')" />
@@ -445,7 +445,7 @@ const handlePlayAll = () => {
         </button>
       </div>
       <div class="flex items-center gap-4">
-        <button @click="emit('update:isBatchMode', false)" class="text-[#EC4141] hover:bg-red-50 dark:hover:bg-red-500/10 px-3 py-1 rounded transition">完成</button>
+        <button @click="emit('update:isBatchMode', false)" class="text-brand hover:bg-red-50 dark:hover:bg-red-500/10 px-3 py-1 rounded transition">完成</button>
       </div>
     </div>
 
@@ -536,7 +536,7 @@ const handlePlayAll = () => {
         <!-- 插入指示线 (左侧) -->
         <div 
           v-if="isDragging && targetInsertIndex === index" 
-          class="absolute left-[-16px] w-[3px] h-5 bg-[#EC4141] rounded-full animate-pulse transition-all z-20 pointer-events-none"
+          class="absolute left-[-16px] w-[3px] h-5 bg-brand rounded-full animate-pulse transition-all z-20 pointer-events-none"
         ></div>
 
         <button 
@@ -554,14 +554,14 @@ const handlePlayAll = () => {
           <span class="pointer-events-none">{{ tab.name }}</span>
           <div 
             v-if="activeTab === tab.id" 
-            class="absolute bottom-0 left-1/2 -translate-x-1/2 w-3/4 h-[3px] bg-[#EC4141] rounded-t-full pointer-events-none"
+            class="absolute bottom-0 left-1/2 -translate-x-1/2 w-3/4 h-[3px] bg-brand rounded-t-full pointer-events-none"
           ></div>
         </button>
 
         <!-- 插入指示线 (右侧，仅针对最后一个元素的右侧插入) -->
         <div 
           v-if="isDragging && targetInsertIndex === tabs.length && index === tabs.length - 1" 
-          class="absolute right-[-16px] w-[3px] h-5 bg-[#EC4141] rounded-full animate-pulse transition-all z-20 pointer-events-none"
+          class="absolute right-[-16px] w-[3px] h-5 bg-brand rounded-full animate-pulse transition-all z-20 pointer-events-none"
         ></div>
       </div>
     </TransitionGroup>
@@ -583,7 +583,7 @@ const handlePlayAll = () => {
           <div class="flex flex-col border-t border-gray-100 dark:border-zinc-800">
             <button 
               @click="triggerAvatarSaveWithWriteBack" 
-              class="w-full py-3 text-sm text-[#EC4141] font-semibold hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors focus:outline-none border-b border-gray-100 dark:border-zinc-800"
+              class="w-full py-3 text-sm text-brand font-semibold hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors focus:outline-none border-b border-gray-100 dark:border-zinc-800"
             >
               保存并同步写回音频标签
             </button>

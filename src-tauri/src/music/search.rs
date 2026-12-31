@@ -201,19 +201,27 @@ pub(crate) fn build_song_search_predicate(
             values.push(fts_literal_query(&token));
             continue;
         }
+        // SQLite's default LIKE already folds ASCII like its built-in LOWER.
+        // Tokens are nonempty, so a NULL field cannot supply a match either.
+        // Avoid allocating transformed text per column, token and row.
+        let escape = if token.contains(['%', '_', '^']) {
+            " ESCAPE '^'"
+        } else {
+            ""
+        };
         sql.push_str(&format!(
             " AND (
-                LOWER(COALESCE({song_alias}.title, '')) LIKE ? ESCAPE '^'
-                OR LOWER(COALESCE({song_alias}.artist, '')) LIKE ? ESCAPE '^'
-                OR LOWER(COALESCE({song_alias}.album, '')) LIKE ? ESCAPE '^'
-                OR LOWER(COALESCE({song_alias}.album_artist, '')) LIKE ? ESCAPE '^'
-                OR LOWER(COALESCE({song_alias}.path, '')) LIKE ? ESCAPE '^'
+                {song_alias}.title LIKE ?{escape}
+                OR {song_alias}.artist LIKE ?{escape}
+                OR {song_alias}.album LIKE ?{escape}
+                OR {song_alias}.album_artist LIKE ?{escape}
+                OR {song_alias}.path LIKE ?{escape}
                 OR EXISTS (
                     SELECT 1
                     FROM song_artists
                     JOIN artists ON artists.id = song_artists.artist_id
                     WHERE song_artists.song_id = {song_alias}.id
-                      AND LOWER(artists.name) LIKE ? ESCAPE '^'
+                      AND artists.name LIKE ?{escape}
                 )
                 OR {song_alias}.id IN (
                     SELECT rowid FROM song_search_fts WHERE song_search_fts MATCH ?

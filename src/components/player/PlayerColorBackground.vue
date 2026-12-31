@@ -4,12 +4,14 @@ import { extractCoverColorProfile } from '../../composables/colorExtraction';
 import type { PlayerBackgroundMode, PlayerBackgroundPalette } from '../../types';
 import { createPlayerBackgroundPalette, type PlayerBackgroundColors } from './playerBackgroundPalette';
 import { createPlayerColorRenderer, type PlayerColorRenderer } from './playerColorRenderer';
+import { ARTWORK_FADE_MS, type ImmersiveArtwork } from './useImmersiveArtwork';
 
 const props = withDefaults(defineProps<{
   mode: Exclude<PlayerBackgroundMode, 'original' | 'custom'>;
   palette: PlayerBackgroundPalette;
   coverSrc?: string;
   coverPending?: boolean;
+  artwork?: ImmersiveArtwork | null;
   motion?: boolean;
   suspended?: boolean;
   light?: boolean;
@@ -40,13 +42,17 @@ const paletteStyle = computed(() => ({
 }));
 const coverToSample = computed(() => props.palette === 'cover' ? props.coverSrc : '');
 
-watch([() => props.palette, coverToSample, () => props.coverPending, renderingSuspended, () => props.light], async ([palette, coverSrc, pending, suspended], _, onCleanup) => {
+watch([() => props.palette, coverToSample, () => props.coverPending, renderingSuspended, () => props.light, () => props.artwork?.profile], async ([palette, coverSrc, pending, suspended], _, onCleanup) => {
   let stale = false;
   onCleanup(() => { stale = true; });
 
   if (suspended) return;
   if (palette !== 'cover') {
     colors.value = createPlayerBackgroundPalette(palette, emptyProfile, props.light);
+    return;
+  }
+  if (props.artwork?.profile) {
+    colors.value = createPlayerBackgroundPalette(palette, props.artwork.profile, props.light);
     return;
   }
 
@@ -91,7 +97,8 @@ let lastMotionAt: number | null = null;
 let motionSeconds = 0;
 
 function samplePalette(now: number): PlayerBackgroundColors {
-  const progress = paletteStartedAt === null ? 1 : Math.min(1, (now - paletteStartedAt) / PALETTE_DURATION_MS);
+  const duration = props.artwork ? ARTWORK_FADE_MS : PALETTE_DURATION_MS;
+  const progress = paletteStartedAt === null ? 1 : Math.min(1, (now - paletteStartedAt) / duration);
   const eased = progress * progress * (3 - 2 * progress);
   const sampled = { key: colors.value.key } as PlayerBackgroundColors;
   for (const key of colorKeys) {
@@ -132,12 +139,12 @@ function stopFrames() {
 }
 
 watch(colors, (palette, previous) => {
-  if (palette.key === previous.key) return;
+  if (palette.key === previous.key && !(props.artwork?.initial && paletteStartedAt !== null)) return;
   const now = performance.now();
   samplePalette(now);
   from = Object.fromEntries(colorKeys.map(key => [key, [...displayed[key]]])) as ColorChannels;
   target = paletteChannels(palette);
-  paletteStartedAt = reducedMotion.value || !renderer ? null : now;
+  paletteStartedAt = props.artwork?.initial || reducedMotion.value || !renderer ? null : now;
   draw(now);
   scheduleFrame();
 });

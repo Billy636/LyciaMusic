@@ -268,7 +268,9 @@ mod shared_progress_tests {
 }
 
 pub enum AudioCommand {
+    Audition(super::audition::Request),
     Play {
+        crossfade: Option<(PreparedCrossfade, u64)>,
         fade_enabled: bool,
         source: AudioSource,
         output_mode: AudioOutputMode,
@@ -288,6 +290,12 @@ pub enum AudioCommand {
     Seek {
         time: f64,
         is_playing: bool,
+        request_id: u64,
+        #[cfg(target_os = "windows")]
+        reply: Sender<AudioCommand>,
+    },
+    #[cfg(target_os = "windows")]
+    ExclusiveSeekReady {
         request_id: u64,
     },
     SetVolume(f32),
@@ -395,7 +403,22 @@ impl AudioSource {
     }
 }
 
+pub struct PreparedCrossfade {
+    pub from_playback_id: u64,
+    pub path: String,
+    pub source: crate::player::decoder_thread::PrefetchConsumerSource,
+    pub volume_balance_gain: f32,
+}
+
+#[derive(Default)]
+pub struct CrossfadePreparation {
+    pub revision: u64,
+    pub eligible: bool,
+    pub prepared: Option<PreparedCrossfade>,
+}
+
 pub struct PlayerState {
+    pub prepared_crossfade: Mutex<CrossfadePreparation>,
     pub tx: Mutex<Sender<AudioCommand>>,
     pub progress: Arc<SharedProgress>,
     pub playback_id: Arc<AtomicU64>,

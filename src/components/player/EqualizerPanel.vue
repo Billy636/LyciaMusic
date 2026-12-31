@@ -7,12 +7,18 @@ import type { EqualizerSettings } from '../../types';
 import { playbackApi } from '../../services/tauri/playbackApi';
 import ModernModal from '../common/ModernModal.vue';
 
-// 支持嵌入模式配置，默认 false
-withDefaults(defineProps<{
+// 支持嵌入模式配置，默认 false；glass 表示面板落在玻璃材质上（底栏弹层/抽屉）
+const props = withDefaults(defineProps<{
   embedded?: boolean;
+  glass?: boolean;
 }>(), {
-  embedded: false
+  embedded: false,
+  glass: false
 });
+
+// 玻璃面上不写死颜色：控件全部用 currentColor 混色，外观切浅色/深色/自定义皮肤时自动跟着变。
+const onGlass = computed(() => props.glass === true);
+const rootToneClass = computed(() => (onGlass.value ? '' : 'text-gray-800 dark:text-gray-200'));
 
 // 10 段频率标度友好简写
 const FREQ_LABELS = ['31', '62', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
@@ -303,10 +309,10 @@ onScopeDispose(() => {
 </script>
 
 <template>
-  <div :class="embedded ? 'eq-panel p-0 w-full select-none text-gray-800 dark:text-gray-200' : 'eq-panel p-4 w-[600px] bg-[#FFFFFF] dark:bg-[#1E1E1E] text-gray-800 dark:text-gray-200 rounded-2xl border border-gray-100 dark:border-gray-800 select-none'">
+  <div class="eq-panel select-none" :class="[embedded ? 'p-0 w-full' : 'p-4 w-[600px] bg-[#FFFFFF] dark:bg-[#1E1E1E] rounded-2xl border border-gray-100 dark:border-gray-800', rootToneClass, { 'eq-glass': onGlass }]">
     
     <!-- 顶部状态栏：仅保留开关 (在嵌入模式下隐藏) -->
-    <div v-if="!embedded" class="flex items-center justify-between mb-4 pb-2 border-b border-gray-100 dark:border-gray-800">
+    <div v-if="!embedded" class="eq-divider flex items-center justify-between mb-4 pb-2 border-b border-gray-100 dark:border-gray-800">
       <div class="flex items-center gap-2">
         <span class="font-semibold text-sm text-gray-700 dark:text-gray-300">均衡器</span>
         
@@ -314,7 +320,7 @@ onScopeDispose(() => {
         <button
           v-if="eq.enabled"
           @click="showSaveDialog = true"
-          class="flex items-center justify-center w-5 h-5 rounded-full border border-gray-300 dark:border-gray-600 text-gray-500 dark:text-gray-400 hover:border-[#EC4141] hover:text-[#EC4141] dark:hover:border-[#EC4141] dark:hover:text-[#EC4141] transition-colors cursor-pointer"
+          class="flex items-center justify-center w-5 h-5 rounded-full border border-gray-300 dark:border-gray-600 text-gray-500 dark:text-gray-400 hover:border-brand hover:text-brand dark:hover:border-brand dark:hover:text-brand transition-colors cursor-pointer"
           title="添加当前数值为预设"
         >
           <Plus class="w-3 h-3" />
@@ -325,7 +331,7 @@ onScopeDispose(() => {
       <button 
         @click="commitSettings({ enabled: !eq.enabled })"
         class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none"
-        :class="eq.enabled ? 'bg-[#EC4141]' : 'bg-gray-300 dark:bg-gray-600'"
+        :class="eq.enabled ? 'bg-brand' : 'bg-gray-300 dark:bg-gray-600'"
       >
         <span
           class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out"
@@ -343,8 +349,8 @@ onScopeDispose(() => {
         @click="handleApplyPreset(preset)"
         class="px-2.5 py-1 text-xs rounded-lg transition-colors cursor-pointer whitespace-nowrap"
         :class="isBuiltInPresetActive(preset)
-          ? 'bg-[#EC4141] text-white shadow-sm' 
-          : 'bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400'"
+          ? 'bg-brand text-white shadow-sm'
+          : 'eq-preset bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400'"
       >
         {{ preset.name }}
       </button>
@@ -360,8 +366,8 @@ onScopeDispose(() => {
           @dblclick="openEditDialogForPreset(preset)"
           class="px-2.5 py-1 text-xs rounded-lg transition-colors cursor-pointer whitespace-nowrap"
           :class="selectedPresetId === preset.id
-            ? 'bg-[#EC4141] text-white shadow-sm' 
-            : 'bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400'"
+            ? 'bg-brand text-white shadow-sm'
+            : 'eq-preset bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400'"
         >
           {{ preset.name }}
         </button>
@@ -369,7 +375,7 @@ onScopeDispose(() => {
         <!-- 删除圆形叉叉按钮 -->
         <button
           @click.stop="handleDeletePresetById(preset.id)"
-          class="absolute -top-2 -right-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 flex items-center justify-center w-5 h-5 rounded-full bg-[#EC4141] hover:bg-[#d63636] text-white text-xs font-bold shadow-sm transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EC4141] focus-visible:ring-offset-2"
+          class="absolute -top-2 -right-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 flex items-center justify-center w-5 h-5 rounded-full bg-brand hover:bg-[#d63636] text-white text-xs font-bold shadow-sm transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
           :title="`删除预设“${preset.name}”`"
           :aria-label="`删除预设“${preset.name}”`"
         >
@@ -381,8 +387,8 @@ onScopeDispose(() => {
     <!-- 均衡器推子区 -->
     <div class="flex justify-between items-stretch h-48 mb-4 mt-2 px-1 gap-0.5">
       <!-- 前级 Preamp 推子 -->
-      <div class="flex flex-col items-center justify-between w-[34px] mr-2 border-r border-gray-100 dark:border-gray-800 pr-2">
-        <span class="text-[12px] text-gray-600 dark:text-gray-300 font-bold font-mono h-4 flex items-center leading-none">
+      <div class="eq-divider flex flex-col items-center justify-between w-[34px] mr-2 border-r border-gray-100 dark:border-gray-800 pr-2">
+        <span class="eq-value text-[12px] font-bold font-mono h-4 flex items-center leading-none text-gray-600 dark:text-gray-300">
           {{ displayPreamp > 0 ? '+' : '' }}{{ displayPreamp.toFixed(1) }}
         </span>
         <div
@@ -390,11 +396,11 @@ onScopeDispose(() => {
           @wheel.prevent.stop="handlePreampWheel"
         >
           <!-- 滑轨背景线 -->
-          <div class="absolute w-[3px] h-full bg-gray-100 dark:bg-gray-800 rounded-full pointer-events-none" :class="{ 'opacity-40': !eq.enabled }"></div>
+          <div class="eq-track absolute w-[3px] h-full rounded-full pointer-events-none bg-gray-100 dark:bg-gray-800" :class="{ 'opacity-40': !eq.enabled }"></div>
           <!-- 已填充部分高亮 -->
           <div 
             class="absolute w-[3px] rounded-full pointer-events-none"
-            :class="eq.enabled ? 'bg-[#EC4141]/60' : 'bg-gray-300 dark:bg-gray-600 opacity-40'"
+            :class="eq.enabled ? 'bg-brand/60' : 'bg-gray-300 dark:bg-gray-600 opacity-40'"
             :style="{
               bottom: '50%',
               height: displayPreamp >= 0 ? `${(displayPreamp / 12) * 50}%` : '0%'
@@ -402,7 +408,7 @@ onScopeDispose(() => {
           ></div>
           <div 
             class="absolute w-[3px] rounded-full pointer-events-none"
-            :class="eq.enabled ? 'bg-[#EC4141]/30' : 'bg-gray-300 dark:bg-gray-600 opacity-40'"
+            :class="eq.enabled ? 'bg-brand/30' : 'bg-gray-300 dark:bg-gray-600 opacity-40'"
             :style="{
               top: '50%',
               height: displayPreamp < 0 ? `${(Math.abs(displayPreamp) / 12) * 50}%` : '0%'
@@ -422,7 +428,7 @@ onScopeDispose(() => {
             :class="{ 'opacity-50': !eq.enabled }"
           />
         </div>
-        <span class="text-[12px] text-gray-600 dark:text-gray-300 font-bold font-mono h-4 flex items-center leading-none" :class="{ 'opacity-40': !eq.enabled }">Pre</span>
+        <span class="eq-value text-[12px] font-bold font-mono h-4 flex items-center leading-none text-gray-600 dark:text-gray-300" :class="{ 'opacity-40': !eq.enabled }">Pre</span>
       </div>
 
       <!-- 10 段频段推子 -->
@@ -432,16 +438,16 @@ onScopeDispose(() => {
         class="flex flex-col items-center justify-between flex-1"
         @wheel.prevent.stop="(e) => handleGainWheel(e, index)"
       >
-        <span class="text-[11px] text-gray-600 dark:text-gray-300 font-bold font-mono h-4 flex items-center leading-none">
+        <span class="eq-value text-[11px] font-bold font-mono h-4 flex items-center leading-none text-gray-600 dark:text-gray-300">
           {{ gain > 0 ? '+' : '' }}{{ gain.toFixed(1) }}
         </span>
         <div class="relative w-full flex-1 my-1 flex justify-center items-center">
           <!-- 滑轨背景线 -->
-          <div class="absolute w-[3px] h-full bg-gray-100 dark:bg-gray-800 rounded-full pointer-events-none" :class="{ 'opacity-40': !eq.enabled }"></div>
+          <div class="eq-track absolute w-[3px] h-full rounded-full pointer-events-none bg-gray-100 dark:bg-gray-800" :class="{ 'opacity-40': !eq.enabled }"></div>
           <!-- 已填充部分高亮（正向） -->
           <div 
             class="absolute w-[3px] rounded-full pointer-events-none"
-            :class="eq.enabled ? 'bg-[#EC4141]/60' : 'bg-gray-300 dark:bg-gray-600 opacity-40'"
+            :class="eq.enabled ? 'bg-brand/60' : 'bg-gray-300 dark:bg-gray-600 opacity-40'"
             :style="{
               bottom: '50%',
               height: gain >= 0 ? `${(gain / 12) * 50}%` : '0%'
@@ -450,7 +456,7 @@ onScopeDispose(() => {
           <!-- 已填充部分高亮（负向） -->
           <div 
             class="absolute w-[3px] rounded-full pointer-events-none"
-            :class="eq.enabled ? 'bg-[#EC4141]/30' : 'bg-gray-300 dark:bg-gray-600 opacity-40'"
+            :class="eq.enabled ? 'bg-brand/30' : 'bg-gray-300 dark:bg-gray-600 opacity-40'"
             :style="{
               top: '50%',
               height: gain < 0 ? `${(Math.abs(gain) / 12) * 50}%` : '0%'
@@ -471,17 +477,17 @@ onScopeDispose(() => {
           />
 
         </div>
-        <span class="text-[11px] text-gray-600 dark:text-gray-300 font-bold h-4 flex items-center leading-none">
+        <span class="eq-value text-[11px] font-bold h-4 flex items-center leading-none text-gray-600 dark:text-gray-300">
           {{ FREQ_LABELS[index] }}
         </span>
       </div>
     </div>
 
     <!-- 底部控制区 -->
-    <div class="flex items-center justify-end mt-3 pt-2 border-t border-gray-100 dark:border-gray-800">
+    <div class="eq-divider flex items-center justify-end mt-3 pt-2 border-t border-gray-100 dark:border-gray-800">
       <button 
         @click="handleReset"
-        class="flex items-center gap-1 px-2.5 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 rounded-lg cursor-pointer transition-colors text-xs"
+        class="eq-reset flex items-center gap-1 px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors text-xs text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-800 dark:hover:text-gray-200"
       >
         <RefreshCw class="w-3 h-3" />
         <span>重置</span>
@@ -508,7 +514,7 @@ onScopeDispose(() => {
       <input
         v-model="newPresetName"
         placeholder="输入预设名称"
-        class="w-full px-3 py-2.5 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-gray-100 border border-gray-200 dark:border-gray-600 rounded-lg mb-4 outline-none focus:border-[#EC4141] focus:ring-2 focus:ring-[#EC4141]/20 transition-all"
+        class="w-full px-3 py-2.5 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-gray-100 border border-gray-200 dark:border-gray-600 rounded-lg mb-4 outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition-all"
         @keyup.enter="handleSavePreset"
       />
       <div class="flex justify-end gap-2">
@@ -520,7 +526,7 @@ onScopeDispose(() => {
         </button>
         <button
           @click="handleSavePreset"
-          class="px-4 py-2 text-sm rounded-lg bg-[#EC4141] text-white hover:bg-[#d63636] transition-colors shadow-sm"
+          class="px-4 py-2 text-sm rounded-lg bg-brand text-white hover:bg-[#d63636] transition-colors shadow-sm"
         >
           保存
         </button>
@@ -536,7 +542,7 @@ onScopeDispose(() => {
       <input
         v-model="editPresetName"
         placeholder="输入预设名称"
-        class="w-full px-3 py-2.5 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-gray-100 border border-gray-200 dark:border-gray-600 rounded-lg mb-4 outline-none focus:border-[#EC4141] focus:ring-2 focus:ring-[#EC4141]/20 transition-all"
+        class="w-full px-3 py-2.5 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-gray-100 border border-gray-200 dark:border-gray-600 rounded-lg mb-4 outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition-all"
         @keyup.enter="handleUpdatePreset"
       />
       <div class="flex justify-end gap-2">
@@ -548,7 +554,7 @@ onScopeDispose(() => {
         </button>
         <button
           @click="handleUpdatePreset"
-          class="px-4 py-2 text-sm rounded-lg bg-[#EC4141] text-white hover:bg-[#d63636] transition-colors shadow-sm"
+          class="px-4 py-2 text-sm rounded-lg bg-brand text-white hover:bg-[#d63636] transition-colors shadow-sm"
         >
           保存
         </button>
@@ -558,6 +564,24 @@ onScopeDispose(() => {
 </template>
 
 <style scoped>
+/* 玻璃弹层内：控件颜色全部由 currentColor 混出，跟随「个性化-外观」的配色自动变化。 */
+.eq-panel.eq-glass .eq-preset {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: color-mix(in srgb, currentColor 78%, transparent);
+}
+.eq-panel.eq-glass .eq-preset:hover {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  color: currentColor;
+}
+.eq-panel.eq-glass .eq-track { background: color-mix(in srgb, currentColor 18%, transparent); }
+.eq-panel.eq-glass .eq-value { color: color-mix(in srgb, currentColor 74%, transparent); }
+.eq-panel.eq-glass .eq-divider { border-color: color-mix(in srgb, currentColor 12%, transparent); }
+.eq-panel.eq-glass .eq-reset { color: color-mix(in srgb, currentColor 66%, transparent); }
+.eq-panel.eq-glass .eq-reset:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: currentColor;
+}
+
 /* 竖向滑动推子基础样式 */
 .eq-slider {
   position: absolute;
@@ -590,7 +614,7 @@ onScopeDispose(() => {
   border-radius: 5px;
   background: #ffffff;
   border: 1.5px solid #d1d5db;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18), 0 0 0 0 rgba(236, 65, 65, 0);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18), 0 0 0 0 color-mix(in srgb, var(--app-accent) 0%, transparent);
   transition: box-shadow 0.15s ease, transform 0.12s ease, background 0.15s ease;
   position: relative;
   z-index: 10;
@@ -599,34 +623,34 @@ onScopeDispose(() => {
 .dark .eq-slider::-webkit-slider-thumb {
   background: #374151;
   border-color: #4b5563;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4), 0 0 0 0 rgba(236, 65, 65, 0);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4), 0 0 0 0 color-mix(in srgb, var(--app-accent) 0%, transparent);
 }
 
 .eq-slider:not(:disabled)::-webkit-slider-thumb:hover {
   background: #ffffff;
-  border-color: #EC4141;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2), 0 0 0 3px rgba(236, 65, 65, 0.15);
+  border-color: var(--app-accent);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2), 0 0 0 3px color-mix(in srgb, var(--app-accent) 15%, transparent);
   transform: scaleX(1.1);
 }
 
 .dark .eq-slider:not(:disabled)::-webkit-slider-thumb:hover {
   background: #4b5563;
-  border-color: #EC4141;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5), 0 0 0 3px rgba(236, 65, 65, 0.2);
+  border-color: var(--app-accent);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5), 0 0 0 3px color-mix(in srgb, var(--app-accent) 20%, transparent);
   transform: scaleX(1.1);
 }
 
 .eq-slider:not(:disabled):active::-webkit-slider-thumb,
 .eq-slider:not(:disabled)::-webkit-slider-thumb:active {
   background: #fef2f2;
-  border-color: #EC4141;
-  box-shadow: 0 2px 8px rgba(236, 65, 65, 0.3), 0 0 0 4px rgba(236, 65, 65, 0.12);
+  border-color: var(--app-accent);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--app-accent) 30%, transparent), 0 0 0 4px color-mix(in srgb, var(--app-accent) 12%, transparent);
   transform: scaleX(1.15);
 }
 
 .dark .eq-slider:not(:disabled):active::-webkit-slider-thumb {
   background: #3f2020;
-  border-color: #EC4141;
+  border-color: var(--app-accent);
 }
 
 .eq-slider:disabled::-webkit-slider-thumb {

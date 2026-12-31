@@ -1,6 +1,6 @@
 use crate::player::equalizer::{EqualizerHandle, EqualizerSettings};
 use crate::player::output::OutputError;
-use crate::player::types::{AudioPathRelocation, SharedProgress, SharedVisualizer};
+use crate::player::types::{AudioCommand, AudioPathRelocation, SharedProgress, SharedVisualizer};
 use rodio::Source;
 use std::fs::File;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -41,10 +41,20 @@ enum ExclusiveCommand {
     RelocatePaths(AudioPathRelocation),
     Pause,
     Resume,
-    Seek { time: Duration, is_playing: bool },
+    Seek {
+        time: Duration,
+        is_playing: bool,
+        request_id: u64,
+        reply: Sender<AudioCommand>,
+    },
     Stop,
-    SetVolumeBalance { enabled: bool, target_gain: f32 },
-    SetEqualizerSettings { settings: EqualizerSettings },
+    SetVolumeBalance {
+        enabled: bool,
+        target_gain: f32,
+    },
+    SetEqualizerSettings {
+        settings: EqualizerSettings,
+    },
 }
 
 impl WasapiExclusivePlayback {
@@ -107,8 +117,20 @@ impl WasapiExclusivePlayback {
         let _ = self.tx.send(ExclusiveCommand::Resume);
     }
 
-    pub(crate) fn seek(&self, time: Duration, is_playing: bool) {
-        let _ = self.tx.send(ExclusiveCommand::Seek { time, is_playing });
+    pub(crate) fn seek(
+        &self,
+        time: Duration,
+        is_playing: bool,
+        request_id: u64,
+        reply: Sender<AudioCommand>,
+    ) {
+        // A disconnected worker is recovered by the player's normal exit handling.
+        let _ = self.tx.send(ExclusiveCommand::Seek {
+            time,
+            is_playing,
+            request_id,
+            reply,
+        });
     }
 
     pub(crate) fn set_volume_balance(&self, enabled: bool, target_gain: f32) {
@@ -409,16 +431,15 @@ fn run_exclusive_playback(
 
     let mut write_buffer =
         Vec::with_capacity(buffer_size.saturating_mul(exclusive_format.bytes_per_frame));
-    let _ = source.read_frames_into(
-        buffer_size,
-        exclusive_format.sample_format,
-        &mut write_buffer,
-    );
-    render_client
-        .write_to_device(buffer_size, &write_buffer, None)
-        .map_err(|error| error.to_string())?;
-
+    let prime_buffer = |source: &mut ExclusiveSource, buffer: &mut Vec<u8>| {
+        source.read_frames_into(buffer_size, exclusive_format.sample_format, buffer);
+        render_client
+            .write_to_device(buffer_size, buffer, None)
+            .map_err(|error| error.to_string())
+    };
+    let mut needs_prime = !request.is_playing;
     if request.is_playing {
+        prime_buffer(&mut source, &mut write_buffer)?;
         audio_client
             .start_stream()
             .map_err(|error| error.to_string())?;
@@ -429,7 +450,18 @@ fn run_exclusive_playback(
     let mut is_playing = request.is_playing;
 
     loop {
-        while let Ok(command) = command_rx.try_recv() {
+        loop {
+            let command = if is_playing {
+                match command_rx.try_recv() {
+                    Ok(command) => command,
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => ExclusiveCommand::Stop,
+                }
+            } else {
+                // While stopped the device needs no writes. Resume, seek, all
+                // settings changes and shutdown still wake this thread directly.
+                command_rx.recv().unwrap_or(ExclusiveCommand::Stop)
+            };
             match command {
                 ExclusiveCommand::RelocatePaths(relocation) => {
                     if let Some(path) = relocation.relocated_path(&request.path) {
@@ -444,6 +476,10 @@ fn run_exclusive_playback(
                 }
                 ExclusiveCommand::Resume => {
                     if !is_playing {
+                        if needs_prime {
+                            prime_buffer(&mut source, &mut write_buffer)?;
+                            needs_prime = false;
+                        }
                         audio_client
                             .start_stream()
                             .map_err(|error| error.to_string())?;
@@ -453,6 +489,8 @@ fn run_exclusive_playback(
                 ExclusiveCommand::Seek {
                     time,
                     is_playing: next_playing,
+                    request_id,
+                    reply,
                 } => {
                     if is_playing {
                         let _ = audio_client.stop_stream();
@@ -471,20 +509,18 @@ fn run_exclusive_playback(
                         request.total_duration,
                     )?
                     .0;
-                    let _ = source.read_frames_into(
-                        buffer_size,
-                        exclusive_format.sample_format,
-                        &mut write_buffer,
-                    );
-                    render_client
-                        .write_to_device(buffer_size, &write_buffer, None)
-                        .map_err(|error| error.to_string())?;
+                    // A paused seek is ready when the decoder is positioned.
+                    // Reading through the muted volume stage here would consume
+                    // the start of the track and queue silence before resume.
+                    needs_prime = !next_playing;
                     if next_playing {
+                        prime_buffer(&mut source, &mut write_buffer)?;
                         audio_client
                             .start_stream()
                             .map_err(|error| error.to_string())?;
                     }
                     is_playing = next_playing;
+                    let _ = reply.send(AudioCommand::ExclusiveSeekReady { request_id });
                 }
                 ExclusiveCommand::Stop => {
                     let _ = audio_client.stop_stream();
@@ -503,11 +539,6 @@ fn run_exclusive_playback(
                     request.equalizer_handle.set_settings(settings);
                 }
             }
-        }
-
-        if !is_playing {
-            thread::sleep(Duration::from_millis(20));
-            continue;
         }
 
         let available_frames = audio_client

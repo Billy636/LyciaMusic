@@ -4,10 +4,14 @@ import { watch } from 'vue';
 import type { Song } from '../types';
 import { playbackApi } from '../services/tauri/playbackApi';
 import { usePlaybackStore } from '../features/playback/store';
+import { clampTrackTime, trackDurationMs } from '../features/playback/trackTime';
 import { useSettingsStore } from '../features/settings/store';
 import { useUiStore } from '../shared/stores/ui';
+import { isRemoteSong } from '../utils/remoteSong';
+import { coverCandidates } from '../features/playback/coverCandidates';
 import { useCoverCache } from './useCoverCache';
 import { useRenderingPower } from './renderingPower';
+import { createPlayerCrossfade, type CrossfadeQueue } from './playerCrossfade';
 
 export interface PlaySongOptions {
   // An explicit null bypasses queue attribution for temporary tracks and auditions.
@@ -19,6 +23,7 @@ export interface PlaySongOptions {
   preserveQueue?: boolean;
   insertAfterCurrent?: boolean;
   startTime?: number;
+  crossfade?: { fromPlaybackId: number; crossfadeMs: number };
 }
 
 interface SeekCompletedPayload {
@@ -37,9 +42,11 @@ export interface PlaybackFinishedPayload {
 
 export interface PlaybackStartedPayload {
   playbackId: number;
+  decodedDurationMs?: number | null;
 }
 
 interface CreatePlayerPlaybackDeps {
+  crossfadeQueue?: CrossfadeQueue;
   getDisplaySongPaths?: () => string[];
   getDisplaySongList?: () => Song[];
   addToHistory: (song: Song, playlistId?: string) => void | Promise<void>;
@@ -56,8 +63,6 @@ let playRequestId = 0;
 let latestSeekRequestId = 0;
 let playbackAnchorTime = 0;
 let playbackStartOffset = 0;
-let sessionStartTime: number | null = null;
-let accumulatedTime = 0;
 let isSeeking = false;
 
 const getSmtcTitle = (song: Song) => song.title?.trim() || song.name.replace(/\.[^/.]+$/, '');
@@ -65,6 +70,7 @@ const NORMAL_PROGRESS_UPDATE_MS = 100;
 const LOW_POWER_PROGRESS_UPDATE_MS = 1000;
 
 export const createPlayerPlayback = ({
+  crossfadeQueue,
   getDisplaySongPaths,
   getDisplaySongList,
   addToHistory,
@@ -123,7 +129,11 @@ export const createPlayerPlayback = ({
   let lastStartedSongPath: string | null | undefined;
   const pendingPlaybackErrors = new Map<number, PlaybackErrorPayload>();
   const pendingPlaybackFinished = new Set<number>();
-  const pendingPlaybackStarted = new Set<number>();
+  const pendingPlaybackStarted = new Map<number, PlaybackStartedPayload>();
+  let decodedDurationMs: number | null = null;
+  const crossfade = crossfadeQueue && createPlayerCrossfade(
+    crossfadeQueue, (song, options) => playSong(song, options), resolveSongForPlayback,
+  );
 
   const buildQueueWithInsertedPath = (songPath: string, previousPath: string | null, queue: string[]) => {
     if (previousPath === songPath) {
@@ -150,65 +160,25 @@ export const createPlayerPlayback = ({
     ];
   };
 
-  const getLikelyFullCoverPaths = (song: Song) => {
-    const retainedPaths: string[] = [song.path];
-    const pushUniquePath = (path: string | undefined) => {
-      if (!path || retainedPaths.includes(path)) {
-        return;
-      }
-
-      retainedPaths.push(path);
-    };
-
-    pushUniquePath(tempQueuePaths.value[0]);
-
-    const queue = playQueuePaths.value;
-    const currentIndex = queue.indexOf(song.path);
-    if (currentIndex >= 0 && queue.length > 1) {
-      pushUniquePath(queue[(currentIndex - 1 + queue.length) % queue.length]);
-      pushUniquePath(queue[(currentIndex + 1) % queue.length]);
-    }
-
-    return retainedPaths.slice(0, 4);
-  };
-
-  const prepareDetailFullCovers = (song: Song) => {
-    if (!showPlayerDetail.value) {
-      return [];
-    }
-
-    const retainedPaths = getLikelyFullCoverPaths(song);
-    retainFullCoverPaths(retainedPaths);
-    return retainedPaths;
-  };
-
-  const getLikelyThumbnailPaths = (song: Song) => {
-    const paths: string[] = [];
-    const pushUniquePath = (path: string | undefined) => {
-      if (!path || paths.includes(path)) {
-        return;
-      }
-      paths.push(path);
-    };
-
-    pushUniquePath(song.path);
-    pushUniquePath(tempQueuePaths.value[0]);
-
-    const queue = playQueuePaths.value;
-    const currentIndex = queue.indexOf(song.path);
-    if (currentIndex >= 0 && queue.length > 1) {
-      pushUniquePath(queue[(currentIndex - 1 + queue.length) % queue.length]);
-      pushUniquePath(queue[(currentIndex + 1) % queue.length]);
-    }
-
+  const prepareCoverPreloads = (song: Song) => {
+    if (isMainWindowLowPower.value) return [];
+    const candidates = coverCandidates(song.path, playQueuePaths.value, tempQueuePaths.value[0]);
+    const thumbnails = new Set(candidates);
     if (playMode.value === 2) {
-      const randomCandidates = (queue.length ? queue : resolveDisplaySongPaths())
-        .filter(path => path !== song.path)
-        .slice(0, 5);
-      randomCandidates.forEach(pushUniquePath);
+      const queue = playQueuePaths.value.length ? playQueuePaths.value : resolveDisplaySongPaths();
+      let remaining = 5;
+      for (const path of queue) {
+        if (path === song.path) continue;
+        thumbnails.add(path);
+        if (!--remaining) break;
+      }
     }
-
-    return paths;
+    // The current thumbnail has its own foreground request.
+    thumbnails.delete(song.path);
+    preloadPriorityCovers([...thumbnails]);
+    if (!showPlayerDetail.value || settingsStore.settings.lyrics.playerCoverVisible === false) return [];
+    retainFullCoverPaths(candidates);
+    return candidates;
   };
 
   let trackIntervalTimer: ReturnType<typeof setTimeout> | null = null;
@@ -220,6 +190,7 @@ export const createPlayerPlayback = ({
   };
 
   const stopPlaybackRuntime = () => {
+    crossfade?.cancel();
     cancelTrackInterval();
     runtimeGeneration += 1;
     if (progressTimerId !== null) {
@@ -241,6 +212,7 @@ export const createPlayerPlayback = ({
 
   const startPlaybackRuntime = () => {
     stopPlaybackRuntime();
+    if (isSeeking || !isPlaying.value) return;
     const generation = runtimeGeneration;
     reanchorPlaybackClock(currentTime.value);
 
@@ -258,8 +230,12 @@ export const createPlayerPlayback = ({
       const delta = (now - playbackAnchorTime) / 1000.0;
       currentTime.value = playbackStartOffset + delta;
 
-      // Only the backend's playback-finished event can end a track. Wall time
-      // keeps moving during an underrun, and imported duration can be too short.
+      // This projection can only start preparation. The backend clock
+      // determines the handoff, or playback-finished advances normally.
+      if (activePlaybackRequest === playRequestId && startedPlaybackId === currentPlaybackId.value
+        && finishedPlaybackId !== currentPlaybackId.value && decodedDurationMs) {
+        crossfade?.update(decodedDurationMs);
+      }
       scheduleUpdate(update);
     };
 
@@ -279,31 +255,31 @@ export const createPlayerPlayback = ({
     }, 1000);
   };
 
+  let sessionStartTime: number | null = null;
+  let accumulatedTime = 0;
+  const pendingPlays = new Set<Promise<void>>();
+
   const flushPlaySession = () => {
     const song = currentSong.value;
-    if (!song) return;
-
-    let currentSession = 0;
-    if (isPlaying.value && sessionStartTime) {
-      currentSession = (Date.now() - sessionStartTime) / 1000;
-    }
-
+    const currentSession = sessionStartTime === null ? 0 : (Date.now() - sessionStartTime) / 1000;
     const totalDuration = accumulatedTime + currentSession;
-    if (totalDuration >= 10) {
-      playbackApi.recordPlay({
+    accumulatedTime = 0;
+    sessionStartTime = null;
+    if (song && totalDuration >= 10) {
+      const write = playbackApi.recordPlay({
         songPath: song.path,
         listenedMs: Math.floor(totalDuration * 1000),
-        durationMs: Math.floor(song.duration * 1000),
+        durationMs: trackDurationMs(song),
         title: getSmtcTitle(song),
         artist: song.artist || '',
         album: song.album || '',
         trackNumber: song.track_number,
       })
-        .catch(error => console.warn('record_play failed:', error));
+        .catch(error => console.warn('record_play failed:', error))
+        .finally(() => pendingPlays.delete(write));
+      pendingPlays.add(write);
     }
-
-    accumulatedTime = 0;
-    sessionStartTime = null;
+    return Promise.all(pendingPlays).then(() => {});
   };
 
   const stopAfterPlaybackError = (message: string) => {
@@ -335,14 +311,16 @@ export const createPlayerPlayback = ({
       if (!isPlaying.value || finishedPlaybackId === payload.playbackId) return;
       if (activePlaybackRequest !== playRequestId) return;
       finishedPlaybackId = payload.playbackId;
-      const seconds = settingsStore.settings.audio.trackIntervalSeconds ?? 0;
+      crossfade?.cancel();
+      const audio = settingsStore.settings.audio;
+      const seconds = audio.crossfadeEnabled ? 0 : audio.trackIntervalSeconds ?? 0;
       if (seconds === 0) {
         handleAutoNext();
         return;
       }
       stopPlaybackRuntime();
       flushPlaySession();
-      reanchorPlaybackClock(currentSong.value.duration || currentTime.value);
+      reanchorPlaybackClock(trackDurationMs(currentSong.value) / 1000 || currentTime.value);
       const path = currentSong.value.path;
       trackIntervalTimer = setTimeout(() => {
         trackIntervalTimer = null;
@@ -362,6 +340,7 @@ export const createPlayerPlayback = ({
       if (activePlaybackRequest !== playRequestId || !isSongLoaded.value
         || failedPlaybackId === payload.playbackId || startedPlaybackId === payload.playbackId) return;
       startedPlaybackId = payload.playbackId;
+      decodedDurationMs = payload.decodedDurationMs ?? null;
       void addToHistory(song, activePlaylistId);
       const songChanged = lastStartedSongPath !== song.path;
       lastStartedSongPath = song.path;
@@ -371,15 +350,16 @@ export const createPlayerPlayback = ({
       }
     } else if (pendingPlayRequest === playRequestId) {
       // The worker may finish opening the track before IPC returns its ID.
-      pendingPlaybackStarted.add(payload.playbackId);
+      pendingPlaybackStarted.set(payload.playbackId, payload);
     }
   };
 
   const playSong = async (song: Song, options: PlaySongOptions = {}) => {
+    crossfade?.cancel();
     playbackIntentId += 1;
     cancelTrackInterval();
     const requestId = ++playRequestId;
-    const resolvedSong = resolveSongForPlayback
+    const resolvedSong = resolveSongForPlayback && !options.crossfade
       ? await resolveSongForPlayback(song).catch(() => song)
       : song;
     if (requestId !== playRequestId) {
@@ -400,13 +380,11 @@ export const createPlayerPlayback = ({
     failedPlaybackId = null;
     finishedPlaybackId = null;
     startedPlaybackId = null;
+    decodedDurationMs = null;
     isSeeking = false;
     latestSeekRequestId += 1;
     flushPlaySession();
-    onBeforePlay?.(song, options);
-
     const preserveQueue = options.preserveQueue ?? false;
-    currentSong.value = song;
 
     if (!preserveQueue) {
       if (options.insertAfterCurrent) {
@@ -429,7 +407,11 @@ export const createPlayerPlayback = ({
       }
     }
 
-    const retainedFullCoverPaths = prepareDetailFullCovers(song);
+    // Reconcile the shuffle cycle against the new queue while the previous
+    // song is still available for history.
+    onBeforePlay?.(song, options);
+    currentSong.value = song;
+    const remote = isRemoteSong(song);
 
     isPlaying.value = true;
     isSongLoaded.value = false;
@@ -446,8 +428,11 @@ export const createPlayerPlayback = ({
       currentCoverPath.value = coverLookupPath;
     }
     currentCoverFull.value = cachedFullCover || immediateCover || '';
-    preloadPriorityCovers(getLikelyThumbnailPaths(song));
-    const currentThumbnailLoad = Promise.all([loadCover(coverLookupPath), loadCoverPath(coverLookupPath)]);
+    const currentThumbnailLoad = Promise.all([
+      remote ? loadCover(coverLookupPath, 'thumbnail', true) : loadCover(coverLookupPath),
+      loadCoverPath(coverLookupPath),
+    ]);
+    const retainedFullCoverPaths = prepareCoverPreloads(song);
     void currentThumbnailLoad
       .then(([cover]) => {
         if (requestId !== playRequestId || currentSong.value?.path !== song.path) {
@@ -468,7 +453,7 @@ export const createPlayerPlayback = ({
       })
       .catch(() => {});
     if (showPlayerDetail.value && !cachedFullCover) {
-      void loadFullCover(song.path)
+      void (remote ? loadCover(song.path, 'full', true) : loadFullCover(song.path))
         .then((fullCoverUrl) => {
           if (requestId !== playRequestId || currentSong.value?.path !== song.path || !fullCoverUrl) {
             return;
@@ -483,8 +468,8 @@ export const createPlayerPlayback = ({
     }
     const isCueTrack = Boolean(song.cue_source_path);
     const cueStartOffset = song.cue_start_offset || 0;
-    const requestedStartTime = Number.isFinite(options.startTime) ? (options.startTime as number) : 0;
-    const resumeTime = Math.max(0, Math.min(requestedStartTime, song.duration || requestedStartTime));
+    const durationMs = trackDurationMs(song);
+    const resumeTime = clampTrackTime(options.startTime, durationMs);
 
     stopPlaybackRuntime();
     reanchorPlaybackClock(resumeTime);
@@ -507,6 +492,7 @@ export const createPlayerPlayback = ({
       pendingPlayRequest = requestId;
       activePlaybackRequest = requestId;
       const pId = await playbackApi.playAudio({
+        ...options.crossfade,
         fadeEnabled: settingsStore.settings.audio.playbackFadeEnabled !== false,
         path: audioFilePath,
         title: getSmtcTitle(song),
@@ -514,7 +500,7 @@ export const createPlayerPlayback = ({
         album: song.album || 'Unknown Album',
         cover: smtcCoverPath,
         duration: Math.floor(song.duration),
-        durationMs: isCueTrack ? Math.round(song.duration * 1000) : undefined,
+        durationMs: isCueTrack && durationMs > 0 ? durationMs : undefined,
         outputMode: settingsStore.settings.audio.outputMode,
         startOffsetMs: startOffsetMs || undefined,
         cueStartOffsetMs: isCueTrack ? cueStartOffset : undefined,
@@ -531,7 +517,7 @@ export const createPlayerPlayback = ({
       pendingPlayRequest = null;
       const pendingError = pendingPlaybackErrors.get(pId);
       const pendingFinished = pendingPlaybackFinished.has(pId);
-      const pendingStarted = pendingPlaybackStarted.has(pId);
+      const pendingStarted = pendingPlaybackStarted.get(pId);
       pendingPlaybackErrors.clear();
       pendingPlaybackFinished.clear();
       pendingPlaybackStarted.clear();
@@ -541,19 +527,19 @@ export const createPlayerPlayback = ({
       }
       isSongLoaded.value = true;
       if (pendingFinished) {
-        if (pendingStarted) handlePlaybackStarted({ playbackId: pId });
+        if (pendingStarted) handlePlaybackStarted(pendingStarted);
         handlePlaybackFinished({ playbackId: pId });
         return;
       }
-      sessionStartTime = Date.now();
+      if (isPlaying.value) sessionStartTime = Date.now();
       loadLyrics();
       startPlaybackRuntime();
 
       if (pendingStarted) {
-        handlePlaybackStarted({ playbackId: pId });
+        handlePlaybackStarted(pendingStarted);
       }
 
-      void loadFullCoverPath(coverLookupPath)
+      void loadFullCoverPath(coverLookupPath, remote)
         .then(async (fullCoverPath) => {
           if (requestId !== playRequestId || currentSong.value?.path !== song.path) {
             return;
@@ -651,7 +637,7 @@ export const createPlayerPlayback = ({
 
     isSeeking = true;
     stopPlaybackRuntime();
-    const trackDuration = currentSong.value.duration;
+    const trackDuration = trackDurationMs(currentSong.value) / 1000;
     const targetTime = Math.max(0, Math.min(newTime, trackDuration));
     const requestId = ++latestSeekRequestId;
     const playbackRequestId = playRequestId;
@@ -665,11 +651,8 @@ export const createPlayerPlayback = ({
         isPlaying: isPlaying.value,
         requestId,
       });
-      if (requestId !== latestSeekRequestId || playbackRequestId !== playRequestId) return;
-      reanchorPlaybackClock(targetTime);
-      if (isPlaying.value) {
-        startPlaybackRuntime();
-      }
+      // The command only queues the seek. The output thread confirms readiness
+      // separately and its event can arrive before this promise resolves.
     } catch (error) {
       if (requestId === latestSeekRequestId && playbackRequestId === playRequestId) {
         isSeeking = false;
@@ -702,7 +685,7 @@ export const createPlayerPlayback = ({
     const target = event.currentTarget as HTMLElement;
     const rect = target.getBoundingClientRect();
     const progress = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    await seekTo(progress * currentSong.value.duration);
+    await seekTo(progress * trackDurationMs(currentSong.value) / 1000);
   };
 
   const stepSeek = async (step: number) => {
@@ -711,21 +694,44 @@ export const createPlayerPlayback = ({
   };
 
   const handleSeekCompleted = (payload: SeekCompletedPayload) => {
-    if (payload.request_id !== latestSeekRequestId) return;
+    if (!isSeeking || payload.request_id !== latestSeekRequestId) return;
 
     isSeeking = false;
     const offsetSec = (currentSong.value?.cue_start_offset || 0) / 1000;
     const trackTime = Math.max(0, payload.time - offsetSec);
-    reanchorPlaybackClock(trackTime);
+    if (isPlaying.value) {
+      currentTime.value = trackTime;
+      startPlaybackRuntime();
+    } else {
+      reanchorPlaybackClock(trackTime);
+    }
   };
 
-  const dispose = () => {
+  const invalidatePlayback = () => {
+    playRequestId += 1;
+    playbackIntentId += 1;
+    latestSeekRequestId += 1;
+    isSeeking = false;
     stopPlaybackRuntime();
     pendingPlayRequest = null;
     activePlaybackRequest = null;
     pendingPlaybackErrors.clear();
     pendingPlaybackFinished.clear();
     pendingPlaybackStarted.clear();
+  };
+
+  const stopPlaybackAndReset = async () => {
+    invalidatePlayback();
+    const recorded = flushPlaySession();
+    lastStartedSongPath = null;
+    finishedPlaybackId = null;
+    playbackStore.resetCurrentTrack();
+    await Promise.all([playbackApi.stopAudio(), recorded]);
+  };
+
+  const dispose = () => {
+    invalidatePlayback();
+    crossfade?.dispose();
     stopPowerModeWatcher();
     stopQueueOriginWatcher();
   };
@@ -738,8 +744,10 @@ export const createPlayerPlayback = ({
 
   return {
     getPlayRequestId: () => playRequestId,
+    hasPlaybackIntent: () => playbackIntentId !== 0,
     cancelTrackInterval,
     flushPlaySession,
+    stopPlaybackAndReset,
     playSong,
     pauseSong,
     togglePlay,

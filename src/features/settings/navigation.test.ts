@@ -59,7 +59,7 @@ describe('settings navigation store', () => {
 
   it.each([
     ['theme', '外观'],
-    ['sidebar', '侧边栏管理'],
+    ['sidebar', '界面与导航'],
     ['desktopLyrics', '桌面歌词'],
   ] as const)('keeps the shared title in sync with the %s subpage and its overview', (page, title) => {
     const store = useSettingsNavigationStore();

@@ -117,7 +117,7 @@ onUnmounted(() => {
   max-width: min(200px, calc(100vw - 32px));
   padding: 8px 10px;
   border: 1px solid var(--banner-border);
-  border-left: 3px solid #ec4141;
+  border-left: 3px solid var(--app-accent);
   border-radius: 10px;
   background: var(--banner-surface);
   color: var(--banner-text);
@@ -152,12 +152,12 @@ onUnmounted(() => {
   transition: background-color 150ms, box-shadow 150ms;
 }
 .update-banner__actions button:disabled { opacity: 0.6; cursor: wait; }
-.update-banner__actions button:focus-visible { box-shadow: 0 0 0 3px rgba(236, 65, 65, 0.3); }
-.update-banner__view { background: #ec4141; color: #fff; }
+.update-banner__actions button:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-accent) 30%, transparent); }
+.update-banner__view { background: var(--app-accent); color: #fff; }
 .update-banner__view:hover:not(:disabled) { background: #d63838; }
 .update-banner__ignore { background: transparent; color: var(--banner-muted); }
 .update-banner__ignore:hover:not(:disabled) { background: var(--banner-hover); color: var(--banner-text); }
-.update-banner__error { margin: 8px 0 0; color: #ec4141; font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.update-banner__error { margin: 8px 0 0; color: var(--app-accent); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
 .update-banner-enter-active { transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms; }
 .update-banner-leave-active { transition: transform 220ms ease-in, opacity 180ms; }
 .update-banner-enter-from,

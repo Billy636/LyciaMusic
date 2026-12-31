@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AudioLines, Ellipsis, Eye, EyeOff, SlidersHorizontal } from 'lucide-vue-next';
+import { AudioLines, Ellipsis, Eye, EyeOff, Image, ImageOff, SlidersHorizontal } from 'lucide-vue-next';
 import type { FooterActionId } from '../../types/footer';
 
 // Share footer artwork and state variants with the settings preview. Utility
@@ -15,7 +15,7 @@ withDefaults(defineProps<{
 </script>
 
 <template>
-  <svg v-if="id === 'favorite'" xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 shrink-0" :class="{ 'text-[#EC4141]': active }" :fill="active ? 'currentColor' : 'none'" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+  <svg v-if="id === 'favorite'" xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 shrink-0" :class="{ 'text-brand': active }" :fill="active ? 'currentColor' : 'none'" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
   </svg>
   <template v-else-if="id === 'mode'">
@@ -28,6 +28,7 @@ withDefaults(defineProps<{
   <svg v-else-if="id === 'play'" xmlns="http://www.w3.org/2000/svg" class="h-7 w-7 shrink-0 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.3 5v14l11-7z" /></svg>
   <svg v-else-if="id === 'next'" xmlns="http://www.w3.org/2000/svg" class="h-7 w-7 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg>
   <svg v-else-if="id === 'queue'" xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" /></svg>
+  <component v-else-if="id === 'playerCover'" :is="active ? Image : ImageOff" class="h-5 w-5 shrink-0" aria-hidden="true" />
   <template v-else-if="id === 'volume'">
     <svg v-if="volume === 0" xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><line x1="23" y1="9" x2="17" y2="15" /><line x1="17" y1="9" x2="23" y2="15" /></svg>
     <svg v-else-if="volume > 0 && volume < 30" xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /></svg>

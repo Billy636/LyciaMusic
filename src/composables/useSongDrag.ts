@@ -7,6 +7,7 @@ import type { Song } from '../types';
 import { useToast } from './toast';
 import { useCollectionsStore } from '../features/collections/store';
 import { useLibraryStore } from '../features/library/store';
+import { isDirectPointer } from '../utils/touchClickSupport';
 
 type FolderDropTarget = { path: string; name: string };
 interface SongDragOptions {
@@ -17,6 +18,7 @@ interface SongDragOptions {
 
 // Home can remain alive while Recent/Favorites mount another song list.
 let activeSongDragOwner: symbol | null = null;
+const MAX_SELECTION_TAP_MS = 600;
 
 export function useSongDrag(
     displaySongList: Ref<Song[]>,
@@ -40,12 +42,13 @@ export function useSongDrag(
     const ROW_HEIGHT = 72;
     const reorderViews = ['folder', 'playlist', 'all', 'artist', 'album', 'genre', 'year'];
     let pending: {
-        pointerId: number; song: Song; index: number;
+        pointerId: number; downTime: number; song: Song; index: number;
         tapSelection: boolean; selection: boolean; selectionAction: 'select' | 'deselect'; selectionIndex: number;
         x: number; y: number; lastX: number; lastY: number; moved: boolean;
         visualPaths?: string[];
         capture?: HTMLElement;
     } | null = null;
+    let tapListeners: AbortController | undefined;
     let lastSelectedIndex = -1;
     let scrollFrame = 0;
     let hoverTimer: ReturnType<typeof setTimeout> | undefined;
@@ -325,6 +328,8 @@ export function useSongDrag(
         const owned = activeSongDragOwner === owner;
         const capture = pending?.capture;
         const pointerId = pending?.pointerId;
+        tapListeners?.abort();
+        tapListeners = undefined;
         pending = null;
         if (capture) {
             capture.removeEventListener('lostpointercapture', cancel);
@@ -425,7 +430,11 @@ export function useSongDrag(
         const wasDragging = !pending.selection && dragSession.active;
         if (wasDragging) updateTarget();
         else if (pending.tapSelection) {
-            if (Math.hypot(event.clientX - pending.x, event.clientY - pending.y) < 6) toggleSelection(pending.song.path, pending.index, false);
+            // A held finger doesn't always produce a contextmenu in WebView2.
+            if (event.timeStamp - pending.downTime < MAX_SELECTION_TAP_MS
+                && Math.hypot(event.clientX - pending.x, event.clientY - pending.y) < 6) {
+                toggleSelection(pending.song.path, pending.index, false);
+            }
         } else if (pending.selection) updateSelection();
         if (wasDragging || pending.selection || pending.moved) {
             event.preventDefault();
@@ -472,13 +481,13 @@ export function useSongDrag(
     };
 
     const handleTableDragStart = ({ event, song, index }: { event: PointerEvent; song: Song; index: number }) => {
-        if (event.isPrimary === false || (event.pointerType === 'mouse' && event.button !== 0)
+        if (event.isPrimary === false || event.button !== 0
             || activeSongDragOwner || dragSession.active) return;
         const target = event.target instanceof Element ? event.target : null;
         // Every row area selects in batch mode, including blank space around the checkbox.
         const handle = !!target?.closest('[data-song-drag-handle]');
         const selection = isBatchMode.value && !handle;
-        const directPointer = event.pointerType === 'touch' || event.pointerType === 'pen';
+        const directPointer = isDirectPointer(event);
         if (directPointer && !selection && !handle) return;
         const tapSelection = directPointer && selection;
         const selectionControl = selection && !!target?.closest('[data-selection-control], input[type="checkbox"], [role="checkbox"]');
@@ -490,11 +499,18 @@ export function useSongDrag(
             mouseX: event.clientX, mouseY: event.clientY,
         });
         pending = {
-            pointerId: event.pointerId, song, index,
+            pointerId: event.pointerId, downTime: event.timeStamp, song, index,
             tapSelection, selection, selectionAction: 'select', selectionIndex: index, moved: false,
             x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY,
         };
-        if (selection && !tapSelection) {
+        if (tapSelection) {
+            // A batch tap is committed on pointerup, independently of click events.
+            tapListeners = new AbortController();
+            const { signal } = tapListeners;
+            window.addEventListener('pointerdown', cancel, { capture: true, signal });
+            window.addEventListener('contextmenu', cancel, { capture: true, signal });
+            songTableRef.value?.containerRef?.addEventListener('scroll', cancel, { passive: true, signal });
+        } else if (selection) {
             event.preventDefault();
             toggleSelection(song.path, index, event.shiftKey);
             pending.selectionAction = selectedPaths.value.has(song.path) ? 'select' : 'deselect';

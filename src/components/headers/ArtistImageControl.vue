@@ -69,7 +69,7 @@ onUnmounted(() => {
   <button ref="trigger" type="button" title="本地歌手头像" aria-label="本地歌手头像"
     aria-haspopup="dialog" :aria-expanded="visible" :aria-controls="`${id}-panel`"
     class="artist-image-trigger bg-white/1 hover:bg-white/10 border border-white/1 text-gray-900 dark:text-gray-100 hover:text-black dark:hover:text-white w-7 h-7 flex items-center justify-center rounded-full transition active:scale-95 shadow-sm hover:border-gray-200 dark:hover:border-white/20"
-    :class="{ 'text-[#EC4141] dark:text-[#EC4141]': !!settingsStore.settings.artistImageFolder }"
+    :class="{ 'text-brand dark:text-brand': !!settingsStore.settings.artistImageFolder }"
     @click.stop="toggle" @keydown.esc.stop.prevent="closeAndFocus">
     <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M20 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2Z" />

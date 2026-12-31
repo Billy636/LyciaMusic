@@ -1,6 +1,6 @@
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { onMounted, onScopeDispose, watch, type Ref } from 'vue';
+import { computed, onMounted, onScopeDispose, watch, type Ref } from 'vue';
 import { storeToRefs } from 'pinia';
 
 import { clearPaletteCache, extractDominantColors } from './colorExtraction';
@@ -8,6 +8,8 @@ import type { LibraryScanProgress, Song } from '../types';
 import {
   playerStorage,
   playerStorageKeys,
+  type PlaybackPosition,
+  type PlayerStateField,
   type AlbumSortMode,
   type AlbumDetailSortMode,
   type ArtistSortMode,
@@ -25,6 +27,7 @@ import { defaultDominantColors, useUiStore } from '../shared/stores/ui';
 import { isRemoteSong } from '../utils/remoteSong';
 import { FIXED_FLOW_PRESET } from '../constants/themeBackground';
 import type { PlaybackErrorPayload, PlaybackFinishedPayload, PlaybackStartedPayload } from './playerPlayback';
+import type { LibraryScanBatchPayload } from './playerLibraryBatch';
 
 interface SeekCompletedPayload {
   request_id: number;
@@ -36,15 +39,6 @@ type RemoteLyricsCacheReadyPayload = string | {
   song?: Song | null;
 };
 
-interface LibraryScanBatchPayload {
-  songs: Song[];
-  deleted_paths: string[];
-  excluded_paths?: string[];
-  folder_path: string;
-  folder_index: number;
-  folder_total: number;
-}
-
 interface LibraryScanProgressPayload extends LibraryScanProgress {}
 
 interface CreatePlayerLifecycleDeps {
@@ -52,6 +46,10 @@ interface CreatePlayerLifecycleDeps {
   togglePlay: () => void | Promise<void>;
   nextSong: () => void;
   prevSong: () => void;
+  peekNextPath?: () => string | undefined;
+  isNavigating?: () => boolean;
+  refreshRemoteSongs?: (changedUris: string[]) => Promise<void>;
+  flushShuffle?: () => void;
   seekTo: (time: number) => Promise<void>;
   handleAutoNext: () => void;
   applyLibraryScanBatch: (payload: LibraryScanBatchPayload) => void;
@@ -60,9 +58,9 @@ interface CreatePlayerLifecycleDeps {
   handlePlaybackError: (payload: PlaybackErrorPayload) => void;
   handlePlaybackFinished: (payload: PlaybackFinishedPayload) => void;
   handlePlaybackStarted?: (payload: PlaybackStartedPayload) => void;
-  schedulePersistedState: () => void;
+  schedulePersistedState: (field: PlayerStateField) => void;
   flushPersistedState: () => void;
-  restorePathBackedState: () => Promise<void>;
+  restorePathBackedState: (position: PlaybackPosition | null) => Promise<void>;
   restoreRecentHistory: () => Promise<void>;
   refreshStateSongReferences: () => void;
   loadLyrics: () => void | Promise<void>;
@@ -72,8 +70,6 @@ interface CreatePlayerLifecycleDeps {
   disposeLibraryBatch: () => void;
   initExternalSongEdits?: () => void;
   disposeExternalSongEdits?: () => void;
-  lastSongPathKey: string;
-  legacyLastSongKey: string;
 }
 
 let lifecycleInitDone = false;
@@ -187,6 +183,10 @@ export const createPlayerLifecycle = ({
   togglePlay,
   nextSong,
   prevSong,
+  peekNextPath,
+  isNavigating,
+  refreshRemoteSongs,
+  flushShuffle,
   seekTo,
   applyLibraryScanBatch,
   flushBufferedLibraryScanBatch,
@@ -206,8 +206,6 @@ export const createPlayerLifecycle = ({
   disposeLibraryBatch,
   initExternalSongEdits,
   disposeExternalSongEdits,
-  lastSongPathKey,
-  legacyLastSongKey,
 }: CreatePlayerLifecycleDeps) => {
   const collectionsStore = useCollectionsStore();
   const libraryStore = useLibraryStore();
@@ -239,9 +237,7 @@ export const createPlayerLifecycle = ({
     volume,
   } = storeToRefs(playbackStore);
   const { dominantColors } = storeToRefs(uiStore);
-  const scheduleStatePersistence = () => {
-    schedulePersistedState();
-  };
+  const scheduleStatePersistence = (field: PlayerStateField) => () => schedulePersistedState(field);
   const syncLoudnessSettings = async () => {
     const volumeBalance = settings.value.audio.volumeBalance;
     const song = currentSong.value;
@@ -289,11 +285,15 @@ export const createPlayerLifecycle = ({
     await bootstrapLibrary();
   });
 
+  let saveBeforeExit = () => {};
   const init = () => {
     if (lifecycleInitDone) {
       return;
     }
     lifecycleInitDone = true;
+    let pendingPosition = playerStorage.readPlaybackPosition();
+    let playbackStateRestored = false;
+    let disposed = false;
     initExternalSongEdits?.();
 
     const listenerRegistrations = [
@@ -380,28 +380,32 @@ export const createPlayerLifecycle = ({
       playerStorage.writeNumber(playerStorageKeys.playMode, value);
     });
 
-    watch(sourceSongPaths, scheduleStatePersistence);
-    watch(playQueuePaths, scheduleStatePersistence);
-    watch(watchedFolders, scheduleStatePersistence);
-    watch(favoritePaths, scheduleStatePersistence, { deep: true });
-    watch(playlists, scheduleStatePersistence, { deep: true });
-    watch(settings, scheduleStatePersistence, { deep: true });
-    watch(
-      () => settings.value.audio.volumeBalance,
-      () => {
-        void syncLoudnessSettings();
-      },
-      { deep: true }
-    );
-    watch(
-      () => settings.value.audio.equalizer,
-      () => {
-        void syncEqualizerSettings();
-      },
-      { deep: true }
-    );
-    watch(folderCustomOrder, scheduleStatePersistence, { deep: true });
-    watch(localCustomOrder, scheduleStatePersistence, { deep: true });
+    // Bootstrap briefly populates the source with the entire library. Do not let
+    // the debounce overwrite the user's previous source/queue before we read it.
+    const pendingPaths = new Set<PlayerStateField>();
+    const persistPaths = (field: 'sourceSongPaths' | 'playQueuePaths') => () => {
+      if (playbackStateRestored) schedulePersistedState(field);
+      else pendingPaths.add(field);
+    };
+    watch(sourceSongPaths, persistPaths('sourceSongPaths'));
+    watch(playQueuePaths, persistPaths('playQueuePaths'));
+    watch(watchedFolders, scheduleStatePersistence('watchedFolders'));
+    watch(favoritePaths, scheduleStatePersistence('favoritePaths'), { deep: true });
+    watch(playlists, scheduleStatePersistence('playlists'), { deep: true });
+    watch(settings, scheduleStatePersistence('settings'), { deep: true });
+    // Compare actual DSP parameters, not the parent settings object's identity.
+    watch([
+      () => settings.value.audio.volumeBalance.enabled,
+      () => settings.value.audio.volumeBalance.gainOffsetDb,
+      () => settings.value.audio.volumeBalance.preventClipping,
+    ], () => { void syncLoudnessSettings(); });
+    watch([
+      () => settings.value.audio.equalizer.enabled,
+      () => settings.value.audio.equalizer.preamp,
+      () => settings.value.audio.equalizer.gains.join(','),
+    ], () => { void syncEqualizerSettings(); });
+    watch(folderCustomOrder, scheduleStatePersistence('folderCustomOrder'), { deep: true });
+    watch(localCustomOrder, scheduleStatePersistence('localCustomOrder'), { deep: true });
 
     watch(artistSortMode, value => {
       playerStorage.setString(playerStorageKeys.artistSortMode, value);
@@ -423,17 +427,6 @@ export const createPlayerLifecycle = ({
     });
     watch(playlistSortMode, value => {
       playerStorage.setString(playerStorageKeys.playlistSortMode, value);
-    });
-
-    watch(currentSongPath, path => {
-      if (path) {
-        playerStorage.setString(lastSongPathKey, path);
-        playerStorage.remove(legacyLastSongKey);
-        return;
-      }
-
-      playerStorage.remove(lastSongPathKey);
-      playerStorage.remove(legacyLastSongKey);
     });
 
     const resolveCoverUrl = (cover: string) => {
@@ -482,22 +475,46 @@ export const createPlayerLifecycle = ({
       void updateDominantColors(nextCover);
     }, { immediate: true });
 
-    let lastPrecachedRemotePath = '';
-    watch([currentSong, currentTime, playQueuePaths], ([song, time, queuePaths]) => {
-      if (!isPlaying.value || !song || song.duration <= 0 || time / song.duration < 0.6) {
-        return;
-      }
-
-      const index = queuePaths.indexOf(song.path);
-      const nextPath = index >= 0 ? queuePaths[index + 1] : null;
-      if (!nextPath || !isRemoteSong({ path: nextPath }) || nextPath === lastPrecachedRemotePath) {
-        return;
-      }
-
-      lastPrecachedRemotePath = nextPath;
-      remoteLibraryApi.precacheRemoteSong(nextPath).catch(error => {
-        console.warn('Failed to precache remote song:', error);
+    // The clock is sampled frequently. Resolve navigation only on threshold
+    // crossings and changes that can actually alter the next song.
+    let precachedPath = '';
+    let precachedSession = -1;
+    const readyToPrecache = computed(() => {
+      const duration = currentSong.value?.duration ?? 0;
+      return isPlaying.value && playbackStore.isSongLoaded && playbackStore.currentPlaybackId > 0
+        && !isNavigating?.() && duration > 0 && currentTime.value >= duration * 0.6;
+    });
+    watch([
+      readyToPrecache,
+      currentSongPath,
+      () => playbackStore.currentPlaybackId,
+      playMode,
+      playQueuePaths,
+      () => playQueuePaths.value.length ? null : sourceSongPaths.value,
+      () => playbackStore.tempQueuePaths[0],
+    ], ([ready, path, session, mode], _, onCleanup) => {
+      if (!ready || !path || mode === 1) return;
+      const nextPath = peekNextPath?.();
+      if (!nextPath || nextPath === path || !isRemoteSong({ path: nextPath })) return;
+      if (precachedSession === session && precachedPath === nextPath) return;
+      let cancelled = false;
+      let retry: ReturnType<typeof setTimeout> | undefined;
+      onCleanup(() => {
+        cancelled = true;
+        clearTimeout(retry);
       });
+      const precache = (canRetry: boolean) => {
+        remoteLibraryApi.precacheRemoteSong(nextPath).then(() => {
+          if (cancelled) return;
+          precachedSession = session;
+          precachedPath = nextPath;
+        }).catch(error => {
+          if (cancelled) return;
+          if (canRetry) retry = setTimeout(() => precache(false), 3000);
+          else console.warn('Failed to precache remote song:', error);
+        });
+      };
+      precache(true);
     });
 
     const remoteAutoSyncKey = 'lycia_remote_auto_sync_at';
@@ -514,7 +531,8 @@ export const createPlayerLifecycle = ({
           const key = `${remoteAutoSyncKey}:${source.id}`;
           const lastSyncAt = Number(localStorage.getItem(key) || '0');
           if (Date.now() - lastSyncAt < remoteAutoSyncIntervalMs) continue;
-          await remoteLibraryApi.syncRemoteSource(source.id);
+          const result = await remoteLibraryApi.syncRemoteSource(source.id);
+          if (result?.changedUris?.length) await refreshRemoteSongs?.(result.changedUris);
           localStorage.setItem(key, String(Date.now()));
         }
       } catch (error) {
@@ -524,15 +542,25 @@ export const createPlayerLifecycle = ({
       }
     };
 
-    let lastPersistedPlaybackTime = Number.NaN;
-    let playbackStateRestored = false;
+    let lastSavedPosition: PlaybackPosition | null = null;
 
-    const persistCurrentPlaybackTime = () => {
-      if (!currentSong.value) return;
-      const nextTime = Math.max(0, currentTime.value);
-      if (Math.abs(nextTime - lastPersistedPlaybackTime) < 0.5) return;
-      lastPersistedPlaybackTime = nextTime;
-      playerStorage.writeNumber(playerStorageKeys.lastTime, nextTime);
+    const persistPlaybackPosition = () => {
+      if (!playbackStateRestored) return;
+      const path = currentSongPath.value;
+      // resetCurrentTrack advances seekRevision even when the song has not loaded
+      // yet. Keep the previous record if the library lookup was simply unavailable.
+      if (!path && !lastSavedPosition && !(pendingPosition && playbackStore.seekRevision > 0)) return;
+      const time = Math.max(0, currentTime.value);
+      if (!Number.isFinite(time)) return;
+      if (lastSavedPosition?.path === path && Math.abs(time - lastSavedPosition.time) < 0.5) return;
+      const position = path ? { path, time } : null;
+      try {
+        playerStorage.writePlaybackPosition(position);
+        lastSavedPosition = position;
+        pendingPosition = null;
+      } catch (error) {
+        console.warn('Failed to save playback position', error);
+      }
     };
 
     watch(
@@ -557,34 +585,35 @@ export const createPlayerLifecycle = ({
 
     watch(isPlaying, playing => {
       if (!playing) {
-        persistCurrentPlaybackTime();
+        persistPlaybackPosition();
       }
     });
 
-    watch(currentSongPath, () => {
-      if (!playbackStateRestored) return;
-      lastPersistedPlaybackTime = Number.NaN;
-      queueMicrotask(persistCurrentPlaybackTime);
-    });
+    watch(currentSongPath, persistPlaybackPosition, { flush: 'post' });
 
-    const playbackTimePersistTimer = setInterval(persistCurrentPlaybackTime, 5000);
+    const playbackTimePersistTimer = setInterval(persistPlaybackPosition, 5000);
 
     const visibilityChangeHandler = () => {
       if (document.visibilityState === 'hidden') {
-        persistCurrentPlaybackTime();
+        persistPlaybackPosition();
       }
     };
 
     const beforeUnloadHandler = () => {
+      if (!playbackStateRestored) return;
+      flushShuffle?.();
+      persistPlaybackPosition();
       flushPersistedState();
-      persistCurrentPlaybackTime();
     };
+    saveBeforeExit = beforeUnloadHandler;
 
     onMounted(async () => {
       const storedVolume = playerStorage.readNumber(playerStorageKeys.volume);
       if (storedVolume !== null) {
         volume.value = storedVolume;
-        await playbackApi.setVolume(volume.value / 100);
+        await playbackApi.setVolume(volume.value / 100).catch(error => {
+          console.warn('Failed to restore playback volume:', error);
+        });
       }
 
       const storedPlayMode = playerStorage.readNumber(playerStorageKeys.playMode);
@@ -624,27 +653,28 @@ export const createPlayerLifecycle = ({
       }
       await syncEqualizerSettings();
 
-      await restorePathBackedState();
-      await restoreRecentHistory();
-      refreshStateSongReferences();
-
-      const storedLastTime = playerStorage.readNumber(playerStorageKeys.lastTime);
-      if (storedLastTime !== null) {
-        currentTime.value = storedLastTime;
-      }
+      if (disposed) return;
+      await restorePathBackedState(pendingPosition);
+      if (disposed) return;
       playbackStateRestored = true;
-
+      for (const field of pendingPaths) schedulePersistedState(field);
+      pendingPaths.clear();
+      persistPlaybackPosition();
       window.addEventListener('beforeunload', beforeUnloadHandler);
       document.addEventListener('visibilitychange', visibilityChangeHandler);
+      await restoreRecentHistory();
+      if (disposed) return;
+      refreshStateSongReferences();
       window.setTimeout(() => void runRemoteAutoSync(), 30_000);
       remoteAutoSyncTimer = setInterval(() => void runRemoteAutoSync(), 60 * 60 * 1000);
     });
 
     onScopeDispose(() => {
+      disposed = true;
       if (remoteAutoSyncTimer) {
         clearInterval(remoteAutoSyncTimer);
       }
-      persistCurrentPlaybackTime();
+      persistPlaybackPosition();
       clearInterval(playbackTimePersistTimer);
       dominantColorTaskId += 1;
       dominantColorSignature = '';
@@ -653,6 +683,7 @@ export const createPlayerLifecycle = ({
       });
       window.removeEventListener('beforeunload', beforeUnloadHandler);
       document.removeEventListener('visibilitychange', visibilityChangeHandler);
+      flushShuffle?.();
       disposePlayerPlayback();
       disposeLibraryRuntime();
       disposePlayerPersistence();
@@ -663,5 +694,6 @@ export const createPlayerLifecycle = ({
 
   return {
     init,
+    saveBeforeExit: () => saveBeforeExit(),
   };
 };

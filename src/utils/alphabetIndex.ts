@@ -1,5 +1,8 @@
 import { pinyin } from 'pinyin-pro';
 
+// Reuse the numeric collation rules across all comparisons in a library sort.
+const titleCollator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+
 export const ALPHABET_INDEX_KEYS = [
   '0',
   'A', 'B', 'C', 'D', 'E', 'F', 'G',
@@ -68,11 +71,10 @@ export const getAlphabetIndexKey = (
   title: string | null | undefined,
 ): AlphabetIndexKey => {
   const clean = normalizeTitleForIndex(title);
-  if (!clean) return '#';
-
-  // 使用 Array.from 保证对 4 字节的 Emoji、生僻汉字等进行 Unicode 安全截取，防止代理对截断
-  const firstChar = Array.from(clean)[0];
-  if (!firstChar) return '#';
+  // Read one Unicode code point without expanding the entire title into an array.
+  const firstCodePoint = clean.codePointAt(0);
+  if (firstCodePoint === undefined) return '#';
+  const firstChar = String.fromCodePoint(firstCodePoint);
 
   if (/^\d$/.test(firstChar)) return '0';
 
@@ -101,6 +103,9 @@ export const getAlphabetIndexKey = (
 
 export const getAlphabetSortKey = (title: string | null | undefined): string => {
   const normalized = normalizeTitleForSort(title);
+  // With nonZh: 'consecutive', printable ASCII is already its own sort key.
+  if (/^[\x20-\x7e]*$/.test(normalized)) return normalized;
+
   try {
     const result = pinyin(normalized, {
       toneType: 'none',
@@ -122,11 +127,7 @@ export const compareByAlphabetIndex = (left: string, right: string) => {
     return orderDiff;
   }
 
-  // 配置 numeric: true 精确兼顾含有数字标题的自然排序排列
-  return getAlphabetSortKey(left).localeCompare(getAlphabetSortKey(right), 'en', {
-    numeric: true,
-    sensitivity: 'base',
-  });
+  return titleCollator.compare(getAlphabetSortKey(left), getAlphabetSortKey(right));
 };
 
 export const sortItemsByAlphabetIndex = <T>(
@@ -154,11 +155,7 @@ export const sortItemsByAlphabetIndex = <T>(
       const orderB = INDEX_ORDER.get(b.indexKey) ?? 999;
       return orderA - orderB;
     }
-    // 配置 numeric: true 精确兼顾含有数字标题的自然排序排列
-    const cmp = a.sortKey.localeCompare(b.sortKey, 'en', {
-      numeric: true,
-      sensitivity: 'base',
-    });
+    const cmp = titleCollator.compare(a.sortKey, b.sortKey);
     if (cmp !== 0) return cmp;
     return a.index - b.index;
   });

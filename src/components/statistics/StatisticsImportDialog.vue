@@ -70,13 +70,13 @@ const close = () => emit('update:visible', false);
             <div class="text-sm font-medium text-gray-900 dark:text-gray-100">导入方式</div>
             <label class="flex cursor-pointer items-start gap-3 rounded-2xl border px-4 py-3 transition-colors"
               :class="mode === 'merge'
-                ? 'border-[#EC4141]/40 bg-[#EC4141]/6'
+                ? 'border-brand/40 bg-brand/6'
                 : 'border-black/8 bg-black/[0.02] dark:border-white/10 dark:bg-white/[0.03]'">
               <input
                 :checked="mode === 'merge'"
                 type="radio"
                 name="statistics-import-mode"
-                class="mt-1 h-4 w-4 accent-[#EC4141]"
+                class="mt-1 h-4 w-4 accent-brand"
                 @change="emit('update:mode', 'merge')"
               />
               <div>
@@ -87,13 +87,13 @@ const close = () => emit('update:visible', false);
 
             <label class="flex cursor-pointer items-start gap-3 rounded-2xl border px-4 py-3 transition-colors"
               :class="mode === 'overwrite'
-                ? 'border-[#EC4141]/40 bg-[#EC4141]/6'
+                ? 'border-brand/40 bg-brand/6'
                 : 'border-black/8 bg-black/[0.02] dark:border-white/10 dark:bg-white/[0.03]'">
               <input
                 :checked="mode === 'overwrite'"
                 type="radio"
                 name="statistics-import-mode"
-                class="mt-1 h-4 w-4 accent-[#EC4141]"
+                class="mt-1 h-4 w-4 accent-brand"
                 @change="emit('update:mode', 'overwrite')"
               />
               <div>
@@ -119,7 +119,7 @@ const close = () => emit('update:visible', false);
           </button>
           <button
             type="button"
-            class="rounded-full bg-[#EC4141] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#d73737] disabled:cursor-not-allowed disabled:opacity-60"
+            class="rounded-full bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#d73737] disabled:cursor-not-allowed disabled:opacity-60"
             :disabled="importing"
             @click="emit('confirm')"
           >

@@ -265,10 +265,12 @@ export const useLibraryStore = defineStore('library', () => {
   };
 
   const pruneSongPool = () => {
-    const referencedPaths = new Set<string>([
-      ...canonicalSongPaths.value,
-      ...sourceSongPaths.value,
-    ]);
+    if (songPool.size === 0) return;
+
+    const referencedPaths = new Set(canonicalSongPaths.value);
+    if (sourceSongPaths.value !== canonicalSongPaths.value) {
+      for (const path of sourceSongPaths.value) referencedPaths.add(path);
+    }
 
     let removed = false;
     for (const path of songPool.keys()) {
@@ -332,6 +334,11 @@ export const useLibraryStore = defineStore('library', () => {
   };
 
   const setSourceSongOrder = (paths: string[]) => {
+    // The canonical order has already been filtered and deduplicated.
+    if (areSamePaths(paths, canonicalSongPaths.value)) {
+      updateSourceSongPaths(canonicalSongPaths.value);
+      return;
+    }
     const seenPaths = new Set<string>();
     updateSourceSongPaths(paths.filter((path) => {
       if (!path || seenPaths.has(path)) {
@@ -378,7 +385,7 @@ export const useLibraryStore = defineStore('library', () => {
   };
 
   const getSongByPath = (path: string | null | undefined, fallback?: Song | null) => {
-    if (!path) {
+    if (!path || songPool.size === 0) {
       return fallback ?? null;
     }
 
@@ -428,6 +435,8 @@ export const useLibraryStore = defineStore('library', () => {
   const libraryFolders = ref<LibraryFolder[]>([]);
   const libraryHierarchy = ref<FolderNode[]>([]);
   const libraryScanProgress = ref<LibraryScanProgress | null>(null);
+  // Native progress can finish before the final path snapshot reaches the UI.
+  const syncingSongPaths = ref(false);
   const libraryScanSession = ref<LibraryScanSession | null>(null);
   const lastLibraryScanError = ref<string | null>(null);
   const watchedFolders = ref<string[]>([]);
@@ -564,6 +573,7 @@ export const useLibraryStore = defineStore('library', () => {
   const patchLibrarySongPaths = (payload: { added_paths: string[]; deleted_paths: string[] }) => {
     const addedPaths = payload.added_paths.filter(Boolean);
     const deletedSet = new Set(payload.deleted_paths.filter(Boolean));
+    if (!addedPaths.length && !deletedSet.size) return;
     const existingSet = new Set(canonicalSongPaths.value);
     let nextCanonicalPaths = canonicalSongPaths.value.filter(path => !deletedSet.has(path));
     let nextSourcePaths = sourceSongPaths.value.filter(path => !deletedSet.has(path));
@@ -645,6 +655,7 @@ export const useLibraryStore = defineStore('library', () => {
     librarySongs: canonicalSongs,
     folderTree: libraryHierarchy,
     libraryScanProgress,
+    syncingSongPaths,
     libraryScanSession,
     lastLibraryScanError,
     watchedFolders,

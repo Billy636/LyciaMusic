@@ -4,19 +4,25 @@ use lofty::file::FileType;
 use lofty::prelude::*;
 use rusqlite::{Connection, TransactionBehavior};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 use symphonia::core::codecs::CODEC_TYPE_NULL;
 use symphonia::core::formats::FormatOptions;
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::{Limit, MetadataOptions};
 use symphonia::core::probe::Hint;
+use tauri::Emitter;
 use walkdir::WalkDir;
 
 const MAX_WARNINGS: usize = 30;
+#[cfg(windows)]
+mod recycle;
 
 #[derive(Serialize)]
 pub struct DuplicateSong {
@@ -34,6 +40,8 @@ pub struct DuplicateSong {
     bit_depth: u8,
     file_size: u64,
     modified_at_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    content_id: Option<String>,
 }
 
 #[derive(Default, Serialize)]
@@ -206,6 +214,7 @@ fn read_song(path: &Path, extension: String) -> Result<DuplicateSong, String> {
         bit_depth: properties.bit_depth().unwrap_or(0),
         file_size: metadata.len(),
         modified_at_ms: file_modified_at_ms(&metadata),
+        content_id: None,
     };
     if song.codec.is_none() || song.duration == 0.0 || song.sample_rate == 0 {
         fill_audio_properties(path, &mut song);
@@ -213,7 +222,95 @@ fn read_song(path: &Path, extension: String) -> Result<DuplicateSong, String> {
     Ok(song)
 }
 
-fn scan_roots(root_paths: Vec<String>, recursive: bool) -> Result<DuplicateScanResult, String> {
+static SCANS: LazyLock<Mutex<HashMap<String, Arc<AtomicBool>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+struct ScanJob {
+    id: String,
+    cancelled: Arc<AtomicBool>,
+    app: tauri::AppHandle,
+    last_update: Option<Instant>,
+}
+
+impl ScanJob {
+    fn check(&self) -> Result<(), String> {
+        if self.cancelled.load(Ordering::Relaxed) {
+            return Err("已取消扫描".into());
+        }
+        Ok(())
+    }
+
+    fn report(&mut self, phase: &str, current: usize, total: usize) {
+        if current != total
+            && self
+                .last_update
+                .is_some_and(|time| time.elapsed() < Duration::from_millis(150))
+        {
+            return;
+        }
+        self.last_update = Some(Instant::now());
+        let _ = self.app.emit(
+            "duplicate-scan-progress",
+            serde_json::json!({
+                "scanId": self.id, "phase": phase, "current": current, "total": total
+            }),
+        );
+    }
+}
+
+impl Drop for ScanJob {
+    fn drop(&mut self) {
+        if let Ok(mut scans) = SCANS.lock() {
+            scans.remove(&self.id);
+        }
+    }
+}
+
+#[tauri::command]
+pub fn cancel_duplicate_scan(scan_id: String) {
+    if let Ok(scans) = SCANS.lock() {
+        if let Some(cancelled) = scans.get(&scan_id) {
+            cancelled.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+// Read the entire file (including tags) only when a second file has the same
+// size. A changed or unreadable candidate never receives an exact-match ID.
+fn content_digest(
+    job: &ScanJob,
+    song: &DuplicateSong,
+    buffer: &mut [u8],
+) -> Result<[u8; 32], String> {
+    let mut file = fs::File::open(&song.path).map_err(|e| e.to_string())?;
+    let mut hash = Sha256::new();
+    let mut size = 0;
+    loop {
+        job.check()?;
+        let n = file.read(buffer).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        size += n as u64;
+        hash.update(&buffer[..n]);
+    }
+    let meta = fs::metadata(&song.path).map_err(|e| e.to_string())?;
+    if size != song.file_size
+        || meta.len() != size
+        || song.modified_at_ms.is_none()
+        || file_modified_at_ms(&meta) != song.modified_at_ms
+    {
+        return Err("核对期间文件发生变化或无法确认修改时间".into());
+    }
+    Ok(hash.finalize().into())
+}
+
+fn scan_roots(
+    root_paths: Vec<String>,
+    recursive: bool,
+    verify_content: bool,
+    mut job: ScanJob,
+) -> Result<DuplicateScanResult, String> {
     let roots = validated_roots(root_paths, recursive)?;
     let mut result = DuplicateScanResult::default();
     let mut seen_files = HashSet::new();
@@ -230,6 +327,7 @@ fn scan_roots(root_paths: Vec<String>, recursive: bool) -> Result<DuplicateScanR
             .follow_links(false)
             .max_depth(if recursive { usize::MAX } else { 1 });
         for entry in walker {
+            job.check()?;
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) => {
@@ -273,6 +371,7 @@ fn scan_roots(root_paths: Vec<String>, recursive: bool) -> Result<DuplicateScanR
                 continue;
             }
             result.scanned_count += 1;
+            job.report("read", result.scanned_count, 0);
             match read_song(&path, extension) {
                 Ok(song) => result.songs.push(song),
                 Err(error) => {
@@ -282,6 +381,46 @@ fn scan_roots(root_paths: Vec<String>, recursive: bool) -> Result<DuplicateScanR
             }
         }
     }
+    if verify_content {
+        let mut sizes = HashMap::new();
+        for song in &result.songs {
+            *sizes.entry(song.file_size).or_insert(0usize) += 1;
+        }
+        let candidates: Vec<_> = result
+            .songs
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.file_size > 0 && sizes[&s.file_size] > 1)
+            .map(|(index, _)| index)
+            .collect();
+        let mut hashes = HashMap::<_, Vec<usize>>::new();
+        let mut buffer = vec![0; 256 * 1024];
+        job.last_update = None;
+        for (count, &index) in candidates.iter().enumerate() {
+            job.check()?;
+            job.report("verify", count, candidates.len());
+            let song = &result.songs[index];
+            match content_digest(&job, song, &mut buffer) {
+                Ok(hash) => hashes.entry(hash).or_default().push(index),
+                Err(error) => {
+                    job.check()?;
+                    let warning = format!("未能核对文件内容（{}）：{error}", song.path);
+                    add_warning(&mut result, warning);
+                }
+            }
+        }
+        for (hash, group) in hashes {
+            if group.len() < 2 {
+                continue;
+            }
+            let id = hex::encode(hash);
+            for index in group {
+                result.songs[index].content_id = Some(id.clone());
+            }
+        }
+        job.report("verify", candidates.len(), candidates.len());
+    }
+    job.check()?;
     if warning_count > MAX_WARNINGS {
         result.warnings.push(format!(
             "另有 {} 条读取警告未展开显示",
@@ -296,12 +435,32 @@ fn scan_roots(root_paths: Vec<String>, recursive: bool) -> Result<DuplicateScanR
 /// file operations. File I/O stays off the UI/async executor thread.
 #[tauri::command]
 pub async fn scan_duplicate_songs(
+    app: tauri::AppHandle,
     root_paths: Vec<String>,
     recursive: bool,
+    verify_content: Option<bool>,
+    scan_id: Option<String>,
 ) -> Result<DuplicateScanResult, String> {
-    tauri::async_runtime::spawn_blocking(move || scan_roots(root_paths, recursive))
-        .await
-        .map_err(|error| format!("重复歌曲扫描任务失败：{error}"))?
+    let id = scan_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let cancelled = Arc::new(AtomicBool::new(false));
+    {
+        let mut scans = SCANS.lock().map_err(|_| "无法启动查重任务")?;
+        if scans.contains_key(&id) {
+            return Err("相同的扫描任务正在进行".into());
+        }
+        scans.insert(id.clone(), cancelled.clone());
+    }
+    let job = ScanJob {
+        id,
+        cancelled,
+        app,
+        last_update: None,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        scan_roots(root_paths, recursive, verify_content.unwrap_or(false), job)
+    })
+    .await
+    .map_err(|error| format!("重复歌曲扫描任务失败：{error}"))?
 }
 
 #[derive(Deserialize)]
@@ -539,7 +698,7 @@ fn decode_cue_reference_text(bytes: &[u8]) -> Result<String, String> {
     Err("无法可靠解析 CUE 文件编码".into())
 }
 
-fn reject_adjacent_cue_reference(audio_path: &Path) -> Result<(), String> {
+pub(crate) fn reject_adjacent_cue_reference(audio_path: &Path) -> Result<(), String> {
     const MAX_CUE_BYTES: u64 = 1024 * 1024;
     let parent = audio_path.parent().ok_or("音频文件缺少父文件夹")?;
     let entries = fs::read_dir(parent)
@@ -676,20 +835,23 @@ fn hold_retained_audio(
 enum PhysicalDeleteOutcome {
     Deleted,
     Missing,
+    #[cfg(windows)]
+    Unconfirmed(String),
 }
 
-fn delete_planned_file(
-    conn: &Connection,
+// Tag reads and directory-wide CUE checks can be slow. Do them before
+// acquiring the shared library connection and keep the retained files open.
+fn protect_retained_files(
     file: &PlannedDeleteFile,
     retained_groups: &[Vec<DuplicateDeleteFile>],
     delete_keys: &HashSet<PathBuf>,
-) -> Result<PhysicalDeleteOutcome, String> {
+) -> Result<Vec<fs::File>, String> {
     let expected_modified_at_ms = file
         .request
         .expected_modified_at_ms
         .ok_or("扫描结果缺少文件修改时间，文件未删除；请重新扫描后再操作")?;
     let Some(current) = inspect_regular_audio(&file.path)? else {
-        return Ok(PhysicalDeleteOutcome::Missing);
+        return Ok(Vec::new());
     };
     if current.modified_at_ms.is_none() {
         return Err("无法取得文件修改时间，文件未删除；请重新扫描后再操作".into());
@@ -700,18 +862,27 @@ fn delete_planned_file(
     {
         return Err("文件大小、修改时间或实际路径已变化，请重新扫描后再删除".into());
     }
-    let normalized = normalize_path(&current.path.to_string_lossy());
-    let cue_reference: bool = conn
-        .query_row(CUE_REFERENCE_SQL, [&normalized], |row| row.get(0))
-        .map_err(|error| format!("无法确认音乐库中的 CUE 引用，文件未删除：{error}"))?;
-    if cue_reference {
-        return Err("音频被音乐库中的 CUE 分轨引用，请按整张专辑管理，不可单独删除".into());
-    }
     let mut retained_handles = Vec::new();
     for index in &file.group_indexes {
         retained_handles.push(hold_retained_audio(&retained_groups[*index], delete_keys)?);
     }
     reject_adjacent_cue_reference(&current.path)?;
+    Ok(retained_handles)
+}
+
+fn delete_planned_file(
+    conn: &Connection,
+    file: &PlannedDeleteFile,
+    normalized: &str,
+    retained_handles: &[fs::File],
+    permanent: bool,
+) -> Result<PhysicalDeleteOutcome, String> {
+    let cue_reference: bool = conn
+        .query_row(CUE_REFERENCE_SQL, [normalized], |row| row.get(0))
+        .map_err(|error| format!("无法确认音乐库中的 CUE 引用，文件未删除：{error}"))?;
+    if cue_reference {
+        return Err("音频被音乐库中的 CUE 分轨引用，请按整张专辑管理，不可单独删除".into());
+    }
     // Recheck immediately before unlink, after potentially slow tag/CUE reads.
     let Some(latest) = inspect_regular_audio(&file.path)? else {
         return Ok(PhysicalDeleteOutcome::Missing);
@@ -719,28 +890,45 @@ fn delete_planned_file(
     if latest.modified_at_ms.is_none() {
         return Err("删除前无法取得文件修改时间，文件未删除；请重新扫描后再操作".into());
     }
-    if latest.size != file.request.expected_size
-        || latest.modified_at_ms != Some(expected_modified_at_ms)
+    if retained_handles.is_empty()
+        || latest.size != file.request.expected_size
+        || latest.modified_at_ms != file.request.expected_modified_at_ms
         || delete_path_key(&latest.path) != file.key
     {
         return Err("删除前检测到文件大小、修改时间或路径变化，请重新扫描后再删除".into());
     }
-    let outcome = match fs::remove_file(&latest.path) {
+    if !permanent {
+        #[cfg(windows)]
+        {
+            if let Err(error) = recycle::send_to_bin(&latest.path) {
+                return match latest.path.try_exists() {
+                    Ok(false) => Ok(PhysicalDeleteOutcome::Unconfirmed(error)),
+                    _ => Err(error),
+                };
+            }
+            return Ok(PhysicalDeleteOutcome::Deleted);
+        }
+        #[cfg(not(windows))]
+        return Err("当前系统不支持回收站，请改用移动到文件夹".into());
+    }
+    match fs::remove_file(&latest.path) {
         Ok(()) => Ok(PhysicalDeleteOutcome::Deleted),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             Ok(PhysicalDeleteOutcome::Missing)
         }
         Err(error) => Err(describe_scan_io_error(&latest.path, "删除音频文件", &error)),
-    };
-    drop(retained_handles);
-    outcome
+    }
 }
 
 fn apply_duplicate_delete_plan(
-    conn: &mut Connection,
+    connection: &Mutex<Connection>,
     plan: DuplicateDeletePlan,
+    permanent: bool,
 ) -> Result<DuplicateDeleteResult, String> {
     // SQL/schema failures must be discovered before touching any physical files.
+    let conn = connection
+        .lock()
+        .map_err(|_| "无法取得音乐库连接，所有文件均未删除")?;
     for sql in [
         CUE_REFERENCE_SQL,
         DELETE_SONG_SQL,
@@ -749,11 +937,12 @@ fn apply_duplicate_delete_plan(
         conn.prepare(sql)
             .map_err(|error| format!("数据库预检失败，所有文件均未删除：{error}"))?;
     }
+    drop(conn);
     let mut result = DuplicateDeleteResult::default();
-    let mut database_healthy = true;
+    let mut stopped = false;
     for file in &plan.files {
         let preflight_error = file.preflight_error.clone().or_else(|| {
-            (!database_healthy).then(|| "数据库同步失败，已停止后续删除；请刷新音乐库后重试".into())
+            stopped.then(|| "上一个文件的处理结果无法确认，已停止后续操作，请重新扫描".into())
         });
         if let Some(reason) = preflight_error {
             result.failures.push(DuplicateDeleteFailure {
@@ -762,10 +951,30 @@ fn apply_duplicate_delete_plan(
             });
             continue;
         }
+        let retained = match protect_retained_files(file, &plan.retained_groups, &plan.delete_keys)
+        {
+            Ok(handles) => handles,
+            Err(reason) => {
+                result.failures.push(DuplicateDeleteFailure {
+                    path: file.request.path.clone(),
+                    reason,
+                });
+                continue;
+            }
+        };
+        let normalized = normalize_path(&file.path.to_string_lossy());
+        let Ok(mut conn) = connection.lock() else {
+            stopped = true;
+            result.failures.push(DuplicateDeleteFailure {
+                path: file.request.path.clone(),
+                reason: "音乐库连接不可用，文件未删除".into(),
+            });
+            continue;
+        };
         let tx = match conn.transaction_with_behavior(TransactionBehavior::Immediate) {
             Ok(tx) => tx,
             Err(error) => {
-                database_healthy = false;
+                stopped = true;
                 result.failures.push(DuplicateDeleteFailure {
                     path: file.request.path.clone(),
                     reason: format!("数据库写入预检失败，文件未删除：{error}"),
@@ -773,12 +982,21 @@ fn apply_duplicate_delete_plan(
                 continue;
             }
         };
-        match delete_planned_file(&tx, file, &plan.retained_groups, &plan.delete_keys) {
+        match delete_planned_file(&tx, file, &normalized, &retained, permanent) {
             Ok(PhysicalDeleteOutcome::Deleted) => {
                 result.deleted_paths.push(file.request.path.clone())
             }
             Ok(PhysicalDeleteOutcome::Missing) => {
                 result.missing_paths.push(file.request.path.clone())
+            }
+            #[cfg(windows)]
+            Ok(PhysicalDeleteOutcome::Unconfirmed(reason)) => {
+                stopped = true;
+                result.missing_paths.push(file.request.path.clone());
+                result.warnings.push(format!(
+                    "文件已不在原位置，无法确认是否移入回收站，已停止后续操作（{}）：{reason}",
+                    file.request.path
+                ));
             }
             Err(reason) => {
                 result.failures.push(DuplicateDeleteFailure {
@@ -788,12 +1006,11 @@ fn apply_duplicate_delete_plan(
                 continue;
             }
         }
-        let normalized = normalize_path(&file.path.to_string_lossy());
         let synchronization = tx
             .execute(DELETE_SONG_SQL, [&normalized])
             .and_then(|_| tx.commit());
         if let Err(error) = synchronization {
-            database_healthy = false;
+            stopped = true;
             // Never pretend that a permanently removed file survived a database error.
             result.warnings.push(format!(
                 "文件已不在原位置，但音乐库记录清理失败（{}）：{error}；已停止后续删除，请刷新音乐库",
@@ -802,7 +1019,14 @@ fn apply_duplicate_delete_plan(
         }
     }
     if !result.deleted_paths.is_empty() || !result.missing_paths.is_empty() {
-        if let Err(error) = conn.execute(DELETE_UNUSED_ARTISTS_SQL, []) {
+        if let Err(error) = connection
+            .lock()
+            .map_err(|e| e.to_string())
+            .and_then(|conn| {
+                conn.execute(DELETE_UNUSED_ARTISTS_SQL, [])
+                    .map_err(|e| e.to_string())
+            })
+        {
             result.warnings.push(format!(
                 "文件处理已完成，但歌手目录清理失败：{error}；请刷新音乐库"
             ));
@@ -811,20 +1035,19 @@ fn apply_duplicate_delete_plan(
     Ok(result)
 }
 
-/// Irreversible deletion is isolated from the scan and from the legacy single-file
-/// command. Every reported success is a physical outcome, independent of DB cleanup.
+/// Both modes use the same retained-file, snapshot and CUE checks.
+/// Only an explicit permanent request may unlink a file.
 #[tauri::command]
 pub async fn delete_duplicate_songs(
     groups: Vec<DuplicateDeleteGroup>,
+    permanent: Option<bool>,
     db_state: tauri::State<'_, crate::database::DbState>,
 ) -> Result<DuplicateDeleteResult, String> {
     let connection = db_state.conn.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let plan = prepare_duplicate_delete_plan(groups)?;
-        let mut conn = connection
-            .lock()
-            .map_err(|error| format!("无法取得音乐库连接，所有文件均未删除：{error}"))?;
-        apply_duplicate_delete_plan(&mut conn, plan)
+        let _writes = crate::music::files::lock_local_metadata()?;
+        apply_duplicate_delete_plan(&connection, plan, permanent.unwrap_or(false))
     })
     .await
     .map_err(|error| format!("删除任务返回异常，请重新扫描确认文件状态：{error}"))?

@@ -23,7 +23,7 @@ const viewArtist = (name: string) => {
         <span v-if="index > 0" class="mx-0.5 shrink-0 opacity-60" aria-hidden="true">/</span>
         <button
           type="button"
-          class="pointer-events-auto min-w-0 cursor-pointer truncate text-left hover:text-[#EC4141] hover:underline focus-visible:text-[#EC4141] focus-visible:underline"
+          class="pointer-events-auto min-w-0 cursor-pointer truncate text-left hover:text-brand hover:underline focus-visible:text-brand focus-visible:underline"
           :title="name"
           :aria-label="`查看歌手：${name}`"
           @pointerdown.stop

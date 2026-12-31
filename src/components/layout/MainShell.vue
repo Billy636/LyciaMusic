@@ -176,7 +176,7 @@ useDesktopLyricsWindowBridge();
       >
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
-            <div class="text-[13px] font-semibold uppercase tracking-[0.18em] text-[#ec4141]/80">
+            <div class="text-[13px] font-semibold uppercase tracking-[0.18em] text-brand/80">
               {{ libraryScanPhaseLabel }}
             </div>
             <div class="mt-1 text-sm font-medium text-gray-900 dark:text-white">
@@ -200,7 +200,7 @@ useDesktopLyricsWindowBridge();
 
         <div class="mt-3 h-2 overflow-hidden rounded-full bg-black/8 dark:bg-white/10">
           <div
-            class="h-full rounded-full bg-gradient-to-r from-[#ec4141] via-[#ff8364] to-[#f7b267] transition-[width] duration-300 ease-out"
+            class="h-full rounded-full bg-gradient-to-r from-brand via-[#ff8364] to-[#f7b267] transition-[width] duration-300 ease-out"
             :class="{ 'scan-progress-bar-indeterminate': libraryScanProgress.total <= 0 && !libraryScanProgress.done }"
             :style="{ width: `${libraryScanPercent}%` }"
           ></div>
@@ -372,13 +372,13 @@ useDesktopLyricsWindowBridge();
 
 .startup-composition-mask {
   background:
-    radial-gradient(circle at 18% 14%, rgba(236, 65, 65, 0.10), transparent 30%),
+    radial-gradient(circle at 18% 14%, color-mix(in srgb, var(--app-accent) 10%, transparent), transparent 30%),
     linear-gradient(135deg, #f7f7f8 0%, #eeeeef 100%);
 }
 
 .dark .startup-composition-mask {
   background:
-    radial-gradient(circle at 18% 14%, rgba(236, 65, 65, 0.10), transparent 30%),
+    radial-gradient(circle at 18% 14%, color-mix(in srgb, var(--app-accent) 10%, transparent), transparent 30%),
     linear-gradient(135deg, #121212 0%, #171717 54%, #101010 100%);
 }
 
@@ -421,8 +421,8 @@ useDesktopLyricsWindowBridge();
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  background: rgba(236, 65, 65, 0.78);
-  box-shadow: 0 12px 32px rgba(236, 65, 65, 0.22);
+  background: color-mix(in srgb, var(--app-accent) 78%, transparent);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--app-accent) 22%, transparent);
 }
 
 .startup-composition-mask__brand-line,

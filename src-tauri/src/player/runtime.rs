@@ -1,7 +1,8 @@
 use crate::player::device::{default_output_device_name, emit_output_status};
-use crate::player::loudness::{VolumeNormalizer, VolumeNormalizerHandle};
-use crate::player::output::shared::progress_seconds_from_samples;
-use crate::player::output::shared::{restore_current_playback, SharedOutputBackend};
+#[cfg(test)]
+use crate::player::loudness::VolumeNormalizer;
+use crate::player::loudness::VolumeNormalizerHandle;
+use crate::player::output::shared::{progress_seconds_from_samples, SharedOutputBackend};
 #[cfg(target_os = "windows")]
 use crate::player::output::wasapi_exclusive::{ExclusivePlayRequest, WasapiExclusivePlayback};
 use crate::player::output::OutputBackend;
@@ -94,6 +95,24 @@ struct PlaybackErrorPayload {
 #[serde(rename_all = "camelCase")]
 struct PlaybackStartedPayload {
     playback_id: u64,
+    decoded_duration_ms: Option<u64>,
+}
+
+fn shared_started(
+    output: &Option<SharedOutputBackend>,
+    playback_id: u64,
+) -> PlaybackStartedPayload {
+    let duration = output.as_ref().and_then(|device| {
+        device
+            .crossfade
+            .borrow()
+            .as_ref()
+            .and_then(|handle| handle.duration)
+    });
+    PlaybackStartedPayload {
+        playback_id,
+        decoded_duration_ms: duration.map(|d| d.as_millis() as u64),
+    }
 }
 
 fn playback_failure(
@@ -160,6 +179,24 @@ fn progress_duration(progress: &Arc<SharedProgress>) -> Duration {
         rate,
         channels,
     ))
+}
+
+// The exclusive worker may fail before opening the source, or after filling its
+// device buffer. Neither the previous position nor the prefetched one is the target.
+fn restore_position(
+    progress: &Arc<SharedProgress>,
+    pending_seek: &Option<SeekCompletedPayload>,
+) -> Duration {
+    pending_seek.as_ref().map_or_else(
+        || progress_duration(progress),
+        |seek| Duration::from_secs_f64(seek.time),
+    )
+}
+
+fn complete_pending_seek(app: &AppHandle, pending_seek: &mut Option<SeekCompletedPayload>) {
+    if let Some(payload) = pending_seek.take() {
+        let _ = app.emit("seek_completed", payload);
+    }
 }
 
 fn reset_playback_progress(progress: &Arc<SharedProgress>) {
@@ -233,7 +270,7 @@ fn restore_preferred_output(
     active_output_mode: &mut AudioOutputMode,
     fallback_reason: &mut Option<String>,
     requested_output_mode: AudioOutputMode,
-    current_path: &str,
+    current_source: Option<&AudioSource>,
     current_volume: f32,
     is_playing_flag: bool,
     progress: &Arc<SharedProgress>,
@@ -243,21 +280,22 @@ fn restore_preferred_output(
     user_volume: Arc<std::sync::atomic::AtomicU32>,
     cue_start_offset: Duration,
     total_duration: Option<Duration>,
+    pending_seek: &mut Option<SeekCompletedPayload>,
+    app: &AppHandle,
 ) -> Result<(), String> {
     *current_normalizer_handle = None;
-    *output = SharedOutputBackend::open(host, selected_device_name.as_deref()).ok();
-    *active_device_name = output
-        .as_ref()
-        .map(|output| output.active_device_name().to_string());
+    *output = None;
 
     #[cfg(target_os = "windows")]
-    if requested_output_mode == AudioOutputMode::WasapiExclusive && !current_path.is_empty() {
+    if let (AudioOutputMode::WasapiExclusive, Some(AudioSource::LocalFile(path))) =
+        (requested_output_mode, current_source)
+    {
         match start_exclusive_playback(
-            current_path.to_string(),
+            path.clone(),
             selected_device_name.clone(),
             current_volume,
             is_playing_flag,
-            progress_duration(progress),
+            restore_position(progress, pending_seek),
             progress,
             volume_balance_gain,
             equalizer_handle.clone(),
@@ -270,6 +308,7 @@ fn restore_preferred_output(
                 *active_output_mode = AudioOutputMode::WasapiExclusive;
                 *fallback_reason = None;
                 *exclusive_playback = Some(playback);
+                complete_pending_seek(app, pending_seek);
                 return Ok(());
             }
             Err(error) => {
@@ -292,10 +331,13 @@ fn restore_preferred_output(
         };
     }
 
-    restore_current_playback(
+    restore_shared_output(
+        selected_device_name,
         output,
+        host,
         current_sink,
-        current_path,
+        active_device_name,
+        current_source,
         is_playing_flag,
         progress,
         volume_balance_gain,
@@ -304,6 +346,8 @@ fn restore_preferred_output(
         user_volume,
         cue_start_offset,
         total_duration,
+        pending_seek,
+        app,
     )
 }
 
@@ -313,7 +357,7 @@ fn restore_shared_output(
     host: &cpal::Host,
     current_sink: &mut Option<Sink>,
     active_device_name: &mut Option<String>,
-    current_path: &str,
+    current_source: Option<&AudioSource>,
     is_playing_flag: bool,
     progress: &Arc<SharedProgress>,
     volume_balance_gain: f32,
@@ -322,24 +366,37 @@ fn restore_shared_output(
     user_volume: Arc<std::sync::atomic::AtomicU32>,
     cue_start_offset: Duration,
     total_duration: Option<Duration>,
+    pending_seek: &mut Option<SeekCompletedPayload>,
+    app: &AppHandle,
 ) -> Result<(), String> {
     *output = SharedOutputBackend::open(host, selected_device_name.as_deref()).ok();
     *active_device_name = output
         .as_ref()
         .map(|output| output.active_device_name().to_string());
-    restore_current_playback(
+    *current_normalizer_handle = None;
+    let Some(source) = current_source.filter(|_| output.is_some()) else {
+        return Ok(());
+    };
+    let result = append_audio_source(
+        source,
         output,
         current_sink,
-        current_path,
-        is_playing_flag,
         progress,
+        Some(restore_position(progress, pending_seek)),
         volume_balance_gain,
         current_normalizer_handle,
         equalizer_handle,
         user_volume,
         cue_start_offset,
         total_duration,
-    )
+        is_playing_flag,
+    );
+    if result.is_ok() {
+        complete_pending_seek(app, pending_seek);
+    } else {
+        *pending_seek = None;
+    }
+    result
 }
 
 fn initialize_media_controls(app: &AppHandle) -> Arc<Mutex<Option<MediaControls>>> {
@@ -397,6 +454,9 @@ fn initialize_media_controls(app: &AppHandle) -> Arc<Mutex<Option<MediaControls>
 }
 
 const REMOTE_STREAM_CHUNK_BYTES: u64 = 1024 * 1024;
+
+trait AudioReader: Read + Seek + Send + Sync {}
+impl<T: Read + Seek + Send + Sync> AudioReader for T {}
 
 struct RemoteRangeReader {
     client: reqwest::blocking::Client,
@@ -578,7 +638,7 @@ where
         total_duration,
     )?;
     let sink = output.create_sink().map_err(|error| error.to_string())?;
-    let rate = prefetch_source.sample_rate();
+    let rate = output.sample_rate();
     let playback_channels = prefetch_source.channels();
     let offset = start_offset.unwrap_or(Duration::ZERO);
     if start_offset.is_none() {
@@ -595,13 +655,15 @@ where
         .samples_played
         .store(skip_samples, Ordering::Relaxed);
 
-    let (normalized_source, handle) = VolumeNormalizer::new(
-        prefetch_source.with_progress(progress.samples_played.clone()),
+    let (mixed_source, crossfade, handle) = crate::player::crossfade::CrossfadeSource::new(
+        prefetch_source,
         volume_balance_gain,
-        100,
+        rate,
+        progress.clone(),
     );
+    output.crossfade.replace(Some(crossfade));
     *current_normalizer_handle = Some(handle);
-    let eq_source = crate::player::equalizer::Equalizer::new(normalized_source, equalizer_handle);
+    let eq_source = crate::player::equalizer::Equalizer::new(mixed_source, equalizer_handle);
     let vol_source = crate::player::equalizer::UserVolumeSource::new(eq_source, user_volume);
     let clip_source = crate::player::equalizer::ClipGuardSource::new(vol_source);
     let timed_source = TimedSource::new(clip_source, progress.visualizer.clone());
@@ -647,54 +709,67 @@ fn handle_play(
         None
     };
 
-    match source {
+    append_audio_source(
+        &source,
+        output,
+        current_sink,
+        progress,
+        start_offset,
+        volume_balance_gain,
+        current_normalizer_handle,
+        equalizer_handle,
+        user_volume,
+        cue_start_offset,
+        total_duration,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn append_audio_source(
+    source: &AudioSource,
+    output: &Option<SharedOutputBackend>,
+    current_sink: &mut Option<Sink>,
+    progress: &Arc<SharedProgress>,
+    start_offset: Option<Duration>,
+    volume_balance_gain: f32,
+    current_normalizer_handle: &mut Option<VolumeNormalizerHandle>,
+    equalizer_handle: Arc<crate::player::equalizer::EqualizerHandle>,
+    user_volume: Arc<AtomicU32>,
+    cue_start_offset: Duration,
+    total_duration: Option<Duration>,
+    is_playing: bool,
+) -> Result<(), String> {
+    let reader: Box<dyn AudioReader> = match source {
         AudioSource::LocalFile(path) => {
-            let file = File::open(path).map_err(|error| format!("无法打开音频文件：{error}"))?;
-            append_decoded_source(
-                file,
-                output,
-                current_sink,
-                progress,
-                start_offset,
-                volume_balance_gain,
-                current_normalizer_handle,
-                equalizer_handle,
-                user_volume,
-                cue_start_offset,
-                total_duration,
-                true,
-            )
+            Box::new(File::open(path).map_err(|error| format!("无法打开音频文件：{error}"))?)
         }
-        AudioSource::RemoteWebDav(stream) => {
-            let reader = RemoteRangeReader::new(stream)?;
-            append_decoded_source(
-                reader,
-                output,
-                current_sink,
-                progress,
-                start_offset,
-                volume_balance_gain,
-                current_normalizer_handle,
-                equalizer_handle,
-                user_volume,
-                cue_start_offset,
-                total_duration,
-                true,
-            )
-        }
-    }
+        AudioSource::RemoteWebDav(stream) => Box::new(RemoteRangeReader::new(stream.clone())?),
+    };
+    append_decoded_source(
+        reader,
+        output,
+        current_sink,
+        progress,
+        start_offset,
+        volume_balance_gain,
+        current_normalizer_handle,
+        equalizer_handle,
+        user_volume,
+        cue_start_offset,
+        total_duration,
+        is_playing,
+    )
 }
 
 fn handle_seek(
     time: f64,
     is_playing: bool,
-    request_id: u64,
     output: &Option<SharedOutputBackend>,
     current_sink: &mut Option<Sink>,
     current_source: &Option<AudioSource>,
     is_playing_flag: &mut bool,
     progress: &Arc<SharedProgress>,
-    app: &AppHandle,
     volume_balance_gain: f32,
     current_normalizer_handle: &mut Option<VolumeNormalizerHandle>,
     equalizer_handle: Arc<crate::player::equalizer::EqualizerHandle>,
@@ -702,8 +777,7 @@ fn handle_seek(
     duration_ms: Option<u64>,
     cue_start_offset_ms: Option<u64>,
 ) -> Result<(), String> {
-    let clamped_time = time.max(0.0);
-    let jump_target = Duration::from_secs_f64(clamped_time);
+    let jump_target = Duration::from_secs_f64(time);
     *is_playing_flag = is_playing;
     progress.visualizer.reset();
 
@@ -721,60 +795,22 @@ fn handle_seek(
             None
         };
 
-        match source {
-            AudioSource::LocalFile(path) => {
-                let file =
-                    File::open(path).map_err(|error| format!("无法打开音频文件：{error}"))?;
-                append_decoded_source(
-                    file,
-                    output,
-                    current_sink,
-                    progress,
-                    Some(jump_target),
-                    volume_balance_gain,
-                    current_normalizer_handle,
-                    equalizer_handle,
-                    user_volume,
-                    cue_start_offset,
-                    total_duration,
-                    is_playing,
-                )?;
-            }
-            AudioSource::RemoteWebDav(stream) => {
-                let reader = RemoteRangeReader::new(stream.clone())?;
-                append_decoded_source(
-                    reader,
-                    output,
-                    current_sink,
-                    progress,
-                    Some(jump_target),
-                    volume_balance_gain,
-                    current_normalizer_handle,
-                    equalizer_handle,
-                    user_volume,
-                    cue_start_offset,
-                    total_duration,
-                    is_playing,
-                )?;
-            }
-        }
-
-        if let Some(new_sink) = current_sink {
-            if is_playing {
-                new_sink.play();
-            } else {
-                new_sink.pause();
-            }
-        }
+        append_audio_source(
+            source,
+            output,
+            current_sink,
+            progress,
+            Some(jump_target),
+            volume_balance_gain,
+            current_normalizer_handle,
+            equalizer_handle,
+            user_volume,
+            cue_start_offset,
+            total_duration,
+            is_playing,
+        )?;
     }
 
-    let _ = app.emit(
-        "seek_completed",
-        SeekCompletedPayload {
-            request_id,
-            time: clamped_time,
-        },
-    );
     Ok(())
 }
 
@@ -805,6 +841,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
         let mut selected_device_name: Option<String> = None;
         let mut output = SharedOutputBackend::open(&host, None).ok();
         let mut current_sink: Option<Sink> = None;
+        let mut audition = None;
         #[cfg(target_os = "windows")]
         let mut exclusive_playback: Option<WasapiExclusivePlayback> = None;
         let mut current_path = String::new();
@@ -818,6 +855,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
         let mut current_duration_ms: Option<u64> = None;
         let mut current_cue_start_offset_ms: Option<u64> = None;
         let mut current_playback_id: u64 = 0;
+        let mut pending_seek: Option<SeekCompletedPayload> = None;
         let mut requested_output_mode = AudioOutputMode::Shared;
         let mut active_output_mode = AudioOutputMode::Shared;
         let mut fallback_reason: Option<String> = None;
@@ -862,6 +900,28 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
             };
             match rx.recv_timeout(poll_interval) {
                 Ok(cmd) => match cmd {
+                    AudioCommand::Audition(request) => {
+                        use super::audition::{Audition, Control};
+                        // Finish an outstanding pause fade before mixing the preview.
+                        if !is_playing_flag && matches!(request.action, Control::Play { .. })
+                            && playback_fade.transition.is_some()
+                        {
+                            playback_fade.reset(0.0);
+                            pause_output(
+                                &current_sink,
+                                #[cfg(target_os = "windows")]
+                                &exclusive_playback,
+                            );
+                        }
+                        let result = Audition::handle(
+                            &mut audition,
+                            request.action,
+                            output.as_ref(),
+                            current_volume,
+                            is_playing_flag,
+                        );
+                        let _ = request.reply.send(result);
+                    }
                     AudioCommand::RelocatePaths(relocation) => {
                         if let Some(path) = relocation.relocated_path(&current_path) {
                             current_path = path;
@@ -877,6 +937,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         }
                     }
                     AudioCommand::Play {
+                        crossfade,
                         fade_enabled,
                         source,
                         output_mode,
@@ -886,6 +947,18 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         cue_start_offset_ms,
                         playback_id,
                     } => {
+                        audition = None;
+                        // A prepared handoff must keep the stream open. A normal Play,
+                        // seek or device switch replaces the entire chain as before.
+                        let transition = crossfade.filter(|(next, _)| {
+                            next.from_playback_id == current_playback_id
+                                && is_playing_flag
+                                && active_output_mode == AudioOutputMode::Shared
+                                && requested_output_mode == AudioOutputMode::Shared
+                                && current_cue_start_offset_ms.is_none()
+                                && current_sink.as_ref().is_some_and(|s| !s.empty())
+                        });
+                        pending_seek = None;
                         requested_output_mode = output_mode;
                         current_volume_balance_gain = volume_balance_gain;
                         current_duration_ms = duration_ms;
@@ -897,6 +970,24 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         let source_is_remote = source.is_remote();
                         let display_path = source.display_path();
                         current_source = Some(source.clone());
+
+                        if let Some((next, ms)) = transition {
+                            let handle = output.as_ref().and_then(|device| {
+                                device.crossfade.borrow_mut().as_mut()?.start(
+                                    next,
+                                    ms,
+                                    &thread_progress,
+                                )
+                            });
+                            if let Some(handle) = handle {
+                                current_normalizer_handle = Some(handle);
+                                current_path = display_path;
+                                playback_fade.reset(1.0);
+                                let _ = thread_app_handle
+                                    .emit("playback-started", shared_started(&output, playback_id));
+                                continue;
+                            }
+                        }
 
                         if let Some(sink) = &current_sink {
                             sink.stop();
@@ -965,7 +1056,10 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                                     );
                                     let _ = thread_app_handle.emit(
                                         "playback-started",
-                                        PlaybackStartedPayload { playback_id },
+                                        PlaybackStartedPayload {
+                                            playback_id,
+                                            decoded_duration_ms: None,
+                                        },
                                     );
                                     continue;
                                 }
@@ -1032,7 +1126,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         }
                         if result.is_ok() && current_sink.is_some() {
                             let _ = thread_app_handle
-                                .emit("playback-started", PlaybackStartedPayload { playback_id });
+                                .emit("playback-started", shared_started(&output, playback_id));
                         }
                         report_playback_result(
                             result,
@@ -1061,6 +1155,8 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         is_playing_flag = false;
                     }
                     AudioCommand::Stop => {
+                        audition = None;
+                        pending_seek = None;
                         playback_fade.reset(1.0);
                         is_playing_flag = false;
                         current_path.clear();
@@ -1074,6 +1170,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         stop_exclusive_playback(&mut exclusive_playback);
                     }
                     AudioCommand::Resume { fade_enabled } => {
+                        audition = None;
                         if is_playing_flag {
                             continue;
                         }
@@ -1102,7 +1199,12 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         time,
                         is_playing,
                         request_id,
+                        #[cfg(target_os = "windows")]
+                        reply,
                     } => {
+                        audition = None;
+                        let time = time.max(0.0);
+                        pending_seek = Some(SeekCompletedPayload { request_id, time });
                         playback_fade.reset(if is_playing { 1.0 } else { 0.0 });
                         thread_user_volume.store(
                             (current_volume * playback_fade.gain).to_bits(),
@@ -1110,15 +1212,12 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         );
                         #[cfg(target_os = "windows")]
                         if let Some(playback) = &exclusive_playback {
-                            let clamped_time = time.max(0.0);
                             is_playing_flag = is_playing;
-                            playback.seek(Duration::from_secs_f64(clamped_time), is_playing);
-                            let _ = thread_app_handle.emit(
-                                "seek_completed",
-                                SeekCompletedPayload {
-                                    request_id,
-                                    time: clamped_time,
-                                },
+                            playback.seek(
+                                Duration::from_secs_f64(time),
+                                is_playing,
+                                request_id,
+                                reply,
                             );
                             continue;
                         }
@@ -1126,13 +1225,11 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         let result = handle_seek(
                             time,
                             is_playing,
-                            request_id,
                             &output,
                             &mut current_sink,
                             &current_source,
                             &mut is_playing_flag,
                             &thread_progress,
-                            &thread_app_handle,
                             current_volume_balance_gain,
                             &mut current_normalizer_handle,
                             thread_eq_handle.clone(),
@@ -1140,6 +1237,11 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                             current_duration_ms,
                             current_cue_start_offset_ms,
                         );
+                        if result.is_err() {
+                            pending_seek = None;
+                        } else if current_sink.is_some() || current_source.is_none() {
+                            complete_pending_seek(&thread_app_handle, &mut pending_seek);
+                        }
                         report_playback_result(
                             result,
                             current_playback_id,
@@ -1150,10 +1252,24 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                             &thread_controls,
                         );
                     }
+                    #[cfg(target_os = "windows")]
+                    AudioCommand::ExclusiveSeekReady { request_id } => {
+                        if exclusive_playback.is_some()
+                            && pending_seek
+                                .as_ref()
+                                .is_some_and(|seek| seek.request_id == request_id)
+                        {
+                            complete_pending_seek(&thread_app_handle, &mut pending_seek);
+                        }
+                    }
                     AudioCommand::SetVolume(vol) => {
                         current_volume = vol;
+                        if let Some(a) = &audition {
+                            a.sink.set_volume(vol);
+                        }
                     }
                     AudioCommand::SetDevice(device_name) => {
+                        audition = None;
                         playback_fade.reset(if is_playing_flag { 1.0 } else { 0.0 });
                         thread_user_volume.store(
                             (current_volume * playback_fade.gain).to_bits(),
@@ -1187,7 +1303,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                             &mut active_output_mode,
                             &mut fallback_reason,
                             requested_output_mode,
-                            &current_path,
+                            current_source.as_ref(),
                             current_volume * playback_fade.gain,
                             is_playing_flag,
                             &thread_progress,
@@ -1197,6 +1313,8 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                             thread_user_volume.clone(),
                             cue_start_offset,
                             total_duration,
+                            &mut pending_seek,
+                            &thread_app_handle,
                         );
                         report_playback_result(
                             result,
@@ -1222,6 +1340,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                         );
                     }
                     AudioCommand::SetOutputMode(output_mode) => {
+                        audition = None;
                         playback_fade.reset(if is_playing_flag { 1.0 } else { 0.0 });
                         thread_user_volume.store(
                             (current_volume * playback_fade.gain).to_bits(),
@@ -1255,7 +1374,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                             &mut active_output_mode,
                             &mut fallback_reason,
                             requested_output_mode,
-                            &current_path,
+                            current_source.as_ref(),
                             current_volume * playback_fade.gain,
                             is_playing_flag,
                             &thread_progress,
@@ -1265,6 +1384,8 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                             thread_user_volume.clone(),
                             cue_start_offset,
                             total_duration,
+                            &mut pending_seek,
+                            &thread_app_handle,
                         );
                         report_playback_result(
                             result,
@@ -1325,6 +1446,13 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                     {
                         stop_exclusive_playback(&mut exclusive_playback);
 
+                        // EOF can win the race with a queued seek. Recover the
+                        // requested position instead of finishing the old track.
+                        let result = if result.is_ok() && pending_seek.is_some() {
+                            Err("独占输出在跳转完成前已结束".to_string())
+                        } else {
+                            result
+                        };
                         match result {
                             Ok(()) => {
                                 is_playing_flag = false;
@@ -1353,7 +1481,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                                     &host,
                                     &mut current_sink,
                                     &mut active_device_name,
-                                    &current_path,
+                                    current_source.as_ref(),
                                     is_playing_flag,
                                     &thread_progress,
                                     current_volume_balance_gain,
@@ -1362,6 +1490,8 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                                     thread_user_volume.clone(),
                                     cue_start_offset,
                                     total_duration,
+                                    &mut pending_seek,
+                                    &thread_app_handle,
                                 );
                                 report_playback_result(
                                     result,
@@ -1431,9 +1561,10 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                             default_device_changed,
                             stream_has_error,
                             output.is_some(),
-                            is_playing_flag,
+                            is_playing_flag || pending_seek.is_some(),
                         )
                     {
+                        audition = None;
                         if selected_device_name.is_none() {
                             last_default_device_name = next_default_name;
                         }
@@ -1463,7 +1594,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                             &mut active_output_mode,
                             &mut fallback_reason,
                             requested_output_mode,
-                            &current_path,
+                            current_source.as_ref(),
                             current_volume * playback_fade.gain,
                             is_playing_flag,
                             &thread_progress,
@@ -1473,6 +1604,8 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
                             thread_user_volume.clone(),
                             cue_start_offset,
                             total_duration,
+                            &mut pending_seek,
+                            &thread_app_handle,
                         );
 
                         report_playback_result(
@@ -1502,6 +1635,7 @@ pub fn init_player(app: &AppHandle) -> PlayerState {
     });
 
     PlayerState {
+        prepared_crossfade: Mutex::default(),
         tx: Mutex::new(tx),
         progress: shared_progress,
         playback_id: Arc::new(AtomicU64::new(0)),

@@ -51,11 +51,11 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="element" class="playlist-cover" :class="[`palette-${palette}`, { compact }]" aria-hidden="true">
-    <img v-if="customCover" :key="customCover" :src="customCover" class="cover-image" alt="" loading="lazy" @error="markCustomCoverFailed(playlist.customCoverPath)" />
+    <img v-if="customCover" :key="customCover" :src="customCover" class="cover-image" alt="" draggable="false" loading="lazy" @error="markCustomCoverFailed(playlist.customCoverPath)" />
     <div v-else-if="covers.length >= 4" class="cover-mosaic">
-      <img v-for="cover in covers.slice(0, 4)" :key="cover" :src="cover" alt="" loading="lazy" @error="covers = covers.filter(url => url !== cover)" />
+      <img v-for="cover in covers.slice(0, 4)" :key="cover" :src="cover" alt="" draggable="false" loading="lazy" @error="covers = covers.filter(url => url !== cover)" />
     </div>
-    <img v-else-if="covers.length" :src="covers[0]" class="cover-image" alt="" loading="lazy" @error="covers = covers.slice(1)" />
+    <img v-else-if="covers.length" :src="covers[0]" class="cover-image" alt="" draggable="false" loading="lazy" @error="covers = covers.slice(1)" />
     <template v-else>
       <span v-if="!compact" class="cover-label">LYCIA / COLLECTION</span>
       <div class="record-sleeve"></div>

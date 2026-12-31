@@ -522,14 +522,14 @@ onDeactivated(() => { showFolderMoveModal.value = false; showMenu.value = false;
     :style="{ width: `${sidebarWidth}px` }"
   >
     <div
-      class="absolute right-0 top-0 w-1 h-full cursor-col-resize hover:bg-[#EC4141] transition-colors z-10"
-      :class="{ 'bg-[#EC4141]': isResizing }"
+      class="absolute right-0 top-0 w-1 h-full cursor-col-resize hover:bg-brand transition-colors z-10"
+      :class="{ 'bg-brand': isResizing }"
       @mousedown="startResize"
     ></div>
 
     <div class="h-full overflow-y-auto custom-scrollbar">
       <div class="flex flex-col h-full bg-transparent">
-        <div ref="treeContainerRef" data-folder-tree-scroll class="flex-1 overflow-y-auto custom-scrollbar px-2 pb-4 space-y-0.5 mt-1">
+        <div ref="treeContainerRef" data-folder-tree-scroll class="flex-1 overflow-y-auto touch-pan-y overscroll-y-contain custom-scrollbar px-2 pb-4 space-y-0.5 mt-1">
           <div v-if="activeTreeNodes.length > 0">
             <FolderTreeItem
               v-for="node in activeTreeNodes"

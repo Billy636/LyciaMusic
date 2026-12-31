@@ -12,12 +12,15 @@ use std::time::Duration;
 /// Memory overhead: 131,072 * 4 bytes ≈ 512 KB.
 pub const DEFAULT_PREFETCH_BUFFER_CAPACITY: usize = 131_072;
 const DECODER_CHUNK_SIZE: usize = 1024;
-const INITIAL_PREFETCH_TARGET_FRAMES: usize = 4096; // ~85ms at 48kHz stereo
+pub(super) const INITIAL_PREFETCH_TARGET_FRAMES: usize = 4096; // ~85ms at 48kHz stereo
 const STEREO_FRAME_SAMPLES: usize = 2;
+// The consumer normally wakes us at half capacity. This only bounds a missed wakeup.
+const DECODER_PARK_TIMEOUT: Duration = Duration::from_secs(1);
 
 pub struct PrefetchConsumerSource {
     consumer: SpscConsumer<f32>,
     sample_rate: u32,
+    decoded_duration: Option<Duration>,
     channels: u16,
     stop_flag: Arc<AtomicBool>,
     eof_flag: Arc<AtomicBool>,
@@ -39,6 +42,11 @@ impl PrefetchConsumerSource {
 
     pub fn sample_rate(&self) -> u32 {
         self.sample_rate
+    }
+
+    /// Original decoder duration, before seeking or applying a CUE limit.
+    pub fn decoded_duration(&self) -> Option<Duration> {
+        self.decoded_duration
     }
 
     pub fn channels(&self) -> u16 {
@@ -71,7 +79,7 @@ impl PrefetchConsumerSource {
 
             // When buffer falls below half and the worker is parked, wake it up.
             if self.consumer.available_read() < self.consumer.capacity() / 2
-                && self.worker_is_parked.load(Ordering::Relaxed)
+                && self.worker_is_parked.load(Ordering::Acquire)
             {
                 self.worker_is_parked.store(false, Ordering::Relaxed);
                 self.worker_thread.unpark();
@@ -172,7 +180,7 @@ where
 {
     let offset = start_offset.unwrap_or(Duration::ZERO);
 
-    let (mut source_chain, sample_rate): (Box<dyn Source<Item = f32> + Send>, u32) = {
+    let (mut source_chain, sample_rate, decoded_duration) = {
         let mut reader = reader;
         let mut is_id3_prefixed_m4a = false;
         let mut m4a_offset = 0;
@@ -193,8 +201,9 @@ where
         fn prepare_source<S: Read + Seek + Send + Sync + 'static>(
             mut decoder: Decoder<BufReader<S>>,
             offset: Duration,
-        ) -> (Box<dyn Source<Item = f32> + Send>, u32) {
+        ) -> (Box<dyn Source<Item = f32> + Send>, u32, Option<Duration>) {
             let rate = decoder.sample_rate();
+            let duration = decoder.total_duration();
             let source: Box<dyn Source<Item = f32> + Send> = if offset.is_zero() {
                 Box::new(decoder.convert_samples::<f32>())
             } else {
@@ -209,7 +218,7 @@ where
                     }
                 }
             };
-            (source, rate)
+            (source, rate, duration)
         }
 
         if is_id3_prefixed_m4a {
@@ -277,6 +286,7 @@ where
     Ok(PrefetchConsumerSource {
         consumer,
         sample_rate,
+        decoded_duration,
         channels,
         stop_flag,
         eof_flag,
@@ -298,6 +308,7 @@ pub(crate) fn test_prefetch_source() -> (SpscProducer<f32>, PrefetchConsumerSour
     let source = PrefetchConsumerSource {
         consumer,
         sample_rate: 44_100,
+        decoded_duration: None,
         channels: STEREO_FRAME_SAMPLES as u16,
         stop_flag: Arc::new(AtomicBool::new(false)),
         eof_flag: eof_flag.clone(),
@@ -328,9 +339,13 @@ fn run_decoder_worker(
 
         let avail_write = producer.available_write();
         if avail_write < DECODER_CHUNK_SIZE {
-            // Buffer is sufficiently full, park briefly
+            // Publish the wait before rechecking. The consumer may have drained the
+            // ring or dropped the source between the first capacity check and here.
             worker_is_parked.store(true, Ordering::Release);
-            thread::park_timeout(Duration::from_millis(15));
+            if !stop_flag.load(Ordering::Acquire) && producer.available_write() < DECODER_CHUNK_SIZE
+            {
+                thread::park_timeout(DECODER_PARK_TIMEOUT);
+            }
             worker_is_parked.store(false, Ordering::Release);
             continue;
         }

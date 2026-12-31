@@ -497,7 +497,7 @@ const saveArtistCredits = async (reset = false) => {
     if (session !== detailRequestId) return;
     savedSongOverride.value = songs.find(song => song.path === songPath) ?? songs[0] ?? null;
     artistCreditDraft.value = null;
-    showToast(reset ? '已恢复按文件标签归类' : '歌手归类已保存', 'success');
+    showToast(reset ? '已恢复自动归类' : '歌手归类已保存', 'success');
   } catch (error) {
     if (session === detailRequestId) songInfoEditError.value = String(error);
   } finally {
@@ -771,7 +771,7 @@ const formatTime = (timestampSeconds?: number) => {
                     <p class="text-lg text-gray-600 dark:text-gray-300 mt-3 truncate" :title="displaySong.artist">{{ displaySong.artist }}</p>
                     <p class="text-base text-gray-500 dark:text-gray-400 mt-2 truncate" :title="displaySong.album">专辑：{{ displaySong.album }}</p>
                     <button v-if="canEditArtistCredits && artistCreditDraft === null" type="button"
-                      class="mt-2 self-start text-sm text-gray-600 underline decoration-gray-400/50 underline-offset-2 hover:text-[#EC4141] dark:text-gray-300"
+                      class="mt-2 self-start text-sm text-gray-600 underline decoration-gray-400/50 underline-offset-2 hover:text-brand dark:text-gray-300"
                       :disabled="isRefreshingSongInfo || isArtistCreditSaving" @click="openArtistCredits">调整歌手归类</button>
                   </template>
 
@@ -787,12 +787,12 @@ const formatTime = (timestampSeconds?: number) => {
                 <label for="song-info-artist-credits" class="font-semibold text-gray-800 dark:text-gray-100">歌手归类</label>
                 <textarea id="song-info-artist-credits" v-model="artistCreditDraft" rows="3" class="song-info-edit-input"
                   aria-describedby="song-info-artist-credits-help" :disabled="isArtistCreditSaving" />
-                <p id="song-info-artist-credits-help" class="text-xs text-gray-600 dark:text-gray-300">每行填写一位歌手或一个完整组合名。仅用于当前歌曲在曲库中的归类。</p>
+                <p id="song-info-artist-credits-help" class="text-xs text-gray-600 dark:text-gray-300">每行填写一位歌手或一个完整组合名，仅对当前歌曲生效。如需批量调整，请在「本地音乐库 → 扫描设置」中修改歌手分隔规则。</p>
                 <div class="flex flex-wrap gap-2">
-                  <button type="button" class="rounded-md bg-[#EC4141] px-3 py-1.5 text-white disabled:opacity-50"
+                  <button type="button" class="rounded-md bg-brand px-3 py-1.5 text-white disabled:opacity-50"
                     :disabled="isArtistCreditSaving || isRefreshingSongInfo" @click="saveArtistCredits()">保存归类</button>
                   <button type="button" class="rounded-md border border-current/20 px-3 py-1.5 text-gray-700 dark:text-gray-200 disabled:opacity-50"
-                    :disabled="isArtistCreditSaving || isRefreshingSongInfo" @click="saveArtistCredits(true)">按文件标签恢复</button>
+                    :disabled="isArtistCreditSaving || isRefreshingSongInfo" @click="saveArtistCredits(true)">恢复自动归类</button>
                   <button type="button" class="px-2 py-1.5 text-gray-600 dark:text-gray-300 disabled:opacity-50"
                     :disabled="isArtistCreditSaving" @click="artistCreditDraft = null; songInfoEditError = ''">取消</button>
                 </div>
@@ -1305,7 +1305,7 @@ const formatTime = (timestampSeconds?: number) => {
 .song-info-edit-toggle:hover,
 .song-info-edit-toggle--active {
   background: transparent;
-  color: #ec4141;
+  color: var(--app-accent);
 }
 
 .song-info-edit-toggle:disabled {
@@ -1333,7 +1333,7 @@ const formatTime = (timestampSeconds?: number) => {
 }
 
 .song-info-cover--editable:hover {
-  border-color: rgba(236, 65, 65, 0.35);
+  border-color: color-mix(in srgb, var(--app-accent) 35%, transparent);
 }
 
 .song-info-cover-overlay {
@@ -1375,9 +1375,9 @@ const formatTime = (timestampSeconds?: number) => {
 }
 
 .song-info-edit-input:focus {
-  border-color: rgba(236, 65, 65, 0.45);
+  border-color: color-mix(in srgb, var(--app-accent) 45%, transparent);
   background: rgba(255, 255, 255, 0.9);
-  box-shadow: 0 0 0 3px rgba(236, 65, 65, 0.1);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-accent) 10%, transparent);
 }
 
 .song-info-edit-input--title {
@@ -1398,11 +1398,11 @@ const formatTime = (timestampSeconds?: number) => {
 
 .song-info-edit-error {
   margin-bottom: 14px;
-  border: 1px solid rgba(236, 65, 65, 0.22);
+  border: 1px solid color-mix(in srgb, var(--app-accent) 22%, transparent);
   border-radius: 12px;
-  background: rgba(236, 65, 65, 0.08);
+  background: color-mix(in srgb, var(--app-accent) 8%, transparent);
   padding: 10px 12px;
-  color: #ec4141;
+  color: var(--app-accent);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -1414,7 +1414,7 @@ const formatTime = (timestampSeconds?: number) => {
 }
 
 .song-info-stage--dark .song-info-edit-input:focus {
-  border-color: rgba(236, 65, 65, 0.42);
+  border-color: color-mix(in srgb, var(--app-accent) 42%, transparent);
   background: rgba(255, 255, 255, 0.1);
 }
 
@@ -1448,11 +1448,11 @@ const formatTime = (timestampSeconds?: number) => {
 
 .lyrics-editor-expand-button:hover {
   background: transparent;
-  color: #ec4141;
+  color: var(--app-accent);
 }
 
 .song-info-stage--dark .lyrics-editor-expand-button:hover {
-  border-color: rgba(236, 65, 65, 0.4);
+  border-color: color-mix(in srgb, var(--app-accent) 40%, transparent);
   color: #ff8b8b;
 }
 
@@ -1570,11 +1570,11 @@ const formatTime = (timestampSeconds?: number) => {
   max-height: 25%;
   overflow: auto;
   margin: 0 18px 12px;
-  border: 1px solid rgba(236, 65, 65, 0.22);
+  border: 1px solid color-mix(in srgb, var(--app-accent) 22%, transparent);
   border-radius: 12px;
-  background: rgba(236, 65, 65, 0.08);
+  background: color-mix(in srgb, var(--app-accent) 8%, transparent);
   padding: 10px 12px;
-  color: #ec4141;
+  color: var(--app-accent);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -1602,8 +1602,8 @@ const formatTime = (timestampSeconds?: number) => {
 }
 
 .modal-action-button:hover:not(:disabled) {
-  border-color: rgba(236, 65, 65, 0.38);
-  color: #ec4141;
+  border-color: color-mix(in srgb, var(--app-accent) 38%, transparent);
+  color: var(--app-accent);
 }
 
 .modal-action-button:disabled {
@@ -1613,12 +1613,12 @@ const formatTime = (timestampSeconds?: number) => {
 
 .modal-action-button--primary {
   border-color: transparent;
-  background: #ec4141;
+  background: var(--app-accent);
   color: #fff;
 }
 
 .song-info-stage--dark .modal-action-button--primary {
-  background: #ec4141;
+  background: var(--app-accent);
   color: #fff;
 }
 
@@ -1824,7 +1824,7 @@ const formatTime = (timestampSeconds?: number) => {
 }
 
 .song-info-edit-wrapper:focus-within .song-info-edit-label {
-  color: #ec4141;
+  color: var(--app-accent);
 }
 
 .song-info-edit-input--with-label {
@@ -1836,7 +1836,7 @@ const formatTime = (timestampSeconds?: number) => {
 }
 
 .song-info-stage--dark .song-info-edit-wrapper:focus-within .song-info-edit-label {
-  color: #ec4141;
+  color: var(--app-accent);
 }
 
 /* 精细防文本误选中与防图片拖拽新增样式 */

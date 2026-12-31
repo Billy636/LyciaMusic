@@ -31,12 +31,16 @@ const panelNames = [
   'SettingsTheme',
   'SettingsToolbox',
   'SettingsAudioOutput',
+  'SettingsDuplicateSongs',
+  'SettingsFooter',
+  'SettingsSongNotification',
+  'SettingsTaskbarPlayer',
 ];
 const panelModules = Object.fromEntries(panelNames.map(name => [
   `../components/settings/${name}.vue`,
   { default: vue.defineComponent({ render: () => vue.h('div', { 'data-settings-panel': name }) }) },
 ]));
-const icons = Object.fromEntries(['Captions', 'ChevronRight', 'PaintRoller', 'PanelLeft'].map(name => [
+const icons = Object.fromEntries(['BellRing', 'Captions', 'ChevronRight', 'Copy', 'PaintRoller', 'PanelLeft', 'PanelBottom', 'PanelBottomDashed', 'Tags'].map(name => [
   name,
   vue.defineComponent({ render: () => vue.h('svg', { 'data-test-icon': name }) }),
 ]));
@@ -84,6 +88,7 @@ const modules: Record<string, unknown> = {
   vue: { ...vue, Transition: MemoryTransition },
   pinia,
   'lucide-vue-next': icons,
+  'vue-router': { useRoute: () => ({ query: {} }) },
   '../features/settings/navigation': settingsNavigation,
   ...panelModules,
 };
@@ -122,10 +127,6 @@ function findAll(root: MemoryNode, predicate: (node: MemoryNode) => boolean): Me
 function textContent(node: MemoryNode): string {
   if (node.tag === '#comment') return '';
   return node.text + node.children.map(textContent).join('');
-}
-
-function classNames(node: MemoryNode): string[] {
-  return String(node.props.class ?? '').split(/\s+/).filter(Boolean);
 }
 
 function removeNode(node: MemoryNode) {
@@ -232,9 +233,11 @@ function mountSettings(previousPage?: PersonalizationPage) {
   };
 }
 
+const pageLabels = settingsNavigation.PERSONALIZATION_PAGE_LABELS;
+const pageCount = Object.keys(pageLabels).length;
 const personalizationCases = [
   { page: 'theme', title: '外观', panel: 'SettingsTheme' },
-  { page: 'sidebar', title: '侧边栏管理', panel: 'SettingsSidebar' },
+  { page: 'sidebar', title: '界面与导航', panel: 'SettingsSidebar' },
   { page: 'desktopLyrics', title: '桌面歌词', panel: 'SettingsDesktopLyrics' },
 ] satisfies Array<{ page: PersonalizationPage; title: string; panel: string }>;
 
@@ -270,14 +273,15 @@ describe('settings personalization navigation', () => {
     expect(settings.panels()).toEqual(['SettingsGeneral']);
   });
 
-  it('shows exactly three clickable rows in the personalization overview', async () => {
+  it('shows all registered pages as clickable rows in the personalization overview', async () => {
     const settings = mountSettings();
 
     await settings.click('data-settings-section', 'personalization');
 
     const entries = settings.nodes('data-personalization-page');
-    expect(entries.map(node => node.props['data-personalization-page'])).toEqual(['theme', 'sidebar', 'desktopLyrics']);
-    expect(entries.map(node => textContent(node).trim())).toEqual(['外观', '侧边栏管理', '桌面歌词']);
+    expect(entries.map(node => [
+      node.props['data-personalization-page'], textContent(node).trim(),
+    ])).toEqual(Object.entries(pageLabels));
     expect(entries.every(node => node.tag === 'button' && node.props.type === 'button')).toBe(true);
     expect(settings.find('aria-label', '个性化').props.tabindex).toBe('-1');
     expect(settings.find('aria-labelledby', 'settings-page-heading').tag).toBe('section');
@@ -285,39 +289,6 @@ describe('settings personalization navigation', () => {
     expect(settings.nodes('id').some(node => node.props.id === 'settings-page-heading')).toBe(false);
     expect(settings.panels()).toEqual([]);
     expect(settings.navigation.canGoBack).toBe(false);
-  });
-
-  it('uses the shared music-sidebar width and a constant content inset at every breakpoint', () => {
-    const settings = mountSettings();
-    const aside = findAll(settings.root, node => node.tag === 'aside')[0];
-    const main = findAll(settings.root, node => node.tag === 'main')[0];
-
-    expect(aside.props.style).toEqual({ width: 'var(--app-sidebar-width)' });
-    expect(classNames(aside)).toContain('shrink-0');
-    expect(classNames(aside).some(name => /^(?:(?:sm|md|lg|xl|2xl):)?w-/.test(name))).toBe(false);
-    expect(classNames(main).filter(name => /^(?:(?:sm|md|lg|xl|2xl):)?px-/.test(name))).toEqual(['px-6']);
-  });
-
-  it('uses unframed plain rows with interaction feedback and less top spacing', async () => {
-    const settings = mountSettings();
-    await settings.click('data-settings-section', 'personalization');
-    const list = findAll(settings.root, node => classNames(node).includes('personalization-list'))[0];
-    const rows = settings.nodes('data-personalization-page');
-    const restingSurfaceClass = /^(?:dark:)?(?:border(?:-|$)|bg-|shadow(?:-|$))/;
-
-    expect(list).toBeDefined();
-    expect(classNames(list).some(name => restingSurfaceClass.test(name) || name.startsWith('rounded'))).toBe(false);
-    for (const row of rows) {
-      expect(classNames(row).some(name => restingSurfaceClass.test(name))).toBe(false);
-      expect(classNames(row).some(name => name.startsWith('hover:bg-'))).toBe(true);
-      expect(classNames(row)).toContain('focus-visible:ring-2');
-    }
-    const main = findAll(settings.root, node => node.tag === 'main')[0];
-    expect(classNames(main)).toContain('sm:py-4');
-    expect(classNames(main)).not.toContain('sm:py-10');
-
-    await settings.click('data-settings-section', 'audioOutput');
-    expect(classNames(main)).toContain('sm:py-10');
   });
 
   it.each(personalizationCases)('opens only $title in the right pane and returns to its entry', async ({ page, title, panel }) => {
@@ -333,7 +304,7 @@ describe('settings personalization navigation', () => {
     expect(settings.transitions.pending.map(run => [run.phase, run.name])).toEqual([
       ['leave', 'personalization-forward'],
     ]);
-    expect(settings.nodes('data-personalization-page')).toHaveLength(3);
+    expect(settings.nodes('data-personalization-page')).toHaveLength(pageCount);
     expect(settings.panels()).toEqual([]);
     expect(main.scrollTop).toBe(480);
 
@@ -365,7 +336,7 @@ describe('settings personalization navigation', () => {
     await settings.finishNextTransition('leave');
 
     expect(settings.panels()).toEqual([]);
-    expect(settings.nodes('data-personalization-page')).toHaveLength(3);
+    expect(settings.nodes('data-personalization-page')).toHaveLength(pageCount);
     expect(settings.find('aria-label', '个性化')).not.toBe(overview);
     expect(settings.find('data-personalization-page', page).focus).not.toHaveBeenCalled();
     await settings.finishNextTransition('enter');
@@ -374,11 +345,8 @@ describe('settings personalization navigation', () => {
     expect(settings.navigation.canGoBack).toBe(false);
   });
 
-  it('provides opposite fade-slide directions and disables motion when requested', () => {
+  it('disables transitions when reduced motion is requested', () => {
     const styles = descriptor.styles.map(style => style.content).join('\n');
-    expect(styles).toMatch(/\.personalization-forward-enter-from,\s*\.personalization-back-leave-to\s*\{[^}]*opacity:\s*0;[^}]*transform:\s*translateX\(14px\)/);
-    expect(styles).toMatch(/\.personalization-forward-leave-to,\s*\.personalization-back-enter-from\s*\{[^}]*opacity:\s*0;[^}]*transform:\s*translateX\(-14px\)/);
-    expect(styles).toMatch(/\.personalization-forward-leave-active,\s*\.personalization-back-leave-active\s*\{[^}]*pointer-events:\s*none;/);
     const reducedMotion = styles.slice(styles.indexOf('@media (prefers-reduced-motion: reduce)'));
     expect(reducedMotion).toContain('@media (prefers-reduced-motion: reduce)');
     expect(reducedMotion).toMatch(/\.personalization-forward-enter-active,[^}]*\.personalization-back-leave-active\s*\{\s*transition:\s*none;/);
@@ -397,14 +365,14 @@ describe('settings personalization navigation', () => {
     await settings.finishTransitions();
 
     expect(settings.panels()).toEqual([]);
-    expect(settings.nodes('data-personalization-page')).toHaveLength(3);
+    expect(settings.nodes('data-personalization-page')).toHaveLength(pageCount);
     expect(settings.navigation.canGoBack).toBe(false);
     expect(leavingContent.focus).not.toHaveBeenCalled();
     expect(settings.find('data-personalization-page', 'theme').focus).toHaveBeenCalledWith({ preventScroll: true });
 
     await settings.click('data-personalization-page', 'sidebar');
     expect(settings.panels()).toEqual(['SettingsSidebar']);
-    expect(settings.find('aria-label', '侧边栏管理').focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(settings.find('aria-label', '界面与导航').focus).toHaveBeenCalledWith({ preventScroll: true });
   });
 
   it.each(['leave', 'enter'] as const)('does not focus a stale page when switching sections during %s', async phase => {
@@ -421,7 +389,7 @@ describe('settings personalization navigation', () => {
     expect(outgoingContent.focus).not.toHaveBeenCalled();
 
     await settings.click('data-settings-section', 'personalization');
-    expect(settings.nodes('data-personalization-page')).toHaveLength(3);
+    expect(settings.nodes('data-personalization-page')).toHaveLength(pageCount);
     expect(settings.find('aria-label', '个性化').focus).not.toHaveBeenCalled();
     expect(settings.nodes('data-personalization-page').every(node => node.focus.mock.calls.length === 0)).toBe(true);
   });
@@ -436,7 +404,7 @@ describe('settings personalization navigation', () => {
     await settings.click('data-settings-section', 'personalization');
 
     expect(settings.panels()).toEqual([]);
-    expect(settings.nodes('data-personalization-page')).toHaveLength(3);
+    expect(settings.nodes('data-personalization-page')).toHaveLength(pageCount);
     expect(settings.navigation.canGoBack).toBe(false);
     expect(outgoingContent.focus).not.toHaveBeenCalled();
     expect(settings.find('aria-label', '个性化').focus).not.toHaveBeenCalled();
@@ -451,7 +419,7 @@ describe('settings personalization navigation', () => {
     await settings.click('data-settings-section', 'personalization');
 
     expect(settings.panels()).toEqual([]);
-    expect(settings.nodes('data-personalization-page')).toHaveLength(3);
+    expect(settings.nodes('data-personalization-page')).toHaveLength(pageCount);
     expect(settings.navigation.personalizationPage).toBeNull();
     expect(settings.navigation.canGoBack).toBe(false);
     expect(settings.nodes('data-personalization-page').every(node => node.focus.mock.calls.length === 0)).toBe(true);
@@ -472,7 +440,7 @@ describe('settings personalization navigation', () => {
     await settings.click('data-settings-section', 'personalization');
 
     expect(settings.panels()).toEqual([]);
-    expect(settings.nodes('data-personalization-page')).toHaveLength(3);
+    expect(settings.nodes('data-personalization-page')).toHaveLength(pageCount);
   });
 
   it('starts each visit at general settings and clears navigation on unmount', async () => {

@@ -1,4 +1,4 @@
-import type { LibraryScanSettings, LibraryScanSource } from '../../types';
+import type { ArtistRules, LibraryScanSettings, LibraryScanSource } from '../../types';
 
 export interface LibraryScanFormatOption {
   label: string;
@@ -34,12 +34,27 @@ export function supportedScanExtensions(kind: LibraryScanSource['kind']) {
     .flatMap(option => scanFormatExtensions(option, kind));
 }
 
+export function defaultArtistRules(): ArtistRules {
+  return {
+    slash: 'all',
+    separators: [';', '；', '、', 'feat.', 'ft.'],
+    exceptions: ['AC/DC', 'W & W', 'W&W'],
+    splitTaggedNames: false,
+  };
+}
+
 export function defaultLibraryScanSettings(kind: LibraryScanSource['kind']): LibraryScanSettings {
-  return { includedExtensions: supportedScanExtensions(kind), readCue: kind === 'local', excludedDirectories: [] };
+  return { includedExtensions: supportedScanExtensions(kind), readCue: kind === 'local', excludedDirectories: [], artistRules: defaultArtistRules() };
 }
 
 export function copyLibraryScanSettings(settings: LibraryScanSettings): LibraryScanSettings {
-  return { ...settings, includedExtensions: [...settings.includedExtensions], excludedDirectories: [...settings.excludedDirectories] };
+  const rules = settings.artistRules ?? defaultArtistRules();
+  return {
+    ...settings,
+    includedExtensions: [...settings.includedExtensions],
+    excludedDirectories: [...settings.excludedDirectories],
+    artistRules: { ...rules, separators: [...rules.separators], exceptions: [...rules.exceptions] },
+  };
 }
 
 export function hasLibraryScanFormats(settings: LibraryScanSettings, kind: LibraryScanSource['kind']) {
@@ -48,7 +63,7 @@ export function hasLibraryScanFormats(settings: LibraryScanSettings, kind: Libra
 
 export function scanSettingsEqual(left: LibraryScanSettings, right: LibraryScanSettings) {
   return left.readCue === right.readCue
-    && !!left.splitUnspacedArtistSlash === !!right.splitUnspacedArtistSlash
+    && JSON.stringify(left.artistRules ?? defaultArtistRules()) === JSON.stringify(right.artistRules ?? defaultArtistRules())
     && left.includedExtensions.length === right.includedExtensions.length
     && left.includedExtensions.every(extension => right.includedExtensions.includes(extension))
     && left.excludedDirectories.length === right.excludedDirectories.length

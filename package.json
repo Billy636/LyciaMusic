@@ -1,7 +1,7 @@
 {
   "name": "lycia-music",
   "private": true,
-  "version": "1.5.5",
+  "version": "1.6.0",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
@@ -26,7 +26,7 @@
     "build:releases": "node scripts/build-releases.js"
   },
   "dependencies": {
-    "@applemusic-like-lyrics/core": "0.6.0",
+    "@applemusic-like-lyrics/core": "0.7.2",
     "@applemusic-like-lyrics/lyric": "1.1.0",
     "@applemusic-like-lyrics/ttml": "1.0.1",
     "@codemirror/commands": "^6.11.1",

@@ -53,6 +53,9 @@ export function useCustomThemeModal(target: 'home' | 'player' = 'home') {
     }
     patchTheme({
       mode: 'custom',
+      solidTheme: false,
+      baseMode: theme.value.mode === 'custom' ? theme.value.baseMode : theme.value.mode,
+      customFollowsSystem: false,
       dynamicBgType: 'none',
       windowMaterial: 'none',
       customBackground: { ...preview.value },

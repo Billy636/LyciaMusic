@@ -113,7 +113,7 @@ const handleShortcutCapture = (scope: ShortcutScope, actionId: ShortcutActionId,
   <div class="w-full space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-300">
     <section class="space-y-3">
       <h2 class="text-sm font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
-        <span class="w-1 h-4 bg-[#EC4141] rounded-full"></span>
+        <span class="w-1 h-4 bg-brand rounded-full"></span>
         快捷键
       </h2>
 
@@ -153,8 +153,8 @@ const handleShortcutCapture = (scope: ShortcutScope, actionId: ShortcutActionId,
             @keydown="handleShortcutCapture('local', row.actionId, $event)"
             class="w-full rounded-full border px-4 py-3 text-left text-sm transition-all backdrop-blur-md"
             :class="isCapturing('local', row.actionId)
-              ? 'border-[#EC4141] bg-red-500/10 text-[#EC4141] dark:bg-red-500/20 shadow-[0_0_12px_rgba(236,65,65,0.2)]'
-              : 'border-white/30 bg-white/40 text-gray-800 shadow-sm hover:border-[#EC4141] hover:text-[#EC4141] hover:bg-white/50 dark:border-white/10 dark:bg-white/10 dark:text-gray-200 dark:hover:bg-white/20 dark:hover:border-[#EC4141]'"
+              ? 'border-brand bg-red-500/10 text-brand dark:bg-red-500/20 shadow-[0_0_12px_rgba(236,65,65,0.2)]'
+              : 'border-white/30 bg-white/40 text-gray-800 shadow-sm hover:border-brand hover:text-brand hover:bg-white/50 dark:border-white/10 dark:bg-white/10 dark:text-gray-200 dark:hover:bg-white/20 dark:hover:border-brand'"
           >
             {{ isCapturing('local', row.actionId) ? '按下新的快捷键' : formatShortcutBinding(row.localBinding) }}
           </button>
@@ -167,10 +167,10 @@ const handleShortcutCapture = (scope: ShortcutScope, actionId: ShortcutActionId,
             @keydown="handleShortcutCapture('global', row.actionId, $event)"
             class="w-full rounded-full border px-4 py-3 text-left text-sm transition-all backdrop-blur-md"
             :class="isCapturing('global', row.actionId)
-              ? 'border-[#EC4141] bg-red-500/10 text-[#EC4141] dark:bg-red-500/20 shadow-[0_0_12px_rgba(236,65,65,0.2)]'
+              ? 'border-brand bg-red-500/10 text-brand dark:bg-red-500/20 shadow-[0_0_12px_rgba(236,65,65,0.2)]'
               : occupiedActionIdSet.has(row.actionId)
                 ? 'border-[#f3b0b0] bg-[#f9ecec] text-[#b14c4c] shadow-sm hover:border-[#e78f8f] hover:bg-[#f7e4e4] dark:border-[#6a3030] dark:bg-[#3a1f1f]/80 dark:text-[#f2b1b1] dark:hover:border-[#874444] dark:hover:bg-[#472525]/80'
-              : 'border-white/30 bg-white/40 text-gray-800 shadow-sm hover:border-[#EC4141] hover:text-[#EC4141] hover:bg-white/50 dark:border-white/10 dark:bg-white/10 dark:text-gray-200 dark:hover:bg-white/20 dark:hover:border-[#EC4141]'"
+              : 'border-white/30 bg-white/40 text-gray-800 shadow-sm hover:border-brand hover:text-brand hover:bg-white/50 dark:border-white/10 dark:bg-white/10 dark:text-gray-200 dark:hover:bg-white/20 dark:hover:border-brand'"
           >
             {{ isCapturing('global', row.actionId) ? '按下新的快捷键' : formatShortcutBinding(row.globalBinding) }}
           </button>
@@ -187,7 +187,7 @@ const handleShortcutCapture = (scope: ShortcutScope, actionId: ShortcutActionId,
 
     <section class="space-y-3">
       <h2 class="text-sm font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
-        <span class="w-1 h-4 bg-[#EC4141] rounded-full"></span>
+        <span class="w-1 h-4 bg-brand rounded-full"></span>
         选项
       </h2>
 
@@ -200,7 +200,7 @@ const handleShortcutCapture = (scope: ShortcutScope, actionId: ShortcutActionId,
           <button
             @click="settings.shortcuts.enabled = !settings.shortcuts.enabled"
             class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none"
-            :class="settings.shortcuts.enabled ? 'bg-[#EC4141]' : 'bg-gray-300 dark:bg-gray-700'"
+            :class="settings.shortcuts.enabled ? 'bg-brand' : 'bg-gray-300 dark:bg-gray-700'"
           >
             <span
               class="inline-block h-4 w-4 transform rounded-full bg-white transition duration-200 ease-in-out shadow-sm"
@@ -217,7 +217,7 @@ const handleShortcutCapture = (scope: ShortcutScope, actionId: ShortcutActionId,
           <button
             @click="settings.shortcuts.globalEnabled = !settings.shortcuts.globalEnabled"
             class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none"
-            :class="settings.shortcuts.globalEnabled ? 'bg-[#EC4141]' : 'bg-gray-300 dark:bg-gray-700'"
+            :class="settings.shortcuts.globalEnabled ? 'bg-brand' : 'bg-gray-300 dark:bg-gray-700'"
           >
             <span
               class="inline-block h-4 w-4 transform rounded-full bg-white transition duration-200 ease-in-out shadow-sm"
@@ -241,7 +241,7 @@ const handleShortcutCapture = (scope: ShortcutScope, actionId: ShortcutActionId,
         <button
           type="button"
           @click="restoreDefaults"
-          class="text-xs px-4 py-2 bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-full text-gray-600 dark:text-gray-300 hover:text-[#EC4141] hover:border-[#EC4141] transition"
+          class="text-xs px-4 py-2 bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-full text-gray-600 dark:text-gray-300 hover:text-brand hover:border-brand transition"
         >
           恢复默认
         </button>

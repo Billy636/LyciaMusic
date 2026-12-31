@@ -1,5 +1,5 @@
 use super::cache;
-use super::repository::{replace_remote_files, update_song_cache_path, update_sync_status};
+use super::repository::{apply_remote_file_changes, update_sync_status};
 use super::types::{
     RemoteFileEntry, RemoteSourceCredentials, RemoteSyncProgress, RemoteSyncResult,
 };
@@ -10,17 +10,36 @@ use crate::music::types::Song;
 use rusqlite::params;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 const REMOTE_SYNC_PROGRESS_EVENT: &str = "remote-sync-progress";
 
-#[derive(Clone)]
+static SYNCING_SOURCES: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
+
+struct SyncGuard<'a>(&'a str);
+
+impl Drop for SyncGuard<'_> {
+    fn drop(&mut self) {
+        SYNCING_SOURCES
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(self.0);
+    }
+}
+
 struct RemoteSongSnapshot {
     etag: Option<String>,
     size: u64,
     modified_at: Option<String>,
     song: Option<Song>,
+}
+
+impl RemoteSongSnapshot {
+    fn attributes_changed(&self, file: &RemoteFileEntry) -> bool {
+        self.etag != file.etag || self.size != file.size || self.modified_at != file.modified_at
+    }
 }
 
 fn extension_from_path(path: &str) -> String {
@@ -219,24 +238,25 @@ async fn cache_and_parse_remote_song(
     app: &AppHandle,
     source: &RemoteSourceCredentials,
     file: &RemoteFileEntry,
-) -> (Song, Option<String>) {
+) -> (Option<Song>, Option<String>) {
     let remote_uri = file.remote_uri(&source.id);
+    let version =
+        cache::cache_version(file.etag.as_deref(), file.size, file.modified_at.as_deref());
     let cache_path = cache::cache_remote_file(
         app,
         source,
         &file.remote_path,
         &remote_uri,
-        file.etag.as_deref(),
+        version.as_deref(),
     )
     .await;
 
     match cache_path {
-        Ok(cache_path) => {
-            let parsed = song_from_cached_remote_file(source, file, Path::new(&cache_path))
-                .unwrap_or_else(|| song_for_remote_index(source, file));
-            (parsed, Some(cache_path))
-        }
-        Err(_) => (song_for_remote_index(source, file), None),
+        Ok(cache_path) => (
+            song_from_cached_remote_file(source, file, Path::new(&cache_path)),
+            Some(cache_path),
+        ),
+        Err(_) => (None, None),
     }
 }
 
@@ -270,9 +290,6 @@ fn remote_file_needs_refresh(
     let Some(snapshot) = snapshot else {
         return true;
     };
-    if snapshot.song.is_none() {
-        return true;
-    }
     if snapshot
         .song
         .as_ref()
@@ -286,13 +303,7 @@ fn remote_file_needs_refresh(
         (Some(previous), Some(current)) if !previous.is_empty() && !current.is_empty() => {
             previous != current
         }
-        _ => {
-            snapshot.size != file.size
-                || match (snapshot.modified_at.as_deref(), file.modified_at.as_deref()) {
-                    (Some(previous), Some(current)) => previous != current,
-                    _ => false,
-                }
-        }
+        _ => snapshot.attributes_changed(file),
     }
 }
 
@@ -331,7 +342,11 @@ fn load_remote_song_snapshots(
                 s.disc_number,
                 s.added_at,
                 s.file_modified_at,
-                s.comment
+                s.comment,
+                s.tagged_artist_names,
+                s.tagged_album_artist,
+                s.artist_credit_override,
+                s.genre
              FROM remote_files rf
              LEFT JOIN songs s ON s.path = rf.remote_uri
              WHERE rf.source_id = ?1 AND rf.is_audio = 1",
@@ -361,9 +376,13 @@ fn load_remote_song_snapshots(
                         artist: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
                         artist_names,
                         effective_artist_names,
-                        tagged_artist_names: None,
-                        tagged_album_artist: None,
-                        artist_credit_override: None,
+                        tagged_artist_names: row
+                            .get::<_, Option<String>>(29)?
+                            .and_then(|raw| serde_json::from_str(&raw).ok()),
+                        tagged_album_artist: row.get(30)?,
+                        artist_credit_override: row
+                            .get::<_, Option<String>>(31)?
+                            .and_then(|raw| serde_json::from_str(&raw).ok()),
                         album: row.get::<_, Option<String>>(10)?.unwrap_or_default(),
                         album_artist: row.get::<_, Option<String>>(11)?.unwrap_or_default(),
                         album_key: row.get::<_, Option<String>>(12)?.unwrap_or_default(),
@@ -386,7 +405,7 @@ fn load_remote_song_snapshots(
                         cue_start_offset: None,
                         cue_end_offset: None,
                         comment: row.get::<_, Option<String>>(28)?,
-                        genre: Some(String::new()),
+                        genre: row.get(32)?,
                         artist_avatar_path: None,
                     })
                 }
@@ -437,39 +456,39 @@ fn emit_sync_progress(
     );
 }
 
-fn existing_remote_song_paths(
-    conn: &rusqlite::Connection,
-    source_id: &str,
-) -> Result<Vec<String>, String> {
-    let mut stmt = conn
-        .prepare("SELECT path FROM songs WHERE remote_source_id = ?1")
-        .map_err(|error| error.to_string())?;
-    let rows = stmt
-        .query_map([source_id], |row| row.get::<_, String>(0))
-        .map_err(|error| error.to_string())?;
-    Ok(rows.filter_map(Result::ok).collect())
-}
-
 fn mark_remote_songs(
     conn: &rusqlite::Connection,
     source: &RemoteSourceCredentials,
-    files: &[RemoteFileEntry],
+    files: &[(&RemoteFileEntry, Option<String>)],
+    changed_uris: &mut HashSet<String>,
 ) -> Result<(), String> {
+    if files.is_empty() {
+        return Ok(());
+    }
     let mut stmt = conn
         .prepare(
             "UPDATE songs
              SET source_type = 'remote',
                  remote_source_id = ?1,
                  remote_uri = ?2,
-                 remote_etag = ?3
-             WHERE path = ?2",
+                 remote_etag = ?3,
+                 cache_path = ?4
+             WHERE path = ?2 AND (
+                source_type != 'remote' OR remote_source_id IS NOT ?1 OR remote_uri IS NOT ?2
+                OR remote_etag IS NOT ?3 OR cache_path IS NOT ?4
+             )",
         )
         .map_err(|error| error.to_string())?;
 
-    for file in files {
+    for (file, cache_path) in files {
         let remote_uri = file.remote_uri(&source.id);
-        stmt.execute(params![&source.id, remote_uri, &file.etag])
-            .map_err(|error| error.to_string())?;
+        if stmt
+            .execute(params![&source.id, remote_uri, &file.etag, cache_path])
+            .map_err(|error| error.to_string())?
+            > 0
+        {
+            changed_uris.insert(remote_uri);
+        }
     }
 
     Ok(())
@@ -480,15 +499,22 @@ pub(crate) async fn sync_source(
     db_conn: Arc<Mutex<rusqlite::Connection>>,
     source: RemoteSourceCredentials,
 ) -> Result<RemoteSyncResult, String> {
+    if !SYNCING_SOURCES
+        .lock()
+        .map_err(|error| error.to_string())?
+        .insert(source.id.clone())
+    {
+        return Err("此远程音乐库正在同步".to_string());
+    }
+    let _guard = SyncGuard(&source.id);
+    let scan_source = LibraryScanSource::Remote {
+        source_id: source.id.clone(),
+    };
     let settings = {
         let conn = db_conn.lock().map_err(|error| error.to_string())?;
-        load_settings(
-            &conn,
-            &LibraryScanSource::Remote {
-                source_id: source.id.clone(),
-            },
-        )?
+        load_settings(&conn, &scan_source)?
     };
+    let settings_snapshot = serde_json::to_value(&settings).map_err(|error| error.to_string())?;
     emit_sync_progress(
         &app,
         &source.id,
@@ -509,7 +535,7 @@ pub(crate) async fn sync_source(
             return Err(error);
         }
     };
-    let snapshots = {
+    let mut snapshots = {
         let conn = db_conn.lock().map_err(|error| error.to_string())?;
         match load_remote_song_snapshots(&conn, &source.id) {
             Ok(snapshots) => snapshots,
@@ -521,36 +547,101 @@ pub(crate) async fn sync_source(
         }
     };
 
-    let mut songs = Vec::with_capacity(files.len());
+    let mut to_add = Vec::new();
+    let mut to_update = Vec::new();
+    let mut file_changes = Vec::new();
     let mut cache_updates = Vec::new();
+    let mut changed_uris = HashSet::new();
+    let splitter = settings.artist_rules.compile()?;
     let total = files.len();
+    let mut parsed_songs = 0;
+    let mut failed_refreshes = 0;
+    let mut last_progress = Instant::now();
     for (index, file) in files.iter().enumerate() {
         let current = index + 1;
-        emit_sync_progress(
-            &app,
-            &source.id,
-            "parsing",
-            current,
-            total,
-            format!("正在解析 {}", file.name),
-            false,
-            false,
-        );
+        if current == 1 || current == total || last_progress.elapsed() >= Duration::from_millis(100)
+        {
+            emit_sync_progress(
+                &app,
+                &source.id,
+                "parsing",
+                current,
+                total,
+                format!("正在解析 {}", file.name),
+                false,
+                false,
+            );
+            last_progress = Instant::now();
+        }
         let remote_uri = file.remote_uri(&source.id);
-        if let Some(snapshot) = snapshots.get(&remote_uri) {
-            if !remote_file_needs_refresh(Some(snapshot), file) {
-                if let Some(song) = snapshot.song.clone() {
-                    songs.push(song);
+        let snapshot = snapshots.remove(&remote_uri);
+        let refresh = remote_file_needs_refresh(snapshot.as_ref(), file);
+        let changed = snapshot
+            .as_ref()
+            .is_none_or(|old| old.attributes_changed(file));
+        let previous = snapshot.and_then(|old| old.song);
+        if refresh {
+            let (parsed, cache_path) = cache_and_parse_remote_song(&app, &source, file).await;
+            failed_refreshes += usize::from(
+                cache_path.is_none() || (changed && previous.is_some() && parsed.is_none()),
+            );
+            parsed_songs += usize::from(parsed.is_some());
+            // A failed refresh must not replace good metadata with a filename
+            // or advance the fingerprint that triggers the next retry.
+            if changed && previous.is_some() && parsed.is_none() {
+                continue;
+            }
+            cache_updates.push((file, cache_path));
+            if changed {
+                file_changes.push(file);
+            }
+            if let Some(old) = &previous {
+                // Some formats never supply every technical field. Retrying
+                // the same incomplete record must not rebuild its relations.
+                if let Some(mut song) = parsed.filter(|song| {
+                    changed
+                        || song.duration != old.duration
+                        || song.bitrate != old.bitrate
+                        || song.sample_rate != old.sample_rate
+                }) {
+                    song.artist_credit_override
+                        .clone_from(&old.artist_credit_override);
+                    song.added_at = old.added_at;
+                    splitter.apply_remote(&mut song);
+                    to_update.push(song);
                     continue;
                 }
+            } else {
+                let mut song = parsed.unwrap_or_else(|| song_for_remote_index(&source, file));
+                splitter.apply_remote(&mut song);
+                to_add.push(song);
+                continue;
+            }
+        } else if changed {
+            // A stable ETag avoids parsing, even if ancillary attributes changed.
+            file_changes.push(file);
+            changed_uris.insert(remote_uri);
+        }
+        if let Some(mut song) = previous {
+            let names = splitter.resolve(&song);
+            if song.artist_names != names
+                || (!song.collapse_artist_credits && song.effective_artist_names != names)
+            {
+                song.artist_names = names;
+                if !song.collapse_artist_credits {
+                    song.effective_artist_names.clone_from(&song.artist_names);
+                }
+                to_update.push(song);
             }
         }
-        let (song, cache_path) = cache_and_parse_remote_song(&app, &source, file).await;
-        if let Some(cache_path) = cache_path {
-            cache_updates.push((remote_uri, cache_path));
-        }
-        songs.push(song);
     }
+    let warning = (failed_refreshes > 0)
+        .then(|| format!("有 {failed_refreshes} 个远程文件未能更新，已暂缓删除旧记录"));
+    let to_delete = if warning.is_none() {
+        snapshots.into_keys().collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
 
     emit_sync_progress(
         &app,
@@ -564,23 +655,38 @@ pub(crate) async fn sync_source(
     );
     let write_result = (|| -> Result<(), String> {
         let mut conn = db_conn.lock().map_err(|error| error.to_string())?;
-        let next_paths = songs
-            .iter()
-            .map(|song| song.path.clone())
-            .collect::<HashSet<_>>();
-        let to_delete = existing_remote_song_paths(&conn, &source.id)?
-            .into_iter()
-            .filter(|path| !next_paths.contains(path))
-            .collect::<Vec<_>>();
-
-        replace_remote_files(&mut conn, &source.id, &files)?;
-        apply_scan_changes(&mut conn, &songs, &[], &to_delete, None)?;
-        mark_remote_songs(&conn, &source, &files)?;
-        for (remote_uri, cache_path) in &cache_updates {
-            update_song_cache_path(&conn, remote_uri, cache_path)?;
+        let tx = conn.transaction().map_err(|error| error.to_string())?;
+        let same_source: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM remote_sources
+                 WHERE id = ?1 AND base_url = ?2 AND root_path = ?3
+                   AND username IS ?4 AND updated_at = ?5)",
+                params![
+                    &source.id,
+                    &source.base_url,
+                    &source.root_path,
+                    &source.username,
+                    source.updated_at
+                ],
+                |row| row.get(0),
+            )
+            .map_err(|error| error.to_string())?;
+        if !same_source {
+            return Err("同步期间远程音乐库已变更，请重新同步".to_string());
         }
-        update_sync_status(&conn, &source.id, None)?;
-        Ok(())
+        // An exclusion or extension change invalidates inferred deletions.
+        // Compare all normalized rules, including artist splitting, before writing.
+        let current_settings = load_settings(&tx, &scan_source)?;
+        if serde_json::to_value(&current_settings).map_err(|error| error.to_string())?
+            != settings_snapshot
+        {
+            return Err("同步期间扫描设置已变更，请重新同步".to_string());
+        }
+        apply_scan_changes(&tx, &to_add, &to_update, &to_delete, None)?;
+        apply_remote_file_changes(&tx, &source.id, &file_changes, &to_delete)?;
+        mark_remote_songs(&tx, &source, &cache_updates, &mut changed_uris)?;
+        update_sync_status(&tx, &source.id, warning.as_deref())?;
+        tx.commit().map_err(|error| error.to_string())
     })();
 
     if let Err(error) = write_result {
@@ -606,15 +712,19 @@ pub(crate) async fn sync_source(
         "complete",
         total,
         total,
-        "同步完成",
+        warning.as_deref().unwrap_or("同步完成"),
         true,
         false,
     );
+    changed_uris.extend(to_delete);
+    changed_uris.extend(to_add.into_iter().chain(to_update).map(|song| song.path));
     Ok(RemoteSyncResult {
-        source_id: source.id,
+        source_id: source.id.clone(),
         indexed_files: files.len(),
         audio_files: files.len(),
-        parsed_songs: songs.len(),
+        parsed_songs,
+        warning,
+        changed_uris: changed_uris.into_iter().collect(),
     })
 }
 

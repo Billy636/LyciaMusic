@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, defineAsyncComponent, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import type { LyricLineMouseEvent } from '@applemusic-like-lyrics/core';
 import {
@@ -8,20 +8,21 @@ import {
   type LyricLine,
   useLyrics,
 } from '../../composables/lyrics';
-import { usePlayer } from '../../composables/player';
+import { usePlaybackController } from '../../features/playback/usePlaybackController';
 import { useRenderingPower } from '../../composables/renderingPower';
 import { usePlaybackStore } from '../../features/playback/store';
 import { useSettingsStore } from '../../features/settings/store';
-import AmlLyricPlayer from './AmlLyricPlayer.vue';
+import { isDirectPointer } from '../../utils/touchClickSupport';
 import LightLyricPlayer from './LightLyricPlayer.vue';
 import { getPlaybackSeekSecondsForAmlLine } from './amllSeekLayout';
 import { getAmlLineSourceStartTime } from './lyricPlaybackTiming';
 import { useAmlDisplayLines } from './useAmlDisplayLines';
 import { readLyricsAppearanceDraft, type LyricsAppearanceDraft } from './useLyricsAppearanceDraft';
 
+const AmlLyricPlayer = defineAsyncComponent(() => import('./AmlLyricPlayer.vue'));
 const props = defineProps<{ appearancePreview?: LyricsAppearanceDraft }>();
 const { parsedLyrics, nativeAmlLyrics, lyricsSettings, lyricsStatus } = useLyrics();
-const { playAt, currentTime, isPlaying, currentSong, showPlayerDetail } = usePlayer();
+const { playAt, currentTime, isPlaying, currentSong, showPlayerDetail } = usePlaybackController();
 const { isMainWindowLowPower } = useRenderingPower();
 const { audioDelay } = storeToRefs(useSettingsStore());
 const { clockRevision, seekRevision } = storeToRefs(usePlaybackStore());
@@ -56,7 +57,7 @@ let directInput = false;
 let tapId = 0;
 let previousTap: { song: string | undefined; time: number; at: number; id: number } | null = null;
 function beginPointer(event: PointerEvent) {
-  directInput = event.pointerType === 'touch' || event.pointerType === 'pen';
+  directInput = isDirectPointer(event);
   tapId++;
 }
 function acceptLineTap(time: number) {
@@ -195,7 +196,7 @@ async function handleLightLineClick(line: LyricLine) {
 }
 
 .lyrics-writing-vertical .amll-host :deep(.amll-lyric-player) {
-  --amll-lp-font-size: calc(clamp(22px, 3.6vh, 40px) * var(--lyrics-font-scale, 1));
+  --amll-lp-font-size: calc(clamp(22px, 3.6cqh, 40px) * var(--lyrics-font-scale, 1));
   --amll-lp-line-width-aspect: 0.9;
   line-height: 1.5;
   letter-spacing: 0.1em;
@@ -214,17 +215,16 @@ async function handleLightLineClick(line: LyricLine) {
 .amll-host :deep(.amll-lyric-player) {
   --amll-lp-color: rgba(255, 255, 255, 0.95);
   --amll-lp-bg-color: transparent;
-  --amll-lp-font-size: calc(max(max(5vh, 2.5vw), 12px) * var(--lyrics-font-scale, 1));
+  --amll-lp-font-size: calc(max(max(5cqh, 2.5cqw), 12px) * var(--lyrics-font-scale, 1));
   font-family: var(--lyrics-font-family, system-ui, sans-serif);
 }
 
-/* AMLL 0.6 keeps translation as the second child and romanization as the third;
-   the two share a class, so target the translation slot independently. */
-.amll-host :deep(.amll-lyric-player [class*="_lyricSubLine"]:nth-child(2)) {
+/* Scale the translation independently of the romanization. */
+.amll-host :deep(.amll-lyric-player [data-amll-role="translation"]) {
   font-size: calc(max(0.5em, 10px) * var(--lyrics-translation-font-scale, 1));
 }
 
-/* AMLL 0.6 skin: retain its layout/duet structure and only change appearance. */
+/* Preserve AMLL's native layout and duet alignment. */
 .amll-host :deep(.amll-lyric-player [class*="_lyricLineWrapper"]) {
   padding-top: calc(0.4em * var(--lyrics-line-gap, 1));
   padding-bottom: calc(0.4em * var(--lyrics-line-gap, 1));
@@ -267,13 +267,13 @@ async function handleLightLineClick(line: LyricLine) {
   --light-align-items: flex-end;
 }
 
-@media screen and (max-width: 768px) {
+@container detail-viewport (max-width: 768px) {
   .amll-host :deep(.amll-lyric-player) {
-    --amll-lp-font-size: calc(max(8vw, 12px) * var(--lyrics-font-scale, 1));
+    --amll-lp-font-size: calc(max(8cqw, 12px) * var(--lyrics-font-scale, 1));
   }
 
   .lyrics-writing-vertical .amll-host :deep(.amll-lyric-player) {
-    --amll-lp-font-size: calc(clamp(20px, 4vw, 30px) * var(--lyrics-font-scale, 1));
+    --amll-lp-font-size: calc(clamp(20px, 4cqw, 30px) * var(--lyrics-font-scale, 1));
   }
 }
 

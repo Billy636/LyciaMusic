@@ -58,7 +58,7 @@ export function useHomePageModel() {
     folderTree,
     searchQuery,
   } = usePlayerLibraryView();
-  const { playSong } = usePlaybackController();
+  const { playSong, stopPlaybackAndReset } = usePlaybackController();
   const { loadSong } = useLibrarySongResolver();
   const { loadFolderViewSongPaths } = useLibraryFolderSongPathCache();
   const {
@@ -177,6 +177,7 @@ export function useHomePageModel() {
     confirmBatchMove,
     openConfirm,
   } = useHomeBatchActions({
+    stopPlayback: stopPlaybackAndReset,
     currentViewMode,
     filterCondition,
     selectedPaths,
@@ -331,8 +332,9 @@ export function useHomePageModel() {
       }
 
       showToast('刷新成功', 'success');
-    } catch (error: any) {
-      showToast(`刷新失败: ${error?.message || error}`, 'error');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      showToast(`刷新未完成，${message.split('\n')[0]}。详情请查看音乐库设置`, 'error');
     }
   };
 

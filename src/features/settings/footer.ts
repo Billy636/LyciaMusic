@@ -12,6 +12,7 @@ export const FOOTER_ACTIONS: { id: FooterActionId; label: string; position: Foot
   { id: 'pin', label: '固定底栏', position: 'more' },
   { id: 'progress', label: '进度条显示开关', position: 'more' },
   { id: 'more', label: '更多底栏操作', position: 'right' },
+  { id: 'playerCover', label: '播放页封面开关', position: 'right', detailOnly: true },
   { id: 'lyricsStyle', label: '歌词样式', position: 'right', detailOnly: true },
   { id: 'visualizer', label: '音频频谱开关', position: 'more', detailOnly: true },
 ];
@@ -32,14 +33,14 @@ export function createDefaultFooterSettings(): FooterSettings {
   const main = FOOTER_ACTIONS.filter(action => !action.detailOnly).map(({ id, position }) => ({ id, position }));
   const detailExtras = FOOTER_ACTIONS.filter(action => action.detailOnly).map(({ id, position }) => ({ id, position }));
   return {
-    version: 1, linked: true, coverShape: { main: 'square', detail: 'square' }, main, detail: main.map(item => ({ ...item })),
+    version: 2, linked: true, coverShape: { main: 'rounded', detail: 'rounded' }, main, detail: main.map(item => ({ ...item })),
     detailExtras,
-    detailOrder: legacyDetailOrder(main, detailExtras),
+    detailOrder: resolveDetailOrder(main, detailExtras),
     spacing: { main: { controls: 24, utilities: 8 }, detail: { controls: 24, utilities: 8 } },
     placement: { main: {}, detail: {} },
     behavior: {
-      main: { info: 'song', progress: 'always', lastVisibleProgress: 'always', autoHide: false, visualizer: false },
-      detail: { info: 'time', progress: 'always', lastVisibleProgress: 'always', autoHide: true, visualizer: true },
+      main: { info: 'song', progress: 'always', lastVisibleProgress: 'always', autoHide: false, visualizer: false, coverRotate: true },
+      detail: { info: 'time', progress: 'always', lastVisibleProgress: 'always', autoHide: true, visualizer: true, coverRotate: true },
     },
   };
 }
@@ -71,6 +72,7 @@ function normalizeBehavior(value: unknown, fallback: FooterBehavior): FooterBeha
       ? raw.progressColor.toLowerCase() : '',
     autoHide: typeof raw.autoHide === 'boolean' ? raw.autoHide : fallback.autoHide,
     visualizer: typeof raw.visualizer === 'boolean' ? raw.visualizer : fallback.visualizer,
+    coverRotate: typeof raw.coverRotate === 'boolean' ? raw.coverRotate : true,
   };
 }
 
@@ -86,15 +88,15 @@ export function normalizeFooterSettings(value: unknown): FooterSettings {
   const main = normalizeLayout(raw.main, defaults.main), detail = normalizeLayout(raw.detail, defaults.detail);
   const detailExtras = normalizeLayout(raw.detailExtras, defaults.detailExtras);
   const linked = typeof raw.linked === 'boolean' ? raw.linked : defaults.linked;
-  // Older versions stored one shape for both scenes, including unlinked layouts.
-  const legacyShape = raw.coverShape === 'circle' ? 'circle' : 'square';
+  // Older settings stored a single shape. In v1 "square" still had rounded corners.
   const shapes = object(raw.coverShape);
-  const normalizeShape = (value: unknown): FooterCoverShape => value === 'square' || value === 'circle' ? value : legacyShape;
+  const normalizeShape = (value: unknown = raw.coverShape): FooterCoverShape => {
+    if (value === 'circle') return 'circle';
+    if (value === 'square' && typeof raw.version === 'number' && raw.version >= 2) return 'square';
+    return 'rounded';
+  };
   const mainShape = normalizeShape(shapes.main);
-  const fallbackOrder = legacyDetailOrder(linked ? main : detail, detailExtras);
-  const detailOrder = Array.isArray(raw.detailOrder)
-    ? [...new Set(raw.detailOrder.filter((id): id is FooterActionId => fallbackOrder.includes(id as FooterActionId)))] : [];
-  detailOrder.push(...fallbackOrder.filter(id => !detailOrder.includes(id)));
+  const detailOrder = resolveDetailOrder(linked ? main : detail, detailExtras, raw.detailOrder);
   const spacing = object(raw.spacing);
   const placement = object(raw.placement);
   const normalizedBehavior = {
@@ -123,7 +125,7 @@ export function normalizeFooterSettings(value: unknown): FooterSettings {
     return { controls: clamp(entry.controls, 24, 8, 40), utilities: clamp(entry.utilities, 8, 0, 24) };
   };
   const normalized: FooterSettings = {
-    version: 1, linked, coverShape: { main: mainShape, detail: linked ? mainShape : normalizeShape(shapes.detail) }, main, detail, detailExtras, detailOrder,
+    version: 2, linked, coverShape: { main: mainShape, detail: linked ? mainShape : normalizeShape(shapes.detail) }, main, detail, detailExtras, detailOrder,
     spacing: { main: normalizeSpacing(spacing.main), detail: normalizeSpacing(spacing.detail) },
     placement: { main: normalizePlacement(placement.main, normalizedBehavior.main.info), detail: normalizePlacement(placement.detail, normalizedBehavior.detail.info) },
     behavior: normalizedBehavior,
@@ -151,15 +153,21 @@ export function migrateFooterSettings(read: (key: string) => string | null, show
   return settings;
 }
 
-function legacyDetailOrder(shared: FooterLayoutItem[], extras: FooterLayoutItem[]): FooterActionId[] {
+function resolveDetailOrder(shared: FooterLayoutItem[], extras: FooterLayoutItem[], saved?: unknown): FooterActionId[] {
   const moreIndex = shared.findIndex(item => item.id === 'more');
   const more = shared[moreIndex];
   // Preserve the previous trailing menu position in the playback page, while
   // honoring a user who places the trigger before other buttons in its region.
   const trailingMore = more && !shared.slice(moreIndex + 1).some(item => item.position === more.position);
-  return (trailingMore
+  const fallback = (trailingMore
     ? [...shared.slice(0, moreIndex), ...extras, ...shared.slice(moreIndex)]
     : [...shared, ...extras]).map(item => item.id);
+  const order = Array.isArray(saved)
+    ? [...new Set(saved.filter((id): id is FooterActionId => fallback.includes(id as FooterActionId)))] : [];
+  order.push(...fallback.filter(id => id !== 'playerCover' && !order.includes(id)));
+  // New and pre-cover layouts start beside volume. Keep any user-selected slot.
+  if (!order.includes('playerCover')) order.splice(order.indexOf('volume'), 0, 'playerCover');
+  return order;
 }
 
 export function effectiveFooterLayout(settings: FooterSettings, scene: FooterScene): FooterLayoutItem[] {

@@ -12,21 +12,21 @@ const props = defineProps<{
 defineEmits<{ activate: [event: MouseEvent]; enter: [event: MouseEvent | FocusEvent]; leave: [] }>();
 const label = computed(() => props.label ?? footerAction(props.id).label);
 const highlighted = computed(() => props.id === 'progress' ? props.progressHidden
-  : props.id !== 'pin' && props.id !== 'volume' && props.id !== 'lyricsStyle' && props.id !== 'more' && props.active);
+  : !['pin', 'volume', 'playerCover', 'lyricsStyle', 'more'].includes(props.id) && props.active);
 </script>
 
 <template>
   <button
     type="button"
     :title="label"
-    :aria-label="label"
+    :aria-label="id === 'playerCover' && !editing && !menu ? '显示播放页封面' : label"
     :aria-pressed="active"
     :aria-expanded="expanded"
     :disabled="disabled"
     :data-queue-trigger="!editing && id === 'queue' ? 'true' : undefined"
     :data-footer-action="editing ? undefined : id"
     class="footer-action rounded-md transition-colors disabled:cursor-default disabled:opacity-30"
-    :class="[{ 'footer-action--play': id === 'play' && !menu }, menu ? 'flex w-full items-center gap-3 px-3 py-2 text-left text-sm' : ['flex shrink-0 items-center justify-center', id === 'play' ? 'h-11 w-11' : 'h-8 w-8'], highlighted ? 'text-[#EC4141]' : id === 'play' && !menu ? 'text-current' : 'text-current opacity-80 hover:opacity-100']"
+    :class="[{ 'footer-action--play': id === 'play' && !menu }, menu ? 'flex w-full items-center gap-3 px-3 py-2 text-left text-sm' : ['flex shrink-0 items-center justify-center', id === 'play' ? 'h-11 w-11' : 'h-8 w-8'], highlighted ? 'text-brand' : id === 'play' && !menu ? 'text-current' : 'text-current opacity-80 hover:opacity-100']"
     @mousedown.stop
     @click.stop="$emit('activate', $event)"
     @mouseenter="$emit('enter', $event)"

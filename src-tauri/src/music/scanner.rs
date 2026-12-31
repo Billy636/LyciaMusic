@@ -2,12 +2,13 @@
 
 use super::tags::extract_text_metadata;
 use super::types::Song;
-use regex::Regex;
-use std::collections::HashSet;
+use super::artist_rules::{normalize_artist_names, ArtistRules, ArtistSplitter};
 use std::sync::{Mutex, OnceLock};
 
 #[path = "scanner/diff.rs"]
 mod diff;
+#[path = "scanner/folders.rs"]
+mod folders;
 #[path = "scanner/orchestrator.rs"]
 mod orchestrator;
 #[path = "scanner/parser.rs"]
@@ -17,13 +18,14 @@ mod progress;
 #[path = "scanner/repository.rs"]
 mod repository;
 
+pub(crate) use folders::{load_folder_children, load_folder_hierarchy};
 pub use orchestrator::{
-    get_folder_first_song, parse_audio_files, scan_folder_as_playlists, scan_folder_recursive,
-    scan_music_folder, scan_music_folder_paths, scan_single_directory_internal, set_song_artist_credits,
+    get_folder_first_song, parse_audio_files, scan_folder_as_playlists, scan_music_folder,
+    scan_music_folder_paths, scan_single_directory_internal, set_song_artist_credits,
 };
 pub(crate) use orchestrator::{persist_local_song_edit, scan_single_directory_summary_internal};
-pub(crate) use parser::parse_song_from_file;
 pub(crate) use parser::parse_audio_files_internal;
+pub(crate) use parser::parse_song_from_file;
 pub(crate) use repository::apply_scan_changes;
 
 pub(super) static LOCAL_METADATA_WRITE_LOCK: Mutex<()> = Mutex::new(());
@@ -125,50 +127,11 @@ fn pick_optional_tag_value(current: &str, candidate: Option<&str>) -> Option<Str
         .map(ToOwned::to_owned)
 }
 
-fn artist_split_regex() -> &'static Regex {
-    static REGEX: OnceLock<Regex> = OnceLock::new();
-    REGEX.get_or_init(|| {
-        Regex::new(r"(?i)[;；、]|\s+/\s+|\s+(?:feat|ft)\.?\s+").expect("artist split regex")
-    })
-}
-
 pub(super) fn split_artist_names(artist: &str) -> Vec<String> {
-    split_artist_credit(artist, false)
-}
-
-fn split_artist_credit(artist: &str, split_unspaced_slash: bool) -> Vec<String> {
-    let parts = artist_split_regex().split(artist);
-    let mut names = if split_unspaced_slash {
-        normalize_artist_names(parts.flat_map(|part| part.split('/')))
-    } else {
-        normalize_artist_names(parts)
-    };
-    if names.is_empty() && !artist.trim().is_empty() {
-        names.push(artist.trim().to_owned());
-    }
-    names
-}
-
-pub(super) fn normalize_artist_names<'a>(parts: impl IntoIterator<Item = &'a str>) -> Vec<String> {
-    let mut seen = HashSet::new();
-    parts
-        .into_iter()
-        .map(str::trim)
-        .filter(|name| !name.is_empty() && seen.insert(name.to_lowercase()))
-        .map(ToOwned::to_owned)
-        .collect()
-}
-
-pub(super) fn resolve_song_artist_names(song: &Song, split_unspaced_slash: bool) -> Vec<String> {
-    song.artist_credit_override
-        .as_ref()
-        .or_else(|| {
-            song.tagged_artist_names
-                .as_ref()
-                .filter(|names| !names.is_empty())
-        })
-        .cloned()
-        .unwrap_or_else(|| split_artist_credit(&song.artist, split_unspaced_slash))
+    static DEFAULT: OnceLock<ArtistSplitter> = OnceLock::new();
+    DEFAULT
+        .get_or_init(|| ArtistRules::default().compile().expect("default artist rules"))
+        .split(artist)
 }
 
 pub(super) fn primary_artist_name(song: &Song) -> String {

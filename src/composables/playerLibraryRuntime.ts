@@ -33,6 +33,22 @@ let libraryScanProfileId = 0;
 const BOOTSTRAP_SILENT_SCAN_DELAY_MS = 5000;
 const BOOTSTRAP_SILENT_SCAN_IDLE_TIMEOUT_MS = 2000;
 
+interface LibraryScanResult {
+  paths: string[];
+  folder_total: number;
+  failures: Array<{ folder: string; message: string }>;
+}
+
+const describeFailures = ({ failures, folder_total }: LibraryScanResult) => {
+  if (failures.length === 0) return '';
+  const summary = failures.length === folder_total
+    ? '所有目录扫描失败'
+    : `部分目录扫描失败（${failures.length}/${folder_total}）`;
+  const details = failures.map(({ folder, message }) =>
+    message.includes(folder) ? message : `${folder}：${message}`);
+  return [summary, ...details].join('\n');
+};
+
 const LIBRARY_SCAN_VISIBILITY_PRIORITY: Record<LibraryScanVisibility, number> = {
   silent: 1,
   inline: 2,
@@ -191,11 +207,17 @@ export const createPlayerLibraryRuntime = ({
 
       if (!queuedLibraryRefreshPromise) {
         queuedLibraryRefreshPromise = libraryRefreshPromise
+          // The first caller receives its own error. A queued retry must still run.
+          .catch(() => {})
           .then(async () => {
             while (queuedLibraryRefreshOptions) {
               const nextOptions = queuedLibraryRefreshOptions;
               queuedLibraryRefreshOptions = null;
-              await scanLibrary(nextOptions);
+              try {
+                await scanLibrary(nextOptions);
+              } catch (error) {
+                if (!queuedLibraryRefreshOptions) throw error;
+              }
             }
           })
           .finally(() => {
@@ -208,64 +230,66 @@ export const createPlayerLibraryRuntime = ({
 
     cancelScheduledLibraryRefresh();
 
-    if (libraryStore.libraryFolders.length === 0) {
-      flushBufferedLibraryScanBatch();
-      libraryStore.setLibrarySongs([]);
-      libraryStore.setSourceSongs([]);
-      libraryStore.setLibraryHierarchy([]);
-      libraryStore.setArtistCatalog([]);
-      libraryStore.setAlbumCatalog([]);
-      libraryStore.setGenreCatalog([]);
-      clearLibraryPathCaches();
-      refreshStateSongReferences([]);
-      libraryStore.setLibraryScanSession(null);
-      libraryStore.setLibraryScanProgress(null);
-      libraryStore.setLastLibraryScanError(null);
-      if (isProfilingEnabled()) {
-        console.log(
-          `[Profiling] scanLibrary#${profileId} skipped empty library in ${(performance.now() - profileStart).toFixed(2)}ms`,
-        );
-      }
-      return Promise.resolve();
-    }
-
     const session = startLibraryScanSession(resolvedOptions);
+    libraryStore.syncingSongPaths = true;
     beginLibraryScanProgress(session);
     libraryStore.setLastLibraryScanError(null);
     const scanStartLibraryDataVersion = libraryStore.libraryDataVersion;
 
     libraryRefreshPromise = (async () => {
+      let scanFailure = '';
+      let paths: string[] = [];
       try {
         let scanEntries: Array<string | { path: string }>;
-        if (resolvedOptions.sourcePath) {
+        if (libraryStore.libraryFolders.length === 0 && !resolvedOptions.sourcePath) {
+          // Remote songs and linked playlists can outlive the last local root.
+          flushBufferedLibraryScanBatch();
+          scanEntries = await invoke<string[]>('get_library_song_paths_cached') ?? [];
+          libraryStore.setLibraryHierarchy([]);
+        } else if (resolvedOptions.sourcePath) {
           await invoke<string[]>('scan_music_folder_paths', {
             folderPath: resolvedOptions.sourcePath,
             minimumDurationSeconds: settingsStore.settings.libraryMinDurationSeconds,
           });
           scanEntries = await invoke<Array<string | { path: string }>>('get_library_song_paths_cached');
         } else {
-          scanEntries = await invoke<Array<string | { path: string }>>('scan_library', {
+          const result = await invoke<LibraryScanResult | string[]>('scan_library', {
             minimumDurationSeconds: settingsStore.settings.libraryMinDurationSeconds,
             ...(resolvedOptions.trigger === 'bootstrap' && !settingsStore.settings.autoScanLibraryOnStartup
               ? { artistCreditsOnly: true }
               : {}),
           });
+          scanEntries = Array.isArray(result) ? result : result.paths;
+          if (!Array.isArray(result)) scanFailure = describeFailures(result);
         }
-        const paths = scanEntries
+        // Drain any last batch before installing the authoritative snapshot.
+        flushBufferedLibraryScanBatch();
+        paths = scanEntries
           .map(entry => typeof entry === 'string' ? entry : entry.path)
           .filter(Boolean);
         libraryStore.setCanonicalSongOrder(paths);
         libraryStore.setSourceSongOrder(paths);
 
+        if (!paths.length) {
+          libraryStore.setArtistCatalog([]);
+          libraryStore.setAlbumCatalog([]);
+          libraryStore.setGenreCatalog([]);
+          refreshStateSongReferences([]);
+        }
         if (libraryStore.libraryDataVersion !== scanStartLibraryDataVersion) {
           clearLibraryPathCaches();
+        } else if (resolvedOptions.trigger !== 'bootstrap') {
+          // A manual refresh must re-read ordering even if membership is unchanged.
+          clearLibraryAllSongPathCache();
         }
+        libraryStore.syncingSongPaths = false;
         await Promise.all([
           fetchLibraryFolders(),
           fetchFolderTree(),
-          loadLibraryCatalogsFromCache(),
+          paths.length ? loadLibraryCatalogsFromCache() : undefined,
         ]);
 
+        if (scanFailure) throw new Error(scanFailure);
         if (!libraryStore.libraryScanProgress?.done) {
           finalizeLibraryScanProgress(paths);
         }
@@ -278,7 +302,7 @@ export const createPlayerLibraryRuntime = ({
         console.error('Library scan failed:', error);
         const errorMessage = error instanceof Error ? error.message : String(error);
         libraryStore.setLastLibraryScanError(errorMessage);
-        finalizeLibraryScanProgress([], true, errorMessage || '扫描音乐库时出现问题');
+        finalizeLibraryScanProgress(paths, true, errorMessage || '扫描音乐库时出现问题');
         if (session.visibility === 'silent') {
           onSilentScanError(errorMessage);
         }
@@ -287,7 +311,9 @@ export const createPlayerLibraryRuntime = ({
             `[Profiling] scanLibrary#${profileId} failed in ${(performance.now() - profileStart).toFixed(2)}ms`,
           );
         }
+        if (resolvedOptions.trigger !== 'bootstrap') throw error;
       } finally {
+        libraryStore.syncingSongPaths = false;
         libraryRefreshPromise = null;
       }
     })();
@@ -365,6 +391,7 @@ export const createPlayerLibraryRuntime = ({
 
   return {
     bootstrapLibrary,
+    clearLibraryPathCaches,
     loadLibraryCatalogsFromCache,
     loadLibrarySongsFromCache,
     scanLibrary,

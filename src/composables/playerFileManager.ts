@@ -2,6 +2,7 @@ import { storeToRefs } from 'pinia';
 import type { FolderNode, LibrarySong, Song } from '../types';
 
 import { fileApi } from '../services/tauri/fileApi';
+import type { MovedMusicFilePath } from '../services/tauri/contracts';
 import { useCollectionsStore } from '../features/collections/store';
 import { useLibraryStore } from '../features/library/store';
 import { useFolderAlbumCollections } from '../features/library/useFolderAlbumCollections';
@@ -13,10 +14,12 @@ import { useLibraryCollectionSongPathCache } from './useLibraryCollectionSongPat
 import { useLibraryDetailSongPathCache } from './useLibraryDetailSongPathCache';
 import { useLibraryFolderSongPathCache } from './useLibraryFolderSongPathCache';
 import { useLibrarySongResolver } from './useLibrarySongResolver';
-import { removeSongPathsFromPlaybackState } from './playbackCleanup';
+import { matchesPlaybackFile, removeSongPathsFromPlaybackState } from './playbackCleanup';
 import { remapFolderPath } from '../utils/folderMove';
 
 interface CreatePlayerFileManagerDeps {
+  stopPlayback?: () => Promise<void>;
+  collectScanDeletions?: <T>(scan: () => Promise<T>) => Promise<{ result: T; deleted: Set<string> }>;
   removeLibraryFolderLinked: (
     path: string,
     options?: { showToast?: boolean }
@@ -56,6 +59,8 @@ const isSongInFolderScope = (folderPath: string, songPath: string) => {
 };
 
 export const createPlayerFileManager = ({
+  stopPlayback,
+  collectScanDeletions,
   removeLibraryFolderLinked,
   removeFromHistory,
   onSongPathsMoved,
@@ -100,6 +105,11 @@ export const createPlayerFileManager = ({
   };
 
   const deleteFolder = async (path: string) => {
+    const song = currentSong.value;
+    if (song && (isSongInFolderScope(path, song.path)
+      || (song.cue_source_path && isSongInFolderScope(path, song.cue_source_path)))) {
+      await stopPlayback?.();
+    }
     await fileApi.deleteFolder(path);
 
     const isRoot = libraryHierarchy.value.some(node => node.path === path);
@@ -112,12 +122,17 @@ export const createPlayerFileManager = ({
   };
 
   const applyMovedPathState = (remap: (path: string) => string) => {
-    const remapSong = (song: Song): Song => ({
-      ...song,
-      path: remap(song.path),
-      cue_source_path: song.cue_source_path ? remap(song.cue_source_path) : song.cue_source_path,
-      cover_thumb_path: song.cover_thumb_path ? remap(song.cover_thumb_path) : song.cover_thumb_path,
-    });
+    const remapSong = (song: Song): Song => {
+      const path = remap(song.path);
+      const fileName = path.split(/[\\/]/).pop();
+      return {
+        ...song,
+        path,
+        name: fileName && !song.cue_source_path && fileName !== song.path.split(/[\\/]/).pop() ? fileName : song.name,
+        cue_source_path: song.cue_source_path ? remap(song.cue_source_path) : song.cue_source_path,
+        cover_thumb_path: song.cover_thumb_path ? remap(song.cover_thumb_path) : song.cover_thumb_path,
+      };
+    };
     const hasMovedPath = (song: Song) => remap(song.path) !== song.path
       || !!(song.cue_source_path && remap(song.cue_source_path) !== song.cue_source_path)
       || !!(song.cover_thumb_path && remap(song.cover_thumb_path) !== song.cover_thumb_path);
@@ -172,10 +187,14 @@ export const createPlayerFileManager = ({
       .map(([folder, paths]) => [remap(folder), paths.map(remap)]));
     libraryStore.setArtistCatalog(libraryStore.artistCatalog.map(item => ({ ...item, firstSongPath: remap(item.firstSongPath) })));
     libraryStore.setAlbumCatalog(libraryStore.albumCatalog.map(item => ({ ...item, firstSongPath: remap(item.firstSongPath) })));
-    const overrides = settingsStore.settings.lyrics.readingOrderOverrides;
-    if (overrides) settingsStore.settings.lyrics.readingOrderOverrides = Object.fromEntries(
+    const remapOverrides = <T>(overrides: Record<string, T>) => Object.fromEntries(
       Object.entries(overrides).map(([path, value]) => [remap(path), value]),
     );
+    const { lyrics, theme } = settingsStore.settings;
+    if (lyrics.readingOrderOverrides) lyrics.readingOrderOverrides = remapOverrides(lyrics.readingOrderOverrides);
+    if (theme.playerBackgroundBrightnessOverrides) {
+      theme.playerBackgroundBrightnessOverrides = remapOverrides(theme.playerBackgroundBrightnessOverrides);
+    }
     navigationStore.currentFolderFilter = remap(navigationStore.currentFolderFilter);
     navigationStore.folderCollectionPath = remap(navigationStore.folderCollectionPath);
     try {
@@ -205,13 +224,16 @@ export const createPlayerFileManager = ({
     return result.new_path;
   });
 
-  const moveFilesToFolder = (paths: string[], targetFolder: string): Promise<number> => runFileMove(async () => {
-    const result = await fileApi.batchMoveMusicFiles(paths, targetFolder);
-    if (result.moved_paths.length === 0) return 0;
-
-    const movedPaths = new Map(result.moved_paths.map(({ old_path, new_path }) => [normalizePathForMatch(old_path), new_path]));
+  const applyMovedPaths = async (moves: MovedMusicFilePath[]) => {
+    if (!moves.length) return;
+    const movedPaths = new Map(moves.map(({ old_path, new_path }) => [normalizePathForMatch(old_path), new_path]));
     const currentSongChanged = applyMovedPathState(path => movedPaths.get(normalizePathForMatch(path)) ?? path);
     await refreshMovedPaths(currentSongChanged);
+  };
+
+  const moveFilesToFolder = (paths: string[], targetFolder: string): Promise<number> => runFileMove(async () => {
+    const result = await fileApi.batchMoveMusicFiles(paths, targetFolder);
+    await applyMovedPaths(result.moved_paths);
     return result.moved_paths.length;
   });
 
@@ -240,16 +262,19 @@ export const createPlayerFileManager = ({
       retainedPaths.add(normalizePathForMatch(activeSong.path));
     }
     if (forceMetadataRefresh) libraryStore.setLastLibraryScanError(null);
-    const newPaths = await fileApi.scanMusicFolderPaths(
+    const scan = () => fileApi.scanMusicFolderPaths(
       folderPath,
       settingsStore.settings.libraryMinDurationSeconds,
       forceMetadataRefresh,
     );
+    const { result: newPaths, deleted } = collectScanDeletions
+      ? await collectScanDeletions(scan)
+      : { result: await scan(), deleted: null };
     const normalizedNewPaths = new Map(newPaths.map(path => [normalizePathForMatch(path), path]));
     const normalizedOldPaths = new Set(previousScopedPaths.map(path => normalizePathForMatch(path)));
 
     const removedPaths = previousScopedPaths
-      .filter(path => !normalizedNewPaths.has(normalizePathForMatch(path)));
+      .filter(path => (!deleted || deleted.has(path)) && !normalizedNewPaths.has(normalizePathForMatch(path)));
     const addedPaths = newPaths.filter(path => !normalizedOldPaths.has(normalizePathForMatch(path)));
 
     const keepPath = (path: string) => !isSongInFolderScope(folderPath, path);
@@ -304,7 +329,8 @@ export const createPlayerFileManager = ({
       tempQueuePaths.value = tempQueuePaths.value.filter(path => !removedPathSet.has(normalizePathForMatch(path)));
 
       if (currentSong.value && removedPathSet.has(normalizePathForMatch(currentSong.value.path))) {
-        currentSong.value = null;
+        if (stopPlayback) await stopPlayback();
+        else playbackStore.resetCurrentTrack();
       }
     }
 
@@ -377,7 +403,9 @@ export const createPlayerFileManager = ({
 
   const deleteFromDisk = async (song: Song) => {
     try {
+      if (matchesPlaybackFile(currentSong.value, song.path)) await stopPlayback?.();
       await fileApi.deleteMusicFile(song.path);
+      if (matchesPlaybackFile(currentSong.value, song.path)) await stopPlayback?.();
       libraryStore.patchLibrarySongPaths({ added_paths: [], deleted_paths: [song.path] });
       favoritePaths.value = favoritePaths.value.filter(path => path !== song.path);
       removeSongPathsFromPlaybackState({ playQueuePaths, tempQueuePaths, currentSong }, [song.path]);
@@ -480,6 +508,7 @@ export const createPlayerFileManager = ({
     deleteFolder,
     moveFolderToFolder,
     moveFilePhysical,
+    applyMovedPaths,
     moveFilesToFolder,
     refreshFolder,
     removeFolder,

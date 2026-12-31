@@ -12,6 +12,7 @@ const props = withDefaults(defineProps<{
   min: number;
   max: number;
   sliderId?: string;
+  resetTitle?: string;
   buttonStep?: number;
   step?: number;
   factor?: number;
@@ -110,8 +111,8 @@ function reset() {
         :disabled="disabled" @change="onNumberChange" @keydown.enter.prevent="onNumberChange" />
       <span v-if="unit" class="snc-unit" aria-hidden="true">{{ unit }}</span>
     </label>
-    <button type="button" class="snc-reset" :disabled="disabled || isDefault" :title="`恢复默认：${formatDisplay(defaultValue * factor)}${unit}`"
-      :aria-label="`恢复默认${label}`" @click="reset"><RotateCcw :size="15" /></button>
+    <button type="button" class="snc-reset" :disabled="disabled || isDefault" :title="resetTitle ?? `恢复默认：${formatDisplay(defaultValue * factor)}${unit}`"
+      :aria-label="resetTitle ?? `恢复默认${label}`" @click="reset"><RotateCcw :size="15" /></button>
   </div>
 </template>
 
@@ -137,7 +138,7 @@ function reset() {
   transition: background-color 150ms, color 150ms;
 }
 .snc-adjust:hover:not(:disabled),
-.snc-reset:hover:not(:disabled) { color: #ec4141; background: rgb(236 65 65 / .08); }
+.snc-reset:hover:not(:disabled) { color: var(--app-accent); background: color-mix(in srgb, var(--app-accent) 8%, transparent); }
 .snc-adjust:disabled,
 .snc-reset:disabled { opacity: .3; cursor: default; }
 .snc-number-wrap {
@@ -151,7 +152,7 @@ function reset() {
   border-radius: 7px;
   transition: border-color 150ms, box-shadow 150ms;
 }
-.snc-number-wrap:focus-within { border-color: rgb(236 65 65 / .55); box-shadow: 0 0 0 3px rgb(236 65 65 / .1); }
+.snc-number-wrap:focus-within { border-color: color-mix(in srgb, var(--app-accent) 55%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-accent) 10%, transparent); }
 .snc-number {
   width: 34px;
   min-width: 0;
@@ -173,7 +174,7 @@ function reset() {
   height: 24px;
   appearance: none;
   border-radius: 999px;
-  background: linear-gradient(to right, #ec4141 var(--fill), rgb(128 128 128 / 20%) var(--fill)) center / 100% 5px no-repeat;
+  background: linear-gradient(to right, var(--app-accent) var(--fill), rgb(128 128 128 / 20%) var(--fill)) center / 100% 5px no-repeat;
   cursor: pointer;
 }
 .snc-range::-webkit-slider-thumb {
@@ -193,7 +194,7 @@ function reset() {
 }
 .snc-range:focus-visible,
 .snc-adjust:focus-visible,
-.snc-reset:focus-visible { outline: 2px solid #ec4141; outline-offset: 3px; }
+.snc-reset:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 3px; }
 @media (max-width: 640px) {
   .settings-number-control { grid-template-columns: 24px minmax(50px, 1fr) 24px auto 24px; gap: 5px; }
 }

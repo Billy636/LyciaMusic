@@ -46,7 +46,7 @@ export function useAppShellTheme({
   });
 
   const mainContainerClass = computed(() => {
-    if (theme.value.mode === 'custom' || hasWindowMaterial.value) {
+    if (theme.value.mode === 'custom' || hasWindowMaterial.value || (theme.value.solidTheme && theme.value.dynamicBgType === 'none')) {
       return 'bg-transparent';
     }
 

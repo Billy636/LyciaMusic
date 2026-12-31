@@ -1,12 +1,11 @@
 // music/sidebar.rs - 侧边栏管理命令
-use super::scanner::scan_folder_recursive;
+use super::scanner::load_folder_hierarchy;
 // Deprecated compatibility commands for legacy sidebar_folders data.
 // New main-flow folder browsing must use library_folders and get_library_hierarchy.
 use super::types::FolderNode;
 use super::utils::normalize_path;
 use crate::database::DbState;
 use serde::Serialize;
-use std::path::PathBuf;
 use std::time::SystemTime;
 use tauri::State;
 
@@ -103,33 +102,13 @@ pub async fn remove_sidebar_folder(
 pub async fn get_sidebar_hierarchy(
     db_state: State<'_, DbState>,
 ) -> Result<Vec<FolderNode>, String> {
-    let db_conn = db_state.conn.clone();
-
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let conn = db_conn.lock().map_err(|e| e.to_string())?;
-
-        let mut stmt = conn
-            .prepare("SELECT path FROM sidebar_folders ORDER BY added_at DESC")
-            .map_err(|e| e.to_string())?;
-        let roots: Vec<String> = stmt
-            .query_map([], |row| row.get(0))
-            .map_err(|e| e.to_string())?
-            .filter_map(|r| r.ok())
-            .collect();
-
-        let mut tree = Vec::new();
-
-        for root in roots {
-            let root_path = PathBuf::from(&root);
-            if let Some(root_node) = scan_folder_recursive(root_path.clone(), 0, 1, &conn) {
-                tree.push(root_node);
-            }
-        }
-
-        Ok::<Vec<FolderNode>, String>(tree)
+    let db = db_state.conn.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        load_folder_hierarchy(
+            &db,
+            "SELECT path FROM sidebar_folders ORDER BY added_at DESC",
+        )
     })
     .await
-    .map_err(|e| e.to_string())??;
-
-    Ok(result)
+    .map_err(|e| e.to_string())?
 }

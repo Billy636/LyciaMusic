@@ -43,7 +43,7 @@ pub struct DynamicMixerController<S> {
     has_pending: AtomicBool,
     pending_sources: Mutex<Vec<Box<dyn Source<Item = S> + Send>>>,
     channels: u16,
-    sample_rate: u32,
+    pub(crate) sample_rate: u32,
 }
 
 impl<S> DynamicMixerController<S>

@@ -11,6 +11,10 @@ pub const CUE_FILE_EXTENSIONS: &[&str] = &["cue"];
 
 /// 路径标准化
 pub fn normalize_path(path_str: &str) -> String {
+    // Remote URIs are database keys. Windows separators would break exact lookups.
+    if crate::remote::cache::is_remote_uri(path_str) {
+        return path_str.to_owned();
+    }
     if let Ok(p) = fs::canonicalize(path_str) {
         return normalize_windows_prefix(&p.to_string_lossy());
     }

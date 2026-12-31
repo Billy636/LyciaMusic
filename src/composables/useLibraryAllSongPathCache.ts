@@ -49,7 +49,10 @@ export function useLibraryAllSongPathCache() {
     albumArtist?: boolean;
     sortMode: BackendLocalSortMode;
   }) => {
-    const cacheKey = makeCacheKey(query, artistFilter, albumFilter, sortMode, albumArtist);
+    // A scan batch can publish new paths before the final cache clear. Reads
+    // and joined requests must use the same library snapshot as cache writes.
+    const requestVersion = libraryStore.libraryDataVersion;
+    const cacheKey = `${requestVersion}\u0001${makeCacheKey(query, artistFilter, albumFilter, sortMode, albumArtist)}`;
     activateLibrarySongPathCacheEntry(ALL_VIEW_PATH_CACHE_NAMESPACE, cacheKey);
     const cached = getLibrarySongPathCacheEntry(ALL_VIEW_PATH_CACHE_NAMESPACE, cacheKey);
     if (cached) {
@@ -71,8 +74,6 @@ export function useLibraryAllSongPathCache() {
       return inFlight;
     }
 
-    // 记录发起异步请求时的全局数据版本
-    const requestVersion = libraryStore.libraryDataVersion;
     const requestGeneration = cacheGeneration;
     const profileStart = isProfilingEnabled() ? performance.now() : 0;
 
@@ -102,7 +103,8 @@ export function useLibraryAllSongPathCache() {
             };
           }
           if (labels.length > 0 || query || artistFilter || albumFilter) {
-            const titleLabels = new Map(labels.map(item => [item.path, item.label]));
+            const titleLabels = new Map<string, string>();
+            for (const { path, label } of labels) titleLabels.set(path, label);
             return {
               paths: sortItemsByAlphabetIndex(labels, item => item.label).map(item => item.path),
               titleLabels,

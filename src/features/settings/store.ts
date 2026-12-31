@@ -3,12 +3,21 @@ import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import {
   TASKBAR_PLAYER_DEFAULT_BACKGROUND_OPACITY,
+  TASKBAR_BACKGROUND_HIDE_DELAY,
+  normalizeTaskbarHideDelay,
+  TASKBAR_PLAYER_MAX_WIDTH,
   normalizeTaskbarWidth,
   normalizeTaskbarTextColor,
+  normalizeTaskbarBackgroundMode,
+  normalizeTaskbarBackgroundColor,
+  normalizeTaskbarFrameShape,
+  coerceCoverShapeForFrame,
+  TASKBAR_PLAYER_DEFAULT_BACKGROUND_COLOR,
   normalizeTaskbarContentMode,
   normalizeTaskbarLyricEffect,
   normalizeTaskbarLyricHighlightColor,
   normalizeTaskbarCoverShape,
+  normalizeTaskbarFreePosition,
   normalizeTaskbarLeftOffset,
 } from '../taskbarPlayer/shared';
 
@@ -91,6 +100,9 @@ export const normalizeThemeMode = (
 
 export const defaultThemeSettings: ThemeSettings = {
   mode: 'system',
+  solidColor: '#dce9e5',
+  accentColor: '#ec4141',
+  solidTheme: false,
   dynamicBgType: 'none',
   ...normalizePlayerBackgroundSettings({}),
   windowMaterial: 'none',
@@ -136,6 +148,8 @@ export const defaultSidebarSettings: SidebarSettings = {
 export const defaultAudioSettings: AudioSettings = {
   outputMode: 'shared',
   playbackFadeEnabled: true,
+  crossfadeEnabled: false,
+  crossfadeSeconds: 5,
   trackIntervalSeconds: 0,
   volumeBalance: {
     enabled: false,
@@ -179,15 +193,23 @@ export const defaultAppSettings: AppSettings = {
   showTaskbarPlayer: false,
   showTaskbarPlayerIcon: true,
   taskbarBackgroundOpacity: TASKBAR_PLAYER_DEFAULT_BACKGROUND_OPACITY,
+  taskbarAutoHideBackground: false,
+  taskbarBackgroundHideDelaySecs: TASKBAR_BACKGROUND_HIDE_DELAY.default,
+  taskbarBackgroundMode: 'live' as const,
+  taskbarBackgroundColor: TASKBAR_PLAYER_DEFAULT_BACKGROUND_COLOR,
+  taskbarFrameShape: 'rounded' as const,
+  taskbarAlwaysOnTop: true,
   taskbarWindowWidth: 280,
   taskbarTextColor: '#ffffff',
   taskbarPlayerCanDrag: false,
-  taskbarPositionLocked: false,
+  // 沿用旧设置键记录是否停靠在任务栏，不限制拖动。
+  taskbarPositionLocked: true,
+  taskbarFreePosition: null,
   taskbarContentMode: 'adaptive',
   taskbarLyricEffect: 'karaoke',
   taskbarLyricHighlightColor: null,
   taskbarTranslationKaraoke: true,
-  taskbarCoverShape: 'square',
+  taskbarCoverShape: 'rounded' as const,
   taskbarCoverRotate: false,
   taskbarLeftOffset: null,
   gpuAcceleration: true,
@@ -260,6 +282,8 @@ export const mergeThemeSettings = (
     ...patch,
     ...normalizePlayerBackgroundSettings({ ...base, ...patch, customBackground: mergedCustomBackground }),
     mode: normalizeThemeMode(patch.mode, base.mode),
+    accentColor: /^#[0-9a-f]{6}$/i.test(patch.accentColor ?? '') ? patch.accentColor : base.accentColor,
+    solidColor: /^#[0-9a-f]{6}$/i.test(patch.solidColor ?? '') ? patch.solidColor : base.solidColor,
     windowTransparentOpacity: Number.isFinite(transparentOpacity)
       ? Math.min(100, Math.max(0, Math.round(transparentOpacity)))
       : defaultThemeSettings.windowTransparentOpacity,
@@ -329,6 +353,11 @@ export const mergeAudioSettings = (
       : base.trackIntervalSeconds ?? 0,
     playbackFadeEnabled: typeof patch.playbackFadeEnabled === 'boolean'
       ? patch.playbackFadeEnabled : base.playbackFadeEnabled ?? true,
+    crossfadeEnabled: typeof patch.crossfadeEnabled === 'boolean'
+      ? patch.crossfadeEnabled : base.crossfadeEnabled ?? false,
+    crossfadeSeconds: typeof patch.crossfadeSeconds === 'number' && Number.isFinite(patch.crossfadeSeconds)
+      ? Math.min(12, Math.max(1, Math.round(patch.crossfadeSeconds)))
+      : base.crossfadeSeconds ?? 5,
     volumeBalance: {
       enabled,
       gainOffsetDb,
@@ -347,7 +376,10 @@ export const mergeAudioSettings = (
 export const mergeAppSettings = (
   base: AppSettings,
   patch: DeprecatedAppSettingsPatch,
+  mode: 'restore' | 'patch' = 'restore',
 ): AppSettings => {
+  // Imported settings need full normalization. Live patches can share untouched branches.
+  const unchanged = (key: keyof AppSettingsPatch) => mode === 'patch' && patch[key] === undefined;
   const {
     minimizeToTray: _deprecated,
     showMiniPlayerIcon: _removedIcon,
@@ -355,16 +387,22 @@ export const mergeAppSettings = (
     ...rest
   } = patch;
 
+  const mergedFrameShape = normalizeTaskbarFrameShape(patch.taskbarFrameShape ?? base.taskbarFrameShape);
+  const mergedCoverShape = coerceCoverShapeForFrame(
+    normalizeTaskbarCoverShape(patch.taskbarCoverShape ?? base.taskbarCoverShape),
+    mergedFrameShape,
+  );
+
   return {
     // Ignore removed legacy fields that may still exist in persisted settings.
     ...base,
     ...rest,
     doubleClickCurrentSongToPause: typeof patch.doubleClickCurrentSongToPause === 'boolean'
       ? patch.doubleClickCurrentSongToPause : base.doubleClickCurrentSongToPause,
-    songCard: normalizeSongCard(patch.songCard ?? base.songCard),
+    songCard: unchanged('songCard') ? base.songCard : normalizeSongCard(patch.songCard ?? base.songCard),
     showSongNotification: typeof (patch.showSongNotification ?? base.showSongNotification) === 'boolean'
       ? (patch.showSongNotification ?? base.showSongNotification) : false,
-    ...(patch.footer || base.footer ? { footer: normalizeFooterSettings(patch.footer ?? base.footer) } : {}),
+    ...(!unchanged('footer') && (patch.footer || base.footer) ? { footer: normalizeFooterSettings(patch.footer ?? base.footer) } : {}),
     libraryMinDurationSeconds: normalizeLibraryMinDurationSeconds(
       libraryMinDurationSeconds ?? base.libraryMinDurationSeconds,
     ),
@@ -374,20 +412,35 @@ export const mergeAppSettings = (
       ? patch.preferFolderCover : base.preferFolderCover ?? false,
     artistImageFolder: typeof (patch.artistImageFolder ?? base.artistImageFolder) === 'string'
       ? (patch.artistImageFolder ?? base.artistImageFolder ?? '').trim() : '',
-    lyrics: mergeLyricsSettings(base.lyrics, patch.lyrics ?? {}),
-    desktopLyrics: mergeDesktopLyricsSettings(base.desktopLyrics, patch.desktopLyrics ?? {}),
-    audio: mergeAudioSettings(base.audio ?? createDefaultAudioSettings(), patch.audio ?? {}),
+    lyrics: unchanged('lyrics') ? base.lyrics : mergeLyricsSettings(base.lyrics, patch.lyrics ?? {}),
+    desktopLyrics: unchanged('desktopLyrics') ? base.desktopLyrics : mergeDesktopLyricsSettings(base.desktopLyrics, patch.desktopLyrics ?? {}),
+    audio: unchanged('audio') ? base.audio : mergeAudioSettings(base.audio ?? createDefaultAudioSettings(), patch.audio ?? {}),
     taskbarBackgroundOpacity: typeof (patch.taskbarBackgroundOpacity ?? base.taskbarBackgroundOpacity) === 'number'
       && Number.isFinite(patch.taskbarBackgroundOpacity ?? base.taskbarBackgroundOpacity)
       ? Math.min(100, Math.max(0, Math.round(patch.taskbarBackgroundOpacity ?? base.taskbarBackgroundOpacity))) : TASKBAR_PLAYER_DEFAULT_BACKGROUND_OPACITY,
-    taskbarWindowWidth: normalizeTaskbarWidth(patch.taskbarWindowWidth ?? base.taskbarWindowWidth),
+    taskbarAutoHideBackground: (patch.taskbarAutoHideBackground ?? base.taskbarAutoHideBackground) === true,
+    taskbarBackgroundHideDelaySecs: normalizeTaskbarHideDelay(
+      patch.taskbarBackgroundHideDelaySecs ?? base.taskbarBackgroundHideDelaySecs,
+    ),
+    taskbarBackgroundMode: normalizeTaskbarBackgroundMode(
+      patch.taskbarBackgroundMode ?? base.taskbarBackgroundMode,
+    ),
+    taskbarBackgroundColor: normalizeTaskbarBackgroundColor(
+      patch.taskbarBackgroundColor ?? base.taskbarBackgroundColor,
+    ),
+    taskbarFrameShape: mergedFrameShape,
+    taskbarAlwaysOnTop: typeof (patch.taskbarAlwaysOnTop ?? base.taskbarAlwaysOnTop) === 'boolean'
+      ? (patch.taskbarAlwaysOnTop ?? base.taskbarAlwaysOnTop) : true,
+    taskbarWindowWidth: normalizeTaskbarWidth(patch.taskbarWindowWidth ?? base.taskbarWindowWidth, TASKBAR_PLAYER_MAX_WIDTH),
     taskbarTextColor: normalizeTaskbarTextColor(patch.taskbarTextColor ?? base.taskbarTextColor),
     taskbarPlayerCanDrag: typeof (patch.taskbarPlayerCanDrag ?? base.taskbarPlayerCanDrag) === 'boolean'
       ? (patch.taskbarPlayerCanDrag ?? base.taskbarPlayerCanDrag) : false,
-    // The legacy can-drag flag was not used by the drag handle. Only an explicit
-    // position lock should hide it; existing settings must remain draggable.
+    // Keep the historical key to restore the last drop mode across upgrades.
     taskbarPositionLocked: typeof (patch.taskbarPositionLocked ?? base.taskbarPositionLocked) === 'boolean'
-      ? (patch.taskbarPositionLocked ?? base.taskbarPositionLocked) : false,
+      ? (patch.taskbarPositionLocked ?? base.taskbarPositionLocked) : true,
+    taskbarFreePosition: unchanged('taskbarFreePosition') ? base.taskbarFreePosition : normalizeTaskbarFreePosition(
+      patch.taskbarFreePosition === undefined ? base.taskbarFreePosition : patch.taskbarFreePosition,
+    ),
     taskbarContentMode: normalizeTaskbarContentMode(patch.taskbarContentMode ?? base.taskbarContentMode),
     taskbarLyricEffect: normalizeTaskbarLyricEffect(patch.taskbarLyricEffect ?? base.taskbarLyricEffect),
     taskbarLyricHighlightColor: normalizeTaskbarLyricHighlightColor(
@@ -395,15 +448,15 @@ export const mergeAppSettings = (
     ),
     taskbarTranslationKaraoke: typeof (patch.taskbarTranslationKaraoke ?? base.taskbarTranslationKaraoke) === 'boolean'
       ? (patch.taskbarTranslationKaraoke ?? base.taskbarTranslationKaraoke) : true,
-    taskbarCoverShape: normalizeTaskbarCoverShape(patch.taskbarCoverShape ?? base.taskbarCoverShape),
+    taskbarCoverShape: mergedCoverShape,
     taskbarCoverRotate: typeof (patch.taskbarCoverRotate ?? base.taskbarCoverRotate) === 'boolean'
       ? (patch.taskbarCoverRotate ?? base.taskbarCoverRotate) : false,
     taskbarLeftOffset: (patch.taskbarLeftOffset ?? base.taskbarLeftOffset) == null
       ? null : normalizeTaskbarLeftOffset(patch.taskbarLeftOffset ?? base.taskbarLeftOffset),
-    customLyricsFonts: normalizeImportedLyricsFonts(patch.customLyricsFonts ?? base.customLyricsFonts),
-    theme: mergeThemeSettings(base.theme, patch.theme ?? {}),
-    sidebar: mergeSidebarSettings(base.sidebar, patch.sidebar ?? {}),
-    shortcuts: mergeShortcutSettings(base.shortcuts, patch.shortcuts ?? {}),
+    customLyricsFonts: unchanged('customLyricsFonts') ? base.customLyricsFonts : normalizeImportedLyricsFonts(patch.customLyricsFonts ?? base.customLyricsFonts),
+    theme: unchanged('theme') ? base.theme : mergeThemeSettings(base.theme, patch.theme ?? {}),
+    sidebar: unchanged('sidebar') ? base.sidebar : mergeSidebarSettings(base.sidebar, patch.sidebar ?? {}),
+    shortcuts: unchanged('shortcuts') ? base.shortcuts : mergeShortcutSettings(base.shortcuts, patch.shortcuts ?? {}),
   };
 };
 
@@ -434,7 +487,7 @@ export const useSettingsStore = defineStore('settings', () => {
   };
 
   const patchSettings = (partialSettings: AppSettingsPatch) => {
-    settings.value = mergeAppSettings(settings.value, partialSettings);
+    settings.value = mergeAppSettings(settings.value, partialSettings, 'patch');
   };
 
   const resetSettings = () => {

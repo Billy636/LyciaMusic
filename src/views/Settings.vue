@@ -67,12 +67,32 @@ const personalizationPages = [
 ] satisfies { id: PersonalizationPage; name: string; icon: typeof PaintRoller }[];
 
 const toolboxPages = [
-  { id: 'tags', name: TOOLBOX_PAGE_LABELS.tags, icon: Tags },
-  { id: 'duplicates', name: TOOLBOX_PAGE_LABELS.duplicates, icon: Copy },
-] satisfies { id: ToolboxPage; name: string; icon: typeof Tags }[];
+  { id: 'tags', name: TOOLBOX_PAGE_LABELS.tags, icon: Tags, description: '按歌曲标签批量改名，预览新文件名，同步整理同名歌词。' },
+  { id: 'duplicates', name: TOOLBOX_PAGE_LABELS.duplicates, icon: Copy, description: '查找重复文件，在同一进度试听不同版本，选择要保留的歌曲。' },
+] satisfies { id: ToolboxPage; name: string; icon: typeof Tags; description: string }[];
 
 const resetContentScroll = () => {
   if (contentRef.value) contentRef.value.scrollTop = 0;
+};
+
+// Only show resistance at the edge. Keep scrolling and reversal native.
+let previousTouch: Touch | undefined;
+const updateScrollEdge = (event: TouchEvent) => {
+  const pane = event.currentTarget as HTMLElement;
+  const previous = previousTouch;
+  const touch = event.touches.length === 1 ? event.touches[0] : undefined;
+  previousTouch = touch;
+  if (event.type !== 'touchmove' || !previous || !touch) {
+    delete pane.dataset.scrollEdge;
+    return;
+  }
+
+  const dy = touch.clientY - previous.clientY;
+  if (Math.abs(dy) <= Math.abs(touch.clientX - previous.clientX)) return;
+  const maxScroll = pane.scrollHeight - pane.clientHeight;
+  if (maxScroll > 0 && dy > 0 && pane.scrollTop <= 0) pane.dataset.scrollEdge = 'top';
+  else if (maxScroll > 0 && dy < 0 && pane.scrollTop >= maxScroll - 1) pane.dataset.scrollEdge = 'bottom';
+  else delete pane.dataset.scrollEdge;
 };
 
 const selectSection = (section: SettingsSection) => {
@@ -130,7 +150,14 @@ watch([activeSection, personalizationPage, toolboxPage], ([section, page, toolPa
       class="z-10 flex shrink-0 flex-col border-r border-white/20 p-4 dark:border-white/5"
       :style="{ width: 'var(--app-sidebar-width)' }"
     >
-      <nav aria-label="设置分类" class="touch-pan-y overscroll-y-contain custom-scrollbar flex-1 space-y-1.5 overflow-y-auto overflow-x-hidden">
+      <nav
+        aria-label="设置分类"
+        class="settings-scroll touch-pan-y overscroll-y-none custom-scrollbar flex-1 space-y-1.5 overflow-y-auto overflow-x-hidden"
+        @touchstart.passive="updateScrollEdge"
+        @touchmove.passive="updateScrollEdge"
+        @touchend.passive="updateScrollEdge"
+        @touchcancel.passive="updateScrollEdge"
+      >
         <button
           v-for="tab in tabs"
           :key="tab.id"
@@ -138,12 +165,12 @@ watch([activeSection, personalizationPage, toolboxPage], ([section, page, toolPa
           :data-settings-section="tab.id"
           :aria-current="activeSection === tab.id ? 'page' : undefined"
           class="settings-nav-item relative flex w-full cursor-pointer items-center rounded-md px-4 py-2.5 text-left text-sm transition-all duration-300 active:scale-[0.97]"
-          :class="activeSection === tab.id ? 'translate-x-1 bg-black/10 font-semibold text-black shadow-sm dark:bg-white/10 dark:text-white' : 'font-medium text-gray-800 hover:translate-x-1 hover:bg-black/5 hover:text-black dark:text-gray-200 dark:hover:bg-white/5 dark:hover:text-white'"
+          :class="activeSection === tab.id ? 'translate-x-1 bg-black/10 font-semibold text-black shadow-sm dark:bg-white/10 dark:text-white' : 'font-medium text-gray-800 hover:translate-x-1 hover:bg-black/5 hover:text-black dark:text-gray-200 dark:hover:bg-white/10 dark:hover:text-white'"
           @click="selectSection(tab.id)"
         >
           <div
             v-if="activeSection === tab.id"
-            class="absolute left-0 top-1/2 h-[18px] w-1 -translate-y-1/2 rounded-r-md bg-[#EC4141]"
+            class="absolute left-0 top-1/2 h-[18px] w-1 -translate-y-1/2 rounded-r-md bg-brand"
           ></div>
           {{ tab.name }}
         </button>
@@ -152,7 +179,11 @@ watch([activeSection, personalizationPage, toolboxPage], ([section, page, toolPa
 
     <main
       ref="contentRef"
-      class="touch-pan-y overscroll-y-contain custom-scrollbar relative h-full min-w-0 flex-1 overflow-y-auto px-6 py-4"
+      class="settings-scroll touch-pan-y overscroll-y-none custom-scrollbar relative h-full min-w-0 flex-1 overflow-y-auto px-6 py-4"
+      @touchstart.passive="updateScrollEdge"
+      @touchmove.passive="updateScrollEdge"
+      @touchend.passive="updateScrollEdge"
+      @touchcancel.passive="updateScrollEdge"
     >
       <Transition name="settings-section" mode="out-in" @before-enter="resetContentScroll">
       <div :key="activeSection" :class="[
@@ -180,7 +211,7 @@ watch([activeSection, personalizationPage, toolboxPage], ([section, page, toolPa
                   :key="page.id"
                   type="button"
                   :data-personalization-page="page.id"
-                  class="group flex min-h-16 w-full cursor-pointer items-center gap-4 rounded-md px-4 py-4 text-left text-gray-800 transition-colors hover:bg-black/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#EC4141]/60 dark:text-gray-100 dark:hover:bg-white/5"
+                  class="group flex min-h-16 w-full cursor-pointer items-center gap-4 rounded-md px-4 py-4 text-left text-gray-800 transition-colors hover:bg-black/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/60 dark:text-gray-100 dark:hover:bg-white/10"
                   @click="navigation.openPersonalizationPage(page.id)"
                 >
                   <component :is="page.icon" class="h-5 w-5 shrink-0" :stroke-width="1.7" aria-hidden="true" />
@@ -212,18 +243,23 @@ watch([activeSection, personalizationPage, toolboxPage], ([section, page, toolPa
               :aria-label="navigation.toolboxTitle"
               class="toolbox-content outline-none"
             >
-              <div v-if="!toolboxPage" class="toolbox-list space-y-1">
+              <div v-if="!toolboxPage" class="toolbox-list space-y-3">
                 <button
                   v-for="page in toolboxPages"
                   :key="page.id"
                   type="button"
                   :data-toolbox-page="page.id"
-                  class="group flex min-h-16 w-full cursor-pointer items-center gap-4 rounded-md px-4 py-4 text-left text-gray-800 transition-colors hover:bg-black/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#EC4141]/60 dark:text-gray-100 dark:hover:bg-white/5"
+                  class="group flex w-full cursor-pointer items-center gap-4 rounded-xl border border-black/[0.08] p-4 text-left text-gray-800 hover:border-brand/30 hover:bg-brand/[0.035] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/60 motion-safe:transition-colors sm:p-5 dark:border-white/10 dark:text-gray-100 dark:hover:border-brand/40 dark:hover:bg-brand/[0.07]"
                   @click="navigation.openToolboxPage(page.id)"
                 >
-                  <component :is="page.icon" class="h-5 w-5 shrink-0" :stroke-width="1.7" aria-hidden="true" />
-                  <span class="min-w-0 flex-1 text-base font-medium">{{ page.name }}</span>
-                  <ChevronRight class="h-4 w-4 shrink-0 text-gray-500 transition-transform group-hover:translate-x-0.5 dark:text-gray-400" :stroke-width="1.7" aria-hidden="true" />
+                  <span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand">
+                    <component :is="page.icon" class="size-[22px]" :stroke-width="1.7" aria-hidden="true" />
+                  </span>
+                  <span class="min-w-0 flex-1">
+                    <span class="block text-base font-medium">{{ page.name }}</span>
+                    <span class="app-text-secondary mt-1 block text-sm leading-relaxed">{{ page.description }}</span>
+                  </span>
+                  <ChevronRight class="size-4 shrink-0 text-gray-500 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 dark:text-gray-400" :stroke-width="1.7" aria-hidden="true" />
                 </button>
               </div>
               <SettingsToolbox v-else-if="toolboxPage === 'tags'" />
@@ -247,6 +283,25 @@ watch([activeSection, personalizationPage, toolboxPage], ([section, page, toolPa
 </template>
 
 <style scoped>
+/* 展开设置项跨过滚动阈值时，保持内容宽度和右侧控件位置不变。 */
+main.settings-scroll {
+  scrollbar-gutter: stable;
+}
+
+.settings-scroll[data-scroll-edge="top"] {
+  box-shadow: inset 0 14px 18px -16px color-mix(in srgb, var(--app-accent) 45%, transparent);
+}
+
+.settings-scroll[data-scroll-edge="bottom"] {
+  box-shadow: inset 0 -14px 18px -16px color-mix(in srgb, var(--app-accent) 45%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .settings-scroll {
+    transition: box-shadow 150ms ease-out;
+  }
+}
+
 /* Route entry moves both panes together; category feedback resumes afterwards. */
 .settings-page:is(.settings-forward-enter-active, .settings-forward-leave-active, .settings-back-enter-active, .settings-back-leave-active) .settings-nav-item {
   transition: none;

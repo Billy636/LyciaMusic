@@ -42,7 +42,7 @@ const rootPages: Array<[SettingsSection, string]> = [
 ];
 const childPages: Array<[PersonalizationPage, string]> = [
   ['theme', '外观'],
-  ['sidebar', '侧边栏管理'],
+  ['sidebar', '界面与导航'],
   ['desktopLyrics', '桌面歌词'],
 ];
 
@@ -136,6 +136,7 @@ function setupTitleBar(initialPath = '/settings') {
       useThemeSettings: () => ({ isDarkTheme: Vue.ref(false), toggleThemeMode: vi.fn() }),
     },
     '../../features/settings/useSettings': { useSettings: () => ({ settings: Vue.ref({}) }) },
+    '../../features/collections/playlistLibrary': { usePlaylistLibraryStore: () => Vue.reactive({ searchQuery: '' }) },
     '../../features/settings/navigation': { useSettingsNavigationStore: () => navigation },
     '../../composables/renderingPower': { hideMainWindowToTray: vi.fn() },
     '../../composables/useLibrarySearchIndex': {
@@ -309,12 +310,12 @@ describe('TitleBar settings navigation', () => {
     expect(context.handleSettingsBack).not.toHaveBeenCalled();
   });
 
-  it('keeps playlist-library search hidden and its history button available', () => {
+  it('shows search and history in the playlist library', () => {
     const context = createContext(false);
     context.isPlaylistLibraryRoute = true;
     const nodes = renderedNodes(context);
 
-    expect(nodes.some(node => node.type === 'input')).toBe(false);
+    expect(nodes.some(node => node.type === 'input')).toBe(true);
     expect(nodes.some(node => node.props?.title === '后退')).toBe(true);
   });
 
@@ -334,7 +335,7 @@ describe('TitleBar settings navigation', () => {
 
     clickControl(isSettingsRoute ? '返回音乐页面' : '设置');
     clickControl('切换深色');
-    clickControl('任务栏播控');
+    clickControl('铃动窗');
     clickControl('最小化');
     clickControl('最大化或还原');
     clickControl('关闭');

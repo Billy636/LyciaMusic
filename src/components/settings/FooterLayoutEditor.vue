@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import SettingsNumberControl from './SettingsNumberControl.vue';
 import { computed, nextTick, onDeactivated, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
-import { AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, MoveHorizontal, X } from 'lucide-vue-next';
+import { AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, MoveHorizontal, RotateCcw, X } from 'lucide-vue-next';
 import { useFooterSettings } from '../../features/settings/useFooterSettings';
 import { footerAction } from '../../features/settings/footer';
 import { footerAlignedPositions, footerButtonWidth, footerDropPosition, resolveFreeFooterLayout, type FooterAlignment, type FooterDropGuides } from '../../features/settings/freeFooterLayout';
@@ -204,7 +204,9 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
-        <button type="button" class="editor-reset" @click="$emit('reset')">恢复原版布局</button>
+        <button type="button" class="editor-reset" title="恢复原版布局" aria-label="恢复原版布局" @click="$emit('reset')">
+          <RotateCcw :size="15" aria-hidden="true" />
+        </button>
       </div>
     </div>
     <div ref="viewport" class="free-bar" :class="{ 'detail-scene': live.expanded, dragging: drag?.active }"
@@ -263,23 +265,24 @@ onBeforeUnmount(() => {
 .editor-toolbar-actions { display:flex; align-items:center; gap:8px; }
 .alignment-control { position:relative; }
 .alignment-trigger { display:flex; align-items:center; justify-content:center; width:30px; height:30px; border-radius:6px; color:var(--app-text-secondary); }
-.alignment-trigger:hover,.alignment-trigger.is-open { color:#ec4141; background:rgb(236 65 65 / .07); }
+.alignment-trigger:hover,.alignment-trigger.is-open { color:var(--app-accent); background:color-mix(in srgb, var(--app-accent) 7%, transparent); }
 .alignment-menu { position:absolute; z-index:80; right:0; top:calc(100% + 8px); width:256px; max-width:calc(100vw - 32px); padding:5px; border:1px solid rgb(148 163 184 / .2); border-radius:10px; background:rgb(255 255 255 / .92); backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px); box-shadow:0 12px 32px rgb(0 0 0 / .15); }
 .dark .alignment-menu { background:rgb(24 32 40 / .92); border-color:rgb(255 255 255 / .12); }
 .alignment-menu>button { display:flex; align-items:center; gap:10px; width:100%; padding:10px; border-radius:6px; text-align:left; }
-.alignment-menu>button:hover:not(:disabled) { background:rgb(236 65 65 / .07); }
+.alignment-menu>button:hover:not(:disabled) { background:color-mix(in srgb, var(--app-accent) 7%, transparent); }
 .alignment-menu>button:disabled { opacity:.55; cursor:not-allowed; }
 .alignment-menu-label { display:block; font-size:13px; }
 .alignment-menu-hint { display:block; margin-top:3px; font-size:11px; color:var(--app-text-secondary); }
-.alignment-trigger:focus-visible,.alignment-menu button:focus-visible { outline:2px solid rgb(236 65 65 / .6); outline-offset:2px; }
-.alignment-center-guide { position:absolute; top:4px; bottom:4px; width:0; border-left:1px dashed #ec4141; pointer-events:none; color:#ec4141; }
+.alignment-trigger:focus-visible,.alignment-menu button:focus-visible { outline:2px solid color-mix(in srgb, var(--app-accent) 60%, transparent); outline-offset:2px; }
+.alignment-center-guide { position:absolute; top:4px; bottom:4px; width:0; border-left:1px dashed var(--app-accent); pointer-events:none; color:var(--app-accent); }
 .alignment-center-guide>span { position:absolute; top:-6px; left:5px; font-size:10px; white-space:nowrap; }
-.alignment-gap-guide { position:absolute; top:calc(50% + 27px); height:1px; background:#ec4141; color:#ec4141; pointer-events:none; }
+.alignment-gap-guide { position:absolute; top:calc(50% + 27px); height:1px; background:var(--app-accent); color:var(--app-accent); pointer-events:none; }
 .alignment-gap-guide::before,.alignment-gap-guide::after { content:''; position:absolute; top:-3px; width:1px; height:7px; background:currentColor; }
 .alignment-gap-guide::before { left:0; } .alignment-gap-guide::after { right:0; }
-.alignment-gap-label { position:absolute; top:calc(50% + 32px); transform:translateX(-50%); color:#ec4141; font-size:10px; white-space:nowrap; pointer-events:none; }
+.alignment-gap-label { position:absolute; top:calc(50% + 32px); transform:translateX(-50%); color:var(--app-accent); font-size:10px; white-space:nowrap; pointer-events:none; }
 .editor-caption { margin:0; font-size:13px; color:var(--app-text-secondary); }
-.editor-reset { display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; height:30px; min-width:104px; padding:0 12px; border:1px solid rgb(128 128 128 / .25); border-radius:6px; font-size:12px; white-space:nowrap; }
+.editor-reset { display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; height:30px; width:30px; color:var(--app-text-secondary); border-radius:6px; font-size:12px; white-space:nowrap; }
+.editor-reset:focus-visible { outline:2px solid var(--app-accent); }
 .editor-reset:hover { background:rgb(128 128 128 / .06); }
 .free-bar { position:relative; height:104px; border-radius:12px; background:rgb(128 128 128 / .035); outline:1px solid rgb(128 128 128 / .15); }
 .detail-scene { background:linear-gradient(125deg,rgb(128 100 150 / .14),rgb(60 120 160 / .14)); }
@@ -294,7 +297,7 @@ onBeforeUnmount(() => {
 .preview-button { cursor:grab; touch-action:none; }
 .play-control { border-radius:50%; background:rgb(128 128 128 / .09); }
 .moving { opacity:.2; }
-.drop-ghost { outline:2px solid #ec4141; outline-offset:4px; color:#ec4141; pointer-events:none; }
+.drop-ghost { outline:2px solid var(--app-accent); outline-offset:4px; color:var(--app-accent); pointer-events:none; }
 .editor-pools { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:14px; }
 .editor-pool { padding:12px; border:1px dashed rgb(128 128 128 / .25); border-radius:8px; min-width:0; }
 .pool-title { font-size:12px; color:var(--app-text-secondary); margin-bottom:8px; }
@@ -302,7 +305,7 @@ onBeforeUnmount(() => {
 .pool-button { display:flex; align-items:center; gap:8px; padding:5px 8px; font-size:12px; border-radius:6px; cursor:grab; touch-action:none; }
 .pool-button:hover { background:rgb(128 128 128 / .08); }
 .empty-pool { color:var(--app-text-muted); font-size:11px; }
-.targeted { outline:2px solid #ec4141; }
+.targeted { outline:2px solid var(--app-accent); }
 .spacing-row {
   display:grid;
   grid-template-columns:minmax(144px, 1fr) minmax(255px, 460px);
@@ -312,8 +315,8 @@ onBeforeUnmount(() => {
   padding:10px 0;
 }
 .spacing-label { display:flex; align-items:center; gap:10px; font-size:13px; font-weight:500; cursor:pointer; }
-.spacing-icon { display:flex; align-items:center; justify-content:center; width:20px; height:28px; flex-shrink:0; color:#ec4141; }
-.dark .spacing-icon { color:#ff8b8b; }
+.spacing-icon { display:flex; align-items:center; justify-content:center; width:20px; height:28px; flex-shrink:0; color:var(--app-accent); }
+.dark .spacing-icon { color:var(--accent-ink); }
 .editor-menu { position:absolute; z-index:30; width:216px; max-width:calc(100% - 16px); padding:6px; background:#fff; border:1px solid rgb(128 128 128 / .2); border-radius:10px; box-shadow:0 12px 40px rgb(0 0 0 / .15); }
 .menu-heading { display:flex; align-items:center; gap:8px; padding:6px 8px 10px; font-size:13px; }
 .menu-heading>button { margin-left:auto; padding:4px; }

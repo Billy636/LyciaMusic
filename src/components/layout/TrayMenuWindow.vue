@@ -353,7 +353,7 @@ onUnmounted(() => {
         <span class="row-icon">
           <PanelBottom :size="18" :stroke-width="2.15" />
         </span>
-        <span class="row-label">任务栏播控</span>
+        <span class="row-label">铃动窗</span>
         <Check v-if="showTaskbarPlayer" class="row-check" :size="16" :stroke-width="2.3" />
       </button>
 

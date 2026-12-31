@@ -17,6 +17,7 @@ mod remote;
 mod statistics;
 mod system_fonts;
 mod taskbar;
+mod native_taskbar;
 mod toolbox;
 mod window_boundary;
 mod window_fullscreen;
@@ -31,7 +32,7 @@ use autostart::{get_launch_on_startup, set_launch_on_startup};
 use custom_background::{cancel_custom_background_image, prepare_custom_background_image};
 use custom_fonts::{import_lyrics_font, read_lyrics_font_data_url};
 use database::clear_all_app_data;
-use duplicates::{delete_duplicate_songs, scan_duplicate_songs};
+use duplicates::{cancel_duplicate_scan, delete_duplicate_songs, scan_duplicate_songs};
 use foreground_window::get_foreground_fullscreen_state;
 use highlights::{
     add_song_highlight_marker, delete_song_highlight_marker, get_song_highlight_markers,
@@ -42,7 +43,7 @@ use music::{
     create_folder, delete_folder, delete_music_file, get_folder_children, get_folder_first_song,
     get_library_album_catalog, get_library_album_catalog_by_artist, get_library_artist_catalog,
     get_library_genre_catalog, get_library_genre_groups,
-    get_library_folders, get_library_scan_settings, set_library_scan_settings,
+    get_library_folders, get_library_scan_settings, preview_artist_rules, set_library_scan_settings,
     get_library_hierarchy, get_library_song_artist_index_keys,
     get_library_song_labels_for_all_view,
     get_library_song_page, get_library_song_path_page_for_all_view,
@@ -59,10 +60,12 @@ use music::{
     set_song_artist_credits, show_in_folder, upsert_search_index_batch,
 };
 use player::{
+    duplicate_audition,
     get_audio_visualizer_samples, get_current_output_device, get_output_devices,
-    get_playback_progress, get_track_loudness_info, pause_audio, play_audio, resume_audio,
-    seek_audio, set_audio_output_mode, set_audio_visualizer_enabled, set_equalizer_settings,
-    set_output_device, set_volume, stop_audio, update_loudness_settings, update_playback_metadata,
+    get_playback_progress, get_track_loudness_info, pause_audio, play_audio, prepare_crossfade,
+    resume_audio, seek_audio, set_audio_output_mode, set_audio_visualizer_enabled,
+    set_equalizer_settings, set_output_device, set_volume, stop_audio, update_loudness_settings,
+    update_playback_metadata,
 };
 use remote::{
     add_remote_source, clear_remote_cache, get_remote_cache_usage, get_remote_sources,
@@ -79,14 +82,16 @@ use statistics::{
 };
 use system_fonts::get_system_fonts;
 use taskbar::{
-    cancel_taskbar_player_drag, drag_taskbar_player, get_taskbar_tray_geometry,
-    install_taskbar_zorder_guard, refresh_taskbar_window_topmost, setup_taskbar_window,
+    cancel_taskbar_player_drag, drag_taskbar_player_free,
+    get_taskbar_tray_geometry,
+    install_taskbar_zorder_guard, refresh_taskbar_window_topmost, create_taskbar_window,
     uninstall_taskbar_zorder_guard,
 };
 use tauri::Manager;
+use toolbox::commands::{apply_rename, preview_toolbox, release_toolbox_preview, undo_toolbox_rename};
 use toolbox::{
-    apply_rename, check_update_by_rust, download_update_file, file_exists, open_external_program,
-    preview_toolbox, refresh_folder_songs, run_installer, set_gpu_acceleration,
+    check_update_by_rust, download_update_file, file_exists, open_external_program,
+    refresh_folder_songs, run_installer, set_gpu_acceleration,
 };
 
 #[cfg(target_os = "windows")]
@@ -113,6 +118,10 @@ pub fn run() {
         }))
         .on_window_event(|window, event| {
             if window.label() == "main" {
+                #[cfg(windows)]
+                if let tauri::WindowEvent::Focused(focused) = event {
+                    window_fullscreen::native::sync_layer(window, *focused);
+                }
                 if let tauri::WindowEvent::Destroyed = event {
                     window.app_handle().exit(0);
                 }
@@ -187,6 +196,8 @@ pub fn run() {
             show_in_folder,
             delete_music_file,
             play_audio,
+            duplicate_audition,
+            prepare_crossfade,
             update_playback_metadata,
             pause_audio,
             stop_audio,
@@ -200,15 +211,19 @@ pub fn run() {
             update_loudness_settings,
             set_equalizer_settings,
             preview_toolbox,
+            release_toolbox_preview,
             scan_duplicate_songs,
+            cancel_duplicate_scan,
             delete_duplicate_songs,
             apply_rename,
+            undo_toolbox_rename,
             get_output_devices,
             get_current_output_device,
             set_output_device,
             set_audio_output_mode,
             get_library_folders,
             get_library_scan_settings,
+            preview_artist_rules,
             set_library_scan_settings,
             is_directory,
             save_artist_avatar,
@@ -300,9 +315,10 @@ pub fn run() {
             get_system_fonts,
             import_lyrics_font,
             read_lyrics_font_data_url,
-            setup_taskbar_window,
+            create_taskbar_window,
+            native_taskbar::native_taskbar,
             get_taskbar_tray_geometry,
-            drag_taskbar_player,
+            drag_taskbar_player_free,
             cancel_taskbar_player_drag,
             install_taskbar_zorder_guard,
             refresh_taskbar_window_topmost,

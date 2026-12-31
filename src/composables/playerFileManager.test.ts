@@ -10,7 +10,6 @@ import { createPlayerFileManager } from './playerFileManager';
 
 const scanMusicFolderMock = vi.fn();
 const batchMoveMusicFilesMock = vi.fn();
-const getFolderFirstSongMock = vi.fn();
 const deleteMusicFileMock = vi.fn();
 const fileExistsMock = vi.fn();
 
@@ -22,7 +21,6 @@ vi.mock('../services/tauri/fileApi', () => ({
     deleteFolder: vi.fn(),
     moveFileToFolder: vi.fn(),
     batchMoveMusicFiles: (...args: unknown[]) => batchMoveMusicFilesMock(...args),
-    getFolderFirstSong: (...args: unknown[]) => getFolderFirstSongMock(...args),
     moveMusicFile: vi.fn(),
     showInFolder: vi.fn(),
     deleteMusicFile: (...args: unknown[]) => deleteMusicFileMock(...args),
@@ -62,7 +60,6 @@ describe('playerFileManager.refreshFolder', () => {
     setActivePinia(createPinia());
     scanMusicFolderMock.mockReset();
     batchMoveMusicFilesMock.mockReset();
-    getFolderFirstSongMock.mockReset();
     deleteMusicFileMock.mockReset();
     fileExistsMock.mockReset();
     fileExistsMock.mockResolvedValue(true);
@@ -216,7 +213,6 @@ describe('playerFileManager.refreshAllFolders', () => {
     setActivePinia(createPinia());
     scanMusicFolderMock.mockReset();
     batchMoveMusicFilesMock.mockReset();
-    getFolderFirstSongMock.mockReset();
     deleteMusicFileMock.mockReset();
     fileExistsMock.mockReset();
     fileExistsMock.mockResolvedValue(true);
@@ -301,13 +297,12 @@ describe('playerFileManager.moveFilesToFolder', () => {
     setActivePinia(createPinia());
     scanMusicFolderMock.mockReset();
     batchMoveMusicFilesMock.mockReset();
-    getFolderFirstSongMock.mockReset();
     deleteMusicFileMock.mockReset();
     fileExistsMock.mockReset();
     fileExistsMock.mockResolvedValue(true);
   });
 
-  it('keeps files that failed to move in the source list and counts only moved files', async () => {
+  it('updates only successfully moved paths in the library and refreshes folders', async () => {
     const libraryStore = useLibraryStore();
     const removeFromHistory = vi.fn().mockResolvedValue(undefined);
     const showToast = vi.fn();
@@ -329,28 +324,7 @@ describe('playerFileManager.moveFilesToFolder', () => {
     });
 
     libraryStore.songList = [movedSongA, movedSongB, failedSong];
-    libraryStore.libraryHierarchy = [
-      {
-        name: 'A',
-        path: 'C:\\Music\\A',
-        children: [],
-        child_count: 0,
-        children_loaded: true,
-        song_count: 3,
-        cover_song_path: movedSongA.path,
-        is_expanded: false,
-      },
-      {
-        name: 'B',
-        path: 'C:\\Music\\B',
-        children: [],
-        child_count: 0,
-        children_loaded: true,
-        song_count: 0,
-        cover_song_path: null,
-        is_expanded: false,
-      },
-    ];
+    const onSongPathsMoved = vi.fn().mockResolvedValue(undefined);
 
     batchMoveMusicFilesMock.mockResolvedValue({
       moved_paths: [
@@ -358,13 +332,8 @@ describe('playerFileManager.moveFilesToFolder', () => {
         { old_path: movedSongB.path, new_path: 'C:\\Music\\B\\b.flac' },
       ],
     });
-    getFolderFirstSongMock.mockImplementation((folderPath: string) => {
-      if (folderPath === 'C:\\Music\\A') return Promise.resolve(failedSong.path);
-      if (folderPath === 'C:\\Music\\B') return Promise.resolve('C:\\Music\\B\\a.flac');
-      return Promise.resolve(null);
-    });
-
     const fileManager = createPlayerFileManager({
+      onSongPathsMoved,
       removeLibraryFolderLinked: vi.fn(),
       removeFromHistory,
       showToast,
@@ -376,11 +345,10 @@ describe('playerFileManager.moveFilesToFolder', () => {
     );
 
     expect(movedCount).toBe(2);
-    expect(libraryStore.songList.map(song => song.path)).toEqual([failedSong.path]);
-    expect(libraryStore.libraryHierarchy[0]?.song_count).toBe(1);
-    expect(libraryStore.libraryHierarchy[0]?.cover_song_path).toBe(failedSong.path);
-    expect(libraryStore.libraryHierarchy[1]?.song_count).toBe(2);
-    expect(libraryStore.libraryHierarchy[1]?.cover_song_path).toBe('C:\\Music\\B\\a.flac');
+    expect(libraryStore.songList.map(song => song.path)).toEqual([
+      'C:\\Music\\B\\a.flac', 'C:\\Music\\B\\b.flac', failedSong.path,
+    ]);
+    expect(onSongPathsMoved).toHaveBeenCalledOnce();
   });
 });
 
@@ -389,7 +357,6 @@ describe('playerFileManager.deleteFromDisk', () => {
     setActivePinia(createPinia());
     scanMusicFolderMock.mockReset();
     batchMoveMusicFilesMock.mockReset();
-    getFolderFirstSongMock.mockReset();
     deleteMusicFileMock.mockReset();
     fileExistsMock.mockReset();
     fileExistsMock.mockResolvedValue(true);

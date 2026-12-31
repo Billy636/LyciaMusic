@@ -177,9 +177,9 @@ const badgeCount = computed(() => {
           <span class="text-sm font-medium text-gray-900 dark:text-white truncate max-w-[200px] drop-shadow-sm">{{ title }}</span>
           <span class="text-xs text-gray-500 dark:text-white/60 truncate max-w-[200px]">{{ subtitle }}</span>
         </div>
-        <span v-if="dragSession.type === 'song' && dragSession.targetPlaylist" class="text-xl text-[#EC4141] shrink-0" aria-hidden="true">＋</span>
+        <span v-if="dragSession.type === 'song' && dragSession.targetPlaylist" class="text-xl text-brand shrink-0" aria-hidden="true">＋</span>
         
-        <div v-if="badgeCount > 1" class="absolute -top-2 -right-2 w-6 h-6 bg-[#EC4141] text-white rounded-full flex items-center justify-center text-xs font-bold shadow-md border-2 border-white dark:border-[#222]">
+        <div v-if="badgeCount > 1" class="absolute -top-2 -right-2 w-6 h-6 bg-brand text-white rounded-full flex items-center justify-center text-xs font-bold shadow-md border-2 border-white dark:border-[#222]">
            {{ badgeCount }}
         </div>
       </div>
@@ -191,7 +191,7 @@ const badgeCount = computed(() => {
 .song-drag-card { width: 240px; gap: 10px; padding: 11px 12px; border-color: rgb(128 128 128 / 20%); }
 .song-drag-card > div:first-child { width: 36px; height: 36px; }
 .song-drag-card > div:nth-child(2) { flex: 1; }
-.song-drag-card-adding { border-color: #EC4141; }
+.song-drag-card-adding { border-color: var(--app-accent); }
 
 @media (prefers-reduced-motion: reduce) {
   .fade-enter-active, .fade-leave-active { transition: none !important; }

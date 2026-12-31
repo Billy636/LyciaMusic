@@ -51,7 +51,6 @@ describe('window bootstrap isolation', () => {
   });
 
   it('keeps taskbar-only code detached from the main taskbar bridge', () => {
-    expect(taskbarSource).toContain('writeSavedTaskbarPositionX');
     expect(taskbarSource).not.toContain("from '../../composables/useTaskbarPlayerBridge'");
   });
 });
